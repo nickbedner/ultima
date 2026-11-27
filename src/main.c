@@ -65,8 +65,10 @@ static void locals_put(struct Codegen* cg, const char* name, LLVMValueRef alloca
 
 static LLVMValueRef codegen_expr(struct Codegen* cg, struct Ast* expr) {
   switch (expr->kind) {
-    case AST_INT:
+    case AST_INT: {
       return LLVMConstInt(cg->i32, (unsigned long long)expr->int_value, false);
+    }
+
     case AST_IDENT: {
       LLVMValueRef slot = locals_get(cg, expr->name);
       if (!slot) {
@@ -75,14 +77,29 @@ static LLVMValueRef codegen_expr(struct Codegen* cg, struct Ast* expr) {
       }
       return LLVMBuildLoad2(cg->builder, cg->i32, slot, expr->name);
     }
+
     case AST_BINARY: {
       LLVMValueRef l = codegen_expr(cg, expr->binary.left);
       LLVMValueRef r = codegen_expr(cg, expr->binary.right);
-      return LLVMBuildAdd(cg->builder, l, r, "addtmp");
+
+      switch (expr->binary.op) {
+        case BIN_ADD: {
+          return LLVMBuildAdd(cg->builder, l, r, "addtmp");
+        }
+
+        case BIN_MUL: {
+          return LLVMBuildMul(cg->builder, l, r, "multmp");
+        }
+      }
+
+      fprintf(stderr, "unknown binary operator\n");
+      exit(1);
     }
-    default:
+
+    default: {
       fprintf(stderr, "expr kind not supported: %d\n", expr->kind);
       exit(1);
+    }
   }
 }
 

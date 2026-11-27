@@ -1,5 +1,7 @@
 #include "parser.h"
 
+static struct Ast* parse_expression(struct Parser* p);
+
 static void error(const char* msg) {
   fprintf(stderr, "Parse error: %s\n", msg);
   exit(1);
@@ -9,7 +11,7 @@ static void advance(struct Parser* p) {
   p->current = next_token(&p->lexer);
 }
 
-static int match(struct Parser* p, enum TOKEN_KIND kind) {
+static int match(struct Parser* p, enum TokenKind kind) {
   if (p->current.kind == kind) {
     advance(p);
     return 1;
@@ -18,8 +20,9 @@ static int match(struct Parser* p, enum TOKEN_KIND kind) {
   return 0;
 }
 
-static void expect(struct Parser* p, enum TOKEN_KIND kind, const char* msg) {
-  if (!match(p, kind)) error(msg);
+static void expect(struct Parser* p, enum TokenKind kind, const char* msg) {
+  if (!match(p, kind))
+    error(msg);
 }
 
 static char* token_to_string(struct Token t) {
@@ -35,33 +38,73 @@ void parser_init(struct Parser* p, const char* source) {
   advance(p);
 }
 
-static struct Ast* parse_expression(struct Parser* p) {
-  struct Ast* left;
+static struct Ast* parse_primary(struct Parser* p) {
+  struct Ast* node;
 
   if (p->current.kind == TOK_INT) {
-    left = malloc(sizeof(struct Ast));
-    left->kind = AST_INT;
-    left->int_value = atoi(token_to_string(p->current));
+    node = malloc(sizeof(struct Ast));
+    node->kind = AST_INT;
+    node->int_value = atoi(token_to_string(p->current));
     advance(p);
-  } else if (p->current.kind == TOK_IDENT) {
-    left = malloc(sizeof(struct Ast));
-    left->kind = AST_IDENT;
-    left->name = token_to_string(p->current);
-    advance(p);
-  } else
-    error("Expected expression");
-
-  if (match(p, TOK_PLUS)) {
-    struct Ast* right = parse_expression(p);
-
-    struct Ast* node = malloc(sizeof(struct Ast));
-    node->kind = AST_BINARY;
-    node->binary.left = left;
-    node->binary.right = right;
     return node;
   }
 
+  if (p->current.kind == TOK_IDENT) {
+    node = malloc(sizeof(struct Ast));
+    node->kind = AST_IDENT;
+    node->name = token_to_string(p->current);
+    advance(p);
+    return node;
+  }
+
+  if (match(p, TOK_LPAREN)) {
+    node = parse_expression(p);
+    expect(p, TOK_RPAREN, "Expected ')'");
+    return node;
+  }
+
+  error("Expected expression");
+  return NULL;
+}
+
+static struct Ast* parse_multiplication(struct Parser* p) {
+  struct Ast* left = parse_primary(p);
+
+  while (match(p, TOK_STAR)) {
+    struct Ast* right = parse_primary(p);
+
+    struct Ast* node = malloc(sizeof(struct Ast));
+    node->kind = AST_BINARY;
+    node->binary.op = BIN_MUL;
+    node->binary.left = left;
+    node->binary.right = right;
+
+    left = node;
+  }
+
   return left;
+}
+
+static struct Ast* parse_addition(struct Parser* p) {
+  struct Ast* left = parse_multiplication(p);
+
+  while (match(p, TOK_PLUS)) {
+    struct Ast* right = parse_multiplication(p);
+
+    struct Ast* node = malloc(sizeof(struct Ast));
+    node->kind = AST_BINARY;
+    node->binary.op = BIN_ADD;
+    node->binary.left = left;
+    node->binary.right = right;
+
+    left = node;
+  }
+
+  return left;
+}
+
+static struct Ast* parse_expression(struct Parser* p) {
+  return parse_addition(p);
 }
 
 static struct Ast* parse_statement(struct Parser* p) {

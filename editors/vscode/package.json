@@ -1,0 +1,38 @@
+{
+  "name": "ultima-language",
+  "displayName": "Ultima Language Support",
+  "description": "Language support for Ultima",
+  "version": "0.0.1",
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:ultima"
+  ],
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "ultima",
+        "aliases": [
+          "Ultima",
+          "ultima"
+        ],
+        "extensions": [
+          ".ult"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "ultima",
+        "scopeName": "source.ultima",
+        "path": "./syntaxes/ultima.tmLanguage.json"
+      }
+    ]
+  }
+}

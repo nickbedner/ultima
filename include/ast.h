@@ -1,5 +1,10 @@
 #pragma once
 
+enum BinaryOp {
+  BIN_ADD,
+  BIN_MUL
+};
+
 enum ASTKind {
   AST_INT,
   AST_IDENT,
@@ -23,6 +28,7 @@ struct Ast {
 
     // AST_BINARY
     struct {
+      enum BinaryOp op;
       struct Ast* left;
       struct Ast* right;
     } binary;

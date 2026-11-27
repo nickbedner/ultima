@@ -1,0 +1,45 @@
+{
+  "name": "Ultima",
+  "scopeName": "source.ultima",
+  "patterns": [
+    {
+      "name": "comment.line.double-slash.ultima",
+      "match": "//.*$"
+    },
+    {
+      "name": "string.quoted.double.ultima",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.ultima",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "storage.type.ultima",
+      "match": "\\b(i32|i64)\\b"
+    },
+    {
+      "name": "keyword.control.ultima",
+      "match": "\\breturn\\b"
+    },
+    {
+      "name": "support.function.ultima",
+      "match": "\\bprint(?=\\s*\\()"
+    },
+    {
+      "name": "entity.name.function.ultima",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"
+    },
+    {
+      "name": "constant.numeric.integer.ultima",
+      "match": "\\b[0-9]+\\b"
+    },
+    {
+      "name": "keyword.operator.ultima",
+      "match": "==|!=|<=|>=|[=+*<>]"
+    }
+  ]
+}

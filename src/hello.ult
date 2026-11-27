@@ -1,16 +1,11 @@
 i64 main() {
-  i32 a = 2;
-  i32 b = 3;
-  i32 c = a + b;
-  i32 d = c + 4;
-  i32 e = a + 4;
+  i32 a = 2 + 3 * 4;
+  i32 b = (2 + 3) * 4;
+  i32 c = 2 * 3 + 4 * 5;
 
-  print(a);  
+  print(a);
   print(b);
   print(c);
-  print(d);
-  print(e);
-  print(e);
 
   return 0;
 }

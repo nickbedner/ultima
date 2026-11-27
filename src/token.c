@@ -18,12 +18,23 @@ static char peek(struct Lexer* l) {
   return *l->current;
 }
 
+static char peek_next(struct Lexer* l) {
+  if (is_at_end(l))
+    return '\0';
+
+  return l->current[1];
+}
+
 static void skip_whitespace(struct Lexer* l) {
   while (true) {
     char c = peek(l);
+
     if (c == ' ' || c == '\r' || c == '\t' || c == '\n')
       advance(l);
-    else
+    else if (c == '/' && peek_next(l) == '/') {
+      while (!is_at_end(l) && peek(l) != '\n')
+        advance(l);
+    } else
       break;
   }
 }
@@ -77,20 +88,65 @@ struct Token next_token(struct Lexer* l) {
     return number(l);
 
   switch (c) {
-    case '(':
+    case '(': {
       return make_token(l, TOK_LPAREN);
-    case ')':
+    }
+
+    case ')': {
       return make_token(l, TOK_RPAREN);
-    case '{':
+    }
+
+    case '{': {
       return make_token(l, TOK_LBRACE);
-    case '}':
+    }
+
+    case '}': {
       return make_token(l, TOK_RBRACE);
-    case ';':
+    }
+
+    case ';': {
       return make_token(l, TOK_SEMI);
-    case '=':
+    }
+
+    case '=': {
+      if (peek(l) == '=') {
+        advance(l);
+        return make_token(l, TOK_EQUAL_EQUAL);
+      }
       return make_token(l, TOK_EQUAL);
-    case '+':
+    }
+
+    case '!': {
+      if (peek(l) == '=') {
+        advance(l);
+        return make_token(l, TOK_BANG_EQUAL);
+      }
+      break;
+    }
+
+    case '<': {
+      if (peek(l) == '=') {
+        advance(l);
+        return make_token(l, TOK_LESS_EQUAL);
+      }
+      return make_token(l, TOK_LESS);
+    }
+
+    case '>': {
+      if (peek(l) == '=') {
+        advance(l);
+        return make_token(l, TOK_GREATER_EQUAL);
+      }
+      return make_token(l, TOK_GREATER);
+    }
+
+    case '+': {
       return make_token(l, TOK_PLUS);
+    }
+
+    case '*': {
+      return make_token(l, TOK_STAR);
+    }
   }
 
   printf("Unexpected character: %c\n", c);
