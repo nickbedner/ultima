@@ -1,0 +1,1 @@
+i64 main() { char value = "A"; return 0; }

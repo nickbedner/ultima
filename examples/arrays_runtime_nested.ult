@@ -1,0 +1,1 @@
+i64 main() { i32[2] a = {1,2}; i32[2] indices = {0,3}; print(a[indices[1]]); return 0; }

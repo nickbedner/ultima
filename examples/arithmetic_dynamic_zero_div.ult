@@ -1,0 +1,5 @@
+i64 main() {
+  i32 divisor = 0;
+  print(10 / divisor);
+  return 0;
+}

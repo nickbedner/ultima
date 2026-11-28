@@ -1,0 +1,6 @@
+i64 main() {
+  print("line1\nline2");
+  print('\n');
+  print("end");
+  return 0;
+}

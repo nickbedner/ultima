@@ -1,0 +1,23 @@
+i64 main() {
+  i32 row = 0;
+
+  while (row < 3) {
+    row = row + 1;
+    i32 col = 0;
+
+    while (col < 4) {
+      col = col + 1;
+      if (col == 2)
+        continue;
+      if (col == 4)
+        break;
+      print(row * 10 + col);
+    }
+
+    if (row == 2)
+      continue;
+    print(row * 100);
+  }
+
+  return 0;
+}

@@ -1,0 +1,2 @@
+i32 f(i32 n) { return n; }
+i64 main() { i64 x = 5000000000; print(f(x)); return 0; }

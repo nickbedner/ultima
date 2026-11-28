@@ -1,0 +1,10 @@
+struct S alias S { i32 x; };
+i64 main() {
+  S original = {10};
+  S copy = original;
+  copy.x = 20;
+  { S copy = original; copy.x = 30; print(copy.x); }
+  print(copy.x);
+  print(original.x);
+  return 0;
+}

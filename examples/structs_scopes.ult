@@ -1,0 +1,11 @@
+struct Counter { i32 value; };
+i64 main() {
+  struct Counter counter = {10};
+  {
+    struct Counter counter = {20};
+    counter.value = 30;
+    print(counter.value);
+  }
+  print(counter.value);
+  return 0;
+}

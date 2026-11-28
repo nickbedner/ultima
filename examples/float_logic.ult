@@ -1,0 +1,9 @@
+bool check(r32 x, r32 y) {
+  return x > y && x != 0.0;
+}
+i64 main() {
+  print(check(2.0, 1.0));
+  print(check(-2.0, 1.0));
+  print(!check(0.0, 1.0));
+  return 0;
+}

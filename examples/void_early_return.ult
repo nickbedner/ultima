@@ -1,0 +1,5 @@
+void show(i32 n) {
+  if (n < 0) return;
+  print(n);
+}
+i64 main() { show(-3); show(42); return 0; }

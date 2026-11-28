@@ -1,0 +1,1 @@
+i64 main() { u8[2] small = {255, 1}; i16 value = small[0]; r64 wide = small[1]; print(value); print(wide); i64[2] nums = {5000000000, 8000000000}; print(nums[1] - nums[0]); return 0; }

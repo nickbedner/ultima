@@ -1,0 +1,2 @@
+struct S alias S { i32 x; };
+i64 main() { S a={1}; i32 x=a; return 0; }

@@ -1,0 +1,9 @@
+i64 main() {
+  i32 counter = 0;
+
+  while (counter < 3)
+    counter = counter + 1;
+
+  print(counter);
+  return 0;
+}

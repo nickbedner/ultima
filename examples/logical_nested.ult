@@ -1,0 +1,13 @@
+bool probe(i32 label, bool value) {
+  print(label);
+  return value;
+}
+
+i64 main() {
+  print(false && (probe(100, true) || probe(101, false)));
+  print(true || (probe(102, true) && probe(103, true)));
+  print((false || true) && (true && true));
+  print(true && (false || probe(104, true)));
+  print((true && false) || (false || true));
+  return 0;
+}

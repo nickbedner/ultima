@@ -1,0 +1,17 @@
+i64 main() {
+  i32 value = 20;
+  value *= 3;
+  value /= 2;
+  value %= 7;
+  print(value);
+  i32 neg = -20;
+  neg /= 3;
+  print(neg);
+  neg %= 4;
+  print(neg);
+  i64 wide = 5000000000;
+  wide *= 2;
+  wide /= 4;
+  print(wide);
+  return 0;
+}

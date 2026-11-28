@@ -1,0 +1,7 @@
+void stop_at(i32 target) {
+  for (i32 i = 0; i < 5; i++) {
+    if (i == target) return;
+    print(i);
+  }
+}
+i64 main() { stop_at(2); return 0; }

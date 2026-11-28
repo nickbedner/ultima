@@ -1,0 +1,9 @@
+struct Greeting { str text; char mark; };
+i64 main() {
+  struct Greeting g = {"こんにちは", '!'};
+  print(g.text);
+  print(g.mark);
+  g.text = "café";
+  print(g.text);
+  return 0;
+}

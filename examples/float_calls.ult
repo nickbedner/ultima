@@ -1,0 +1,11 @@
+i64 main() {
+  print(scale(2.0, 3.5));
+  print(from_integer(7));
+  return 0;
+}
+r64 scale(r64 x, r64 amount) {
+  return x * amount;
+}
+r64 from_integer(i16 n) {
+  return n + 0.25;
+}

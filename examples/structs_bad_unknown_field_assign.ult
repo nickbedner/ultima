@@ -1,0 +1,1 @@
+struct S { i32 x; }; i64 main(){ struct S s = {1}; s.y = 3; return 0;}

@@ -1,0 +1,26 @@
+i64 main() {
+  i32 value = 0;
+
+  if (true) {
+    value = 10;
+    if (value > 5) {
+      value = value + 2;
+    }
+  } else {
+    value = 99;
+  }
+  print(value);
+
+  if (false) {
+    value = 100;
+  } else {
+    value = 20;
+  }
+  print(value);
+
+  {
+    value = value + 3;
+  }
+  print(value);
+  return 0;
+}

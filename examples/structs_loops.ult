@@ -1,0 +1,10 @@
+struct Cell { i32 row; i32 value; };
+i64 main() {
+  for (i32 i = 0; i < 4; i++) {
+    struct Cell c = {i, i * 2};
+    c.value = c.value + 1;
+    print(c.row);
+    print(c.value);
+  }
+  return 0;
+}

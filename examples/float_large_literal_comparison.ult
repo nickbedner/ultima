@@ -1,0 +1,6 @@
+i64 main() {
+  r32 small = 1.25;
+  print(small < 1e100);
+  print((small + 1e100) > small);
+  return 0;
+}

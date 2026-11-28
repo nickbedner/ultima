@@ -1,0 +1,6 @@
+// The error should point to true, not to the declaration.
+i64 main() {
+  i32 good = 1;
+  i32 value = true;
+  return 0;
+}

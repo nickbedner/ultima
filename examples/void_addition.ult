@@ -1,0 +1,1 @@
+void side() { } i64 main() { print(side() + 1); return 0; }

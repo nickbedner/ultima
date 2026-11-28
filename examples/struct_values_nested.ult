@@ -1,0 +1,10 @@
+struct A alias A { i32 x; };
+A twice(A a) { a.x = a.x * 2; return a; }
+A plus(A a) { a.x = a.x + 1; return a; }
+i64 main() {
+  A a = {7};
+  A b = twice(plus(twice(a)));
+  print(b.x);
+  A c = twice(a); print(c.x);
+  return 0;
+}

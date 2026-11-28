@@ -1,0 +1,11 @@
+i64 main() {
+  i32 value = 10;
+  i32 count = 0;
+  while (count < 2) {
+    i32 value = count + 100;
+    print(value);
+    count = count + 1;
+  }
+  print(value);
+  return 0;
+}

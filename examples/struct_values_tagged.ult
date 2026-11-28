@@ -1,0 +1,9 @@
+struct S { i32 x; };
+struct S change(struct S arg) { arg.x = arg.x + 5; return arg; }
+i64 main() {
+  struct S a = {10};
+  struct S b = change(a);
+  print(b.x);
+  print(a.x);
+  return 0;
+}

@@ -1,0 +1,1 @@
+struct S { str label; }; i64 main(){ struct S s = {"hi"}; s.label = 5; return 0;}

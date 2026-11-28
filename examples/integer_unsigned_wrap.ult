@@ -1,0 +1,18 @@
+i64 main() {
+  u8 byte = 255;
+  byte++;
+  print(byte);
+  byte--;
+  byte += 2;
+  print(byte);
+  u16 medium = 65535;
+  medium++;
+  print(medium);
+  u32 huge = 4294967295;
+  huge++;
+  print(huge);
+  u64 max = 18446744073709551615;
+  max++;
+  print(max);
+  return 0;
+}

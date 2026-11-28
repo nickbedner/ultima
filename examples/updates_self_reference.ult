@@ -1,0 +1,8 @@
+i64 main() {
+  i32 a = 3;
+  a += a * 2;
+  print(a);
+  a -= a + 1;
+  print(a);
+  return 0;
+}

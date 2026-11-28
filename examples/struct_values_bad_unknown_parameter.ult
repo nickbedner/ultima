@@ -1,0 +1,2 @@
+void take(struct Missing m) {}
+i64 main() { return 0; }

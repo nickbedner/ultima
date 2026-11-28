@@ -1,0 +1,7 @@
+i64 main() {
+  print(label('Z'));
+  print(welcome("Ultima"));
+  return 0;
+}
+char label(char x) { return x; }
+str welcome(str x) { return x; }

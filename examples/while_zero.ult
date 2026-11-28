@@ -1,0 +1,9 @@
+i64 main() {
+  i32 value = 11;
+  while (false) {
+    print(999);
+    value = 0;
+  }
+  print(value);
+  return 0;
+}

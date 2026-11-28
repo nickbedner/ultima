@@ -1,0 +1,5 @@
+str phrase() { return "日本語: こんにちは 🌸"; }
+i64 main() {
+  print(phrase());
+  return 0;
+}

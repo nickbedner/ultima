@@ -1,0 +1,1 @@
+void side() { } i64 main() { bool b = true && side(); return 0; }

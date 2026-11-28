@@ -1,0 +1,7 @@
+str get_empty() { return ""; }
+i64 main() {
+  str empty = get_empty();
+  print(empty);
+  print("");
+  return 0;
+}

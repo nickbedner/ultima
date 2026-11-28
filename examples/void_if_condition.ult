@@ -1,0 +1,1 @@
+void side() { } i64 main() { if (side()) print(1); return 0; }

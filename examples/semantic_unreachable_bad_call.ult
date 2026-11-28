@@ -1,0 +1,8 @@
+i32 twice(i32 x) {
+  return x * 2;
+}
+
+i64 main() {
+  return 0;
+  print(twice());
+}

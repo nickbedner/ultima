@@ -1,0 +1,14 @@
+i64 main() {
+  if (false) {
+    print(999);
+    return 0;
+  } else if (true) {
+    print(10);
+    return 0;
+  } else {
+    print(999);
+    return 0;
+  }
+
+  print(999);
+}

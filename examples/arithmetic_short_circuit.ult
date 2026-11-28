@@ -1,0 +1,7 @@
+i64 main() {
+  i32 zero = 0;
+  print(false && 10 / zero == 1);
+  print(true || 10 % zero == 1);
+  print(true);
+  return 0;
+}

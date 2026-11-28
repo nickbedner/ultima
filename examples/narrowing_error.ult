@@ -1,0 +1,4 @@
+i64 main() {
+  i32 too_large = 5000000000;
+  return 0;
+}

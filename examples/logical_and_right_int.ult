@@ -1,0 +1,1 @@
+i64 main() { bool result = true && 1; return 0; }

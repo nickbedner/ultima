@@ -1,0 +1,5 @@
+i64 main() {
+  i64 large = 5000000000;
+  i32 narrow = large;
+  return 0;
+}

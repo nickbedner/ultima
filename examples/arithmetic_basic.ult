@@ -1,0 +1,15 @@
+i64 main() {
+  print(20 / 3);
+  print(20 % 3);
+  print(-20 / 3);
+  print(-20 % 3);
+  print(20 / -3);
+  print(20 % -3);
+  print(-20 / -3);
+  print(-20 % -3);
+  print((10 + 2) / (7 - 4));
+  print(2 + 12 / 3 * 2);
+  print(10 - 7 % 4);
+  print(4 * 13 % 5);
+  return 0;
+}

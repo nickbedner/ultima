@@ -1,0 +1,4 @@
+i64 main() {
+  i32 n = print(5);
+  return 0;
+}

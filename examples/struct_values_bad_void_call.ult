@@ -1,0 +1,3 @@
+struct S alias S { i32 x; };
+void noop() {}
+i64 main() { S a=noop(); return 0; }

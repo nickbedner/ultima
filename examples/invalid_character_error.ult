@@ -1,0 +1,5 @@
+i64 main() {
+  i32 health = 100;
+  @
+  return 0;
+}

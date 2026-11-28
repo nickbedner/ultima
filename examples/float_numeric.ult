@@ -1,0 +1,13 @@
+i64 main() {
+  i16 count = 123;
+  r32 small = count;
+  i32 signed_count = -123;
+  r64 precise = signed_count;
+  r32 mixed = 2 + 0.5;
+  r64 wide = 4000000000 + 1.25;
+  print(small);
+  print(precise);
+  print(mixed);
+  print(wide);
+  return 0;
+}

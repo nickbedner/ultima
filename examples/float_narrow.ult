@@ -1,0 +1,1 @@
+i64 main() { r64 x = 2.5; r32 y = x; return 0; }

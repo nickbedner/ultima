@@ -1,0 +1,1 @@
+i64 main() { str[3] names = {"A", "こんにちは", "C"}; char[2] codes = {'X', '\n'}; print(names[1]); names[0] = "changed"; print(names[0]); print(codes[0]); print(codes[1] == '\n'); return 0; }

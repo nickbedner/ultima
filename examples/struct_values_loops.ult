@@ -1,0 +1,6 @@
+struct S alias S { i32 x; };
+S total(S s) {
+  for (i32 i=0; i<5; i++) s.x = s.x + i;
+  return s;
+}
+i64 main() { S a = {0}; S b = total(a); b.x = b.x + 5; print(b.x); print(a.x); return 0; }

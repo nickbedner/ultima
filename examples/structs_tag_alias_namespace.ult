@@ -1,0 +1,9 @@
+struct First alias Shared { i32 x; };
+struct Shared { i32 x; };
+i64 main() {
+  Shared first = {7};
+  struct Shared second = {9};
+  print(first.x);
+  print(second.x);
+  return 0;
+}

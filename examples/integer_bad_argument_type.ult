@@ -1,0 +1,1 @@
+void use(u8 x) {} i64 main() { i32 x = 300; use(x); return 0; }

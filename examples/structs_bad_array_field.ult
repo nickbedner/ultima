@@ -1,0 +1,1 @@
+struct S { i32[2] nums; }; i64 main(){return 0;}

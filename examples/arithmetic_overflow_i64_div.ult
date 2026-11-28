@@ -1,0 +1,6 @@
+i64 main() {
+  i64 min = -9223372036854775807 - 1;
+  i64 negative_one = -1;
+  print(min / negative_one);
+  return 0;
+}

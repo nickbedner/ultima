@@ -1,0 +1,9 @@
+i32 add(i32 a, i32 b) {
+  return a + b;
+}
+
+i64 main() {
+  i32 result = add(10, 20);
+  print(result);
+  return 0;
+}

@@ -1,0 +1,121 @@
+#pragma once
+
+#include "ultima_base.h"
+
+enum TypeKind {
+  TYPE_INVALID,
+  TYPE_I32,
+  TYPE_I64,
+  TYPE_BOOL,
+  TYPE_VOID,
+  TYPE_I8,
+  TYPE_I16,
+  TYPE_U8,
+  TYPE_U16,
+  TYPE_U32,
+  TYPE_U64,
+  TYPE_R32,
+  TYPE_R64,
+  TYPE_CHAR,
+  TYPE_STR,
+  TYPE_STRUCT
+};
+
+static inline b8 type_is_signed(enum TypeKind type) {
+  return type == TYPE_I8 || type == TYPE_I16 ||
+         type == TYPE_I32 || type == TYPE_I64;
+}
+
+static inline b8 type_is_unsigned(enum TypeKind type) {
+  return type == TYPE_U8 || type == TYPE_U16 ||
+         type == TYPE_U32 || type == TYPE_U64;
+}
+
+static inline b8 type_is_float(enum TypeKind type) {
+  return type == TYPE_R32 || type == TYPE_R64;
+}
+
+static inline b8 type_is_numeric(enum TypeKind type) {
+  return type_is_signed(type) || type_is_unsigned(type) || type_is_float(type);
+}
+
+static inline b8 type_is_integer(enum TypeKind type) {
+  return type_is_signed(type) || type_is_unsigned(type);
+}
+
+static inline int type_width(enum TypeKind type) {
+  switch (type) {
+    case TYPE_I8:  case TYPE_U8:  return 8;
+    case TYPE_I16: case TYPE_U16: return 16;
+    case TYPE_I32: case TYPE_U32: return 32;
+    case TYPE_I64: case TYPE_U64: return 64;
+    default: return 0;
+  }
+}
+
+static inline const char* type_name(enum TypeKind type) {
+  switch (type) {
+    case TYPE_I8: return "i8";
+    case TYPE_I16: return "i16";
+    case TYPE_I32: return "i32";
+    case TYPE_I64: return "i64";
+    case TYPE_U8: return "u8";
+    case TYPE_U16: return "u16";
+    case TYPE_U32: return "u32";
+    case TYPE_U64: return "u64";
+    case TYPE_R32: return "r32";
+    case TYPE_R64: return "r64";
+    case TYPE_CHAR: return "char";
+    case TYPE_STR: return "str";
+    case TYPE_BOOL: return "bool";
+    case TYPE_VOID: return "void";
+    case TYPE_STRUCT: return "struct";
+    default: return "invalid";
+  }
+}
+
+// Safe, implicit widening only. A signed source never becomes unsigned,
+// but a smaller unsigned source may widen to a larger signed destination.
+static inline b8 type_can_widen(enum TypeKind from, enum TypeKind to) {
+  if (from == to) return TRUE;
+  if (type_is_float(to)) {
+    if (from == TYPE_R32) return to == TYPE_R64;
+    if (!type_is_integer(from)) return FALSE;
+    // IEEE-754 mantissas: 24 bits in r32 and 53 bits in r64.
+    // A signed N-bit integer needs N bits (including its sign); unsigned
+    // integer values need N significant bits.
+    return type_width(from) <= (to == TYPE_R32 ? 24 : 53);
+  }
+  if (!type_is_integer(from) || !type_is_integer(to)) return FALSE;
+  if (type_is_signed(from) && type_is_unsigned(to)) return FALSE;
+  if (type_is_unsigned(from) && type_is_signed(to))
+    return type_width(to) > type_width(from);
+  return type_width(to) >= type_width(from);
+}
+
+// Find the smallest existing integer type able to hold both full ranges.
+// Prefer a signed type when the two operands have different signedness.
+static inline enum TypeKind type_common(enum TypeKind a, enum TypeKind b) {
+  if (!type_is_integer(a) || !type_is_integer(b)) return TYPE_INVALID;
+  if (type_can_widen(b, a)) return a;
+  if (type_can_widen(a, b)) return b;
+  const enum TypeKind ordered[] = {TYPE_I8, TYPE_I16, TYPE_I32, TYPE_I64,
+                                    TYPE_U8, TYPE_U16, TYPE_U32, TYPE_U64};
+  for (int i = 0; i < 8; i++) {
+    if (type_can_widen(a, ordered[i]) && type_can_widen(b, ordered[i]))
+      return ordered[i];
+  }
+  return TYPE_INVALID;
+}
+
+// magnitude is unsigned; negative indicates a prefixed minus sign.
+static inline b8 type_literal_fits(enum TypeKind target, u64 magnitude, b8 negative) {
+  if (!type_is_integer(target)) return FALSE;
+  int width = type_width(target);
+  if (type_is_unsigned(target)) {
+    if (negative && magnitude != 0) return FALSE;
+    return width == 64 || magnitude <= ((1ULL << width) - 1);
+  }
+  u64 negative_limit = 1ULL << (width - 1);
+  return negative ? magnitude <= negative_limit : magnitude < negative_limit;
+}

@@ -1,0 +1,13 @@
+i64 elevate(i64 n) {
+  return n + 5000000000;
+}
+
+i32 small() {
+  return 5;
+}
+
+i64 main() {
+  i64 total = elevate(small());
+  print(total);
+  return 0;
+}

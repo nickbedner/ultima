@@ -1,0 +1,2 @@
+struct vec3 alias Point;
+i64 main() { return 0; }

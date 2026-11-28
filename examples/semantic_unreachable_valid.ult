@@ -1,0 +1,7 @@
+i64 main() {
+  print(12);
+  return 0;
+
+  i32 unused = 100;
+  unused++;
+}

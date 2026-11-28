@@ -1,0 +1,4 @@
+i64 main() {
+  print(true % false);
+  return 0;
+}

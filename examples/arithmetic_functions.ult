@@ -1,0 +1,15 @@
+i32 half(i32 value) {
+  return value / 2;
+}
+
+i32 remainder(i32 value, i32 divisor) {
+  return value % divisor;
+}
+
+i64 main() {
+  print(half(21));
+  print(remainder(-23, 5));
+  print(half(half(40)));
+  print(half(29) > 10 && remainder(20, 3) == 2);
+  return 0;
+}

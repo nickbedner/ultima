@@ -1,0 +1,21 @@
+i64 main() {
+  i32 health = 100;
+  health = 75;
+  print(health);
+
+  health = health + 25;
+  print(health);
+
+  i32 bonus = 1;
+  i64 score = 5000000000;
+  score = score + bonus;
+  print(score);
+
+  bool alive = true;
+  alive = health < 50;
+  print(alive);
+  alive = health == 100;
+  print(alive);
+
+  return 0;
+}

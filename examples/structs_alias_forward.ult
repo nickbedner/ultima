@@ -1,0 +1,8 @@
+i64 main() {
+  Public first = {1};
+  struct Internal second = {2};
+  print(first.value);
+  print(second.value);
+  return 0;
+}
+struct Internal alias Public { i32 value; };

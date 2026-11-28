@@ -1,0 +1,37 @@
+i64 main() {
+  i32 value = 3;
+
+  if (true)
+    print(value);
+
+  if (false)
+    print(999);
+  else
+    print(10);
+
+  if (true)
+    if (false)
+      print(999);
+    else
+      print(20);
+
+  if (false)
+    if (true)
+      print(999);
+    else
+      print(999);
+
+  if (false) {
+    print(999);
+  } else
+    print(30);
+
+  if (false)
+    print(999);
+  else if (true)
+    print(40);
+  else
+    print(999);
+
+  return 0;
+}

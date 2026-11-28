@@ -1,0 +1,39 @@
+i64 main() {
+  i32 health = 75;
+  bool alive = health > 0;
+
+  if (health >= 50) {
+    print(1);
+  } else {
+    print(0);
+  }
+
+  if (false) {
+    print(10);
+  } else if (health < 0) {
+    print(20);
+  } else {
+    print(30);
+  }
+
+  if (alive) {
+    i32 inside = 40;
+    print(inside);
+    if (health == 75) {
+      print(50);
+    }
+  }
+
+  if (false) {
+    print(100);
+  }
+
+  if (true) {
+    print(60);
+  } else {
+    print(999);
+  }
+
+  print(70);
+  return 0;
+}

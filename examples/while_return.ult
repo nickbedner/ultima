@@ -1,0 +1,13 @@
+i64 main() {
+  i32 n = 0;
+  while (n < 5) {
+    if (n == 3) {
+      print(99);
+      return 0;
+    }
+    print(n);
+    n = n + 1;
+  }
+  print(999);
+  return 0;
+}

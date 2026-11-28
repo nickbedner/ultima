@@ -1,0 +1,15 @@
+i64 main() {
+  i8 lower8 = -128;
+  i8 upper8 = 127;
+  i16 lower16 = -32768;
+  i16 upper16 = 32767;
+  i32 lower32 = -2147483648;
+  i64 lower64 = -9223372036854775808;
+  print(lower8);
+  print(upper8);
+  print(lower16);
+  print(upper16);
+  print(lower32);
+  print(lower64);
+  return 0;
+}

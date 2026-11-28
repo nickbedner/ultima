@@ -1,0 +1,4 @@
+void result(i64 number, bool visible) {
+  if (visible) print(number);
+}
+i64 main() { result(5000000000, true); result(4, false); return 0; }

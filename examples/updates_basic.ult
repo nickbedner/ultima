@@ -1,0 +1,18 @@
+i64 main() {
+  i32 a = 10;
+  a += 5;
+  print(a);
+  a -= 3;
+  print(a);
+  a++;
+  print(a);
+  a--;
+  print(a);
+  i32 b = 20 - 3 * 4;
+  print(b);
+  i32 c = -(2 + 3);
+  print(c);
+  i32 d = -2147483648;
+  print(d);
+  return 0;
+}

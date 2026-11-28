@@ -1,0 +1,5 @@
+i64 main() {
+  bool ready = true;
+  ready = 1;
+  return 0;
+}

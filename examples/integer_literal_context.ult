@@ -1,0 +1,12 @@
+i64 main() {
+  u64 biggest = 18446744073709551615;
+  u64 smaller = biggest - 1;
+  print(smaller);
+  u32 a = 3000000000;
+  print(a + 100);
+  i16 b = 30000;
+  b = b - 100;
+  print(b);
+  print(18446744073709551615);
+  return 0;
+}

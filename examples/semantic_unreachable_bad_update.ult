@@ -1,0 +1,5 @@
+i64 main() {
+  return 0;
+  bool flag = true;
+  flag++;
+}

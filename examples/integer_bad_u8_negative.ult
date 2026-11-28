@@ -1,0 +1,1 @@
+i64 main() { u8 x = -1; return 0; }

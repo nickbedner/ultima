@@ -1,0 +1,9 @@
+i64 main() {
+  i32 count = 0;
+  while (count < 600000) {
+    i32 temporary = count;
+    count = temporary + 1;
+  }
+  print(count);
+  return 0;
+}

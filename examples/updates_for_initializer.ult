@@ -1,0 +1,7 @@
+i64 main() {
+  i32 a = 0;
+  for (a++; a < 4; a += 2)
+    print(a);
+  print(a);
+  return 0;
+}

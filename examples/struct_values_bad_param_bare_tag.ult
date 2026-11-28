@@ -1,0 +1,3 @@
+struct S { i32 x; };
+void use(S s) {}
+i64 main() { return 0; }

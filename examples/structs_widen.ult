@@ -1,0 +1,11 @@
+struct Size { i64 amount; r64 precision; };
+i32 make_value(i32 input) { return input + 1; }
+i64 main() {
+  i16 small = 12;
+  struct Size s = {small, 1.5};
+  print(s.amount);
+  print(s.precision);
+  s.amount = make_value(9);
+  print(s.amount);
+  return 0;
+}

@@ -1,0 +1,8 @@
+i32 zero() {
+  return 3 - 3;
+}
+
+i64 main() {
+  print(15 / zero());
+  return 0;
+}

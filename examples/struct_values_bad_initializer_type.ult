@@ -1,0 +1,2 @@
+struct A alias A { i32 x; }; struct B alias B { i32 x; };
+i64 main() { A a={1}; B b=a; return 0; }

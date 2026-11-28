@@ -1,0 +1,1 @@
+i64 main() { print("a" == "a"); return 0; }

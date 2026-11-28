@@ -1,0 +1,7 @@
+i64 main() {
+  r32 large = 3.4028234e38;
+  print(large > 1e30);
+  r32 tiny = 1e-10;
+  print(tiny > 0.0);
+  return 0;
+}

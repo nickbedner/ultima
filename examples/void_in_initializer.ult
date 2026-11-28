@@ -1,0 +1,1 @@
+void side() { } i64 main() { i32 x = side(); return 0; }

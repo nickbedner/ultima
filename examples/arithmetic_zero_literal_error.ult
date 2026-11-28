@@ -1,0 +1,4 @@
+i64 main() {
+  print(10 / 0);
+  return 0;
+}

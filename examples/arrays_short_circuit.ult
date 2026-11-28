@@ -1,0 +1,1 @@
+i64 main() { bool[2] a = {true, false}; i32 invalid = 99; print(true || a[invalid]); print(false && a[invalid]); return 0; }

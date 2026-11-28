@@ -1,0 +1,3 @@
+i32 twice(i32 n) { return n * 2; }
+void send(i32 n) { print(n); }
+i64 main() { send(twice(17)); return 0; }

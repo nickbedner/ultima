@@ -1,0 +1,10 @@
+i64 main() {
+  while (true)
+    break;
+  print(8);
+
+  while (false)
+    break;
+  print(9);
+  return 0;
+}

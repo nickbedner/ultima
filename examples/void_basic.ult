@@ -1,0 +1,6 @@
+void greet() { print(100); }
+void repeat(i32 count) {
+  for (i32 i = 0; i < count; i++)
+    greet();
+}
+i64 main() { repeat(3); return 0; }

@@ -1,0 +1,2 @@
+i64 main() { say(7); return 0; }
+void say(i32 n) { print(n); }

@@ -1,0 +1,1 @@
+i64 main() { i32 values[2] = {10, 20}; return 0; }

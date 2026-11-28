@@ -1,0 +1,3 @@
+struct First alias Shared { i32 x; };
+struct Second alias Shared { i32 y; };
+i64 main() { return 0; }

@@ -1,0 +1,28 @@
+u64 keep(u64 value) {
+  return value;
+}
+
+i16 widen(u8 value) {
+  return value;
+}
+
+i64 main() {
+  i8 signed_small = -100;
+  i16 signed_medium = -30000;
+  u8 byte = 255;
+  u16 count = 65000;
+  u32 capacity = 4000000000;
+  u64 enormous = 18446744073709551615;
+  print(signed_small);
+  print(signed_medium);
+  print(byte);
+  print(count);
+  print(capacity);
+  print(enormous);
+  print(keep(enormous));
+  print(widen(byte));
+  print(enormous > 9223372036854775807);
+  print(enormous / 2);
+  print(enormous % 2);
+  return 0;
+}

@@ -1,0 +1,7 @@
+i64 main() {
+  r64 negative_zero = -0.0;
+  print(negative_zero == 0.0);
+  print(-(-2.0));
+  print(1.0 / 0.0 > 1e308);
+  return 0;
+}

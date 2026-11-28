@@ -1,0 +1,14 @@
+struct vec3 alias vec3 {
+  r32 x;
+  r32 y;
+  r32 z;
+};
+
+i64 main() {
+  vec3 point = {1.0, 2.0, 3.0};
+  struct vec3 tagged = {4.0, 5.0, 6.0};
+  point.z = tagged.x + point.z;
+  print(point.z);
+  print(tagged.y);
+  return 0;
+}

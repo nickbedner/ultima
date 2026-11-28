@@ -1,0 +1,10 @@
+i64 main() {
+  print(true || false && false);
+  print(false && true || true);
+  print(1 == 1 || 2 == 3 && false);
+  print(!true == false);
+  print(!(true == false));
+  print(!!true);
+  print(false || false || true && true);
+  return 0;
+}

@@ -1,0 +1,13 @@
+bool positive(i32 x) {
+  return x > 0;
+}
+
+i64 main() {
+  bool a = positive(5);
+  bool b = positive(-1);
+  print(a);
+  print(b);
+  if (positive(10))
+    print(1);
+  return 0;
+}

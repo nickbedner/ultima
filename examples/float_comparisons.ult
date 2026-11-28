@@ -1,0 +1,13 @@
+i64 main() {
+  print(1.25 < 2.0);
+  print(1.25 <= 1.25);
+  print(1.25 == 1.25);
+  print(1.25 != 1.25);
+  print(1.25 >= 1.0);
+  print(1.25 > 2.0);
+  r64 nan = 0.0 / 0.0;
+  print(nan == nan);
+  print(nan != nan);
+  print(nan < 1.0);
+  return 0;
+}

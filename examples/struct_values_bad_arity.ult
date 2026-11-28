@@ -1,0 +1,3 @@
+struct S alias S { i32 x; };
+S copy(S s) { return s; }
+i64 main() { S a={1}; S b=copy(); return 0; }

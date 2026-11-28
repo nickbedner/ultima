@@ -1,0 +1,21 @@
+str name(str value) {
+  return value;
+}
+
+char echo(char value) {
+  return value;
+}
+
+i64 main() {
+  str greeting = "Hello, Ultima!";
+  print(greeting);
+  print(name("UTF-8: café"));
+  char letter = 'A';
+  letter = echo('B');
+  print(letter);
+  print(letter == 'B');
+  print("first\nsecond");
+  print('\\');
+  print('\'');
+  return 0;
+}

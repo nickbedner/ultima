@@ -1,0 +1,10 @@
+struct Status { bool enabled; i32 level; };
+i64 main() {
+  struct Status s = {true, 8};
+  if (s.enabled && s.level > 5)
+    print(1);
+  s.enabled = false;
+  if (!s.enabled)
+    print(2);
+  return 0;
+}

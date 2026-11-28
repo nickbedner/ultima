@@ -1,0 +1,1 @@
+void show(char text) { print(text); } i64 main() { show(1); return 0; }

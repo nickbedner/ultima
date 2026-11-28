@@ -1,0 +1,16 @@
+bool is_adult(i32 age) {
+  return age >= 18 && age < 65;
+}
+
+i64 main() {
+  print(true && true);
+  print(true && false);
+  print(false || true);
+  print(false || false);
+  print(!true);
+  print(!!false);
+  print(is_adult(21));
+  print(is_adult(17));
+  print(is_adult(70));
+  return 0;
+}

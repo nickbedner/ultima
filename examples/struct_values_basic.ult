@@ -1,0 +1,29 @@
+struct Player alias Player {
+  i32 health;
+  r32 speed;
+  str name;
+};
+
+Player heal(Player player) {
+  player.health = player.health + 25;
+  return player;
+}
+
+struct Player from_number(i32 health) {
+  struct Player player = {health, 2.5, "Hero"};
+  return player;
+}
+
+i64 main() {
+  Player original = from_number(75);
+  Player copy = original;
+  Player updated = heal(copy);
+  copy.health = 99;
+  print(original.health);
+  print(copy.health);
+  print(updated.health);
+  print(updated.name);
+  updated = original;
+  print(updated.health);
+  return 0;
+}

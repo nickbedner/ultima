@@ -1,0 +1,3 @@
+:3:9: error: unknown identifier: missing
+   3 |   print(missing);
+     |         ^~~~~~~

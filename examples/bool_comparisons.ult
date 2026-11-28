@@ -1,0 +1,26 @@
+i64 main() {
+  i32 health = 100;
+  i64 score = 5000000000;
+  bool alive = health > 0;
+  bool boss = score >= 5000000000;
+  bool ready = alive == true;
+  bool needs_help = health < 10;
+  bool precedence = 2 + 3 * 4 == 14;
+  bool mixed = health < score;
+  bool opposite = true != false;
+
+  print(alive);
+  print(boss);
+  print(ready);
+  print(needs_help);
+  print(precedence);
+  print(mixed);
+  print(opposite);
+  print(5 == 5);
+  print(5 != 5);
+  print(5 < 3);
+  print(5 <= 5);
+  print(7 > 5);
+  print(7 >= 8);
+  return 0;
+}

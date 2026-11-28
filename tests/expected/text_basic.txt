@@ -1,0 +1,8 @@
+Hello, Ultima!
+UTF-8: café
+B
+true
+first
+second
+\
+'

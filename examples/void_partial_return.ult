@@ -1,0 +1,5 @@
+void emit(bool enabled) {
+  if (!enabled) return;
+  print(27);
+}
+i64 main() { emit(false); emit(true); return 0; }

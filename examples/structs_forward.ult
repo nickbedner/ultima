@@ -1,0 +1,6 @@
+i64 main() {
+  struct Gadget item = {42};
+  print(item.value);
+  return 0;
+}
+struct Gadget { i32 value; };

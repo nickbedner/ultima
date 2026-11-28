@@ -1,0 +1,109 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "windows-clang-ninja",
+      "hidden": true,
+      "generator": "Ninja",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": {
+          "type": "FILEPATH",
+          "value": "C:/LLVM-dev/bin/clang.exe"
+        },
+        "CMAKE_MAKE_PROGRAM": {
+          "type": "FILEPATH",
+          "value": "C:/Program Files/Ninja/build/ninja.exe"
+        },
+        "LLVM_DIR": {
+          "type": "PATH",
+          "value": "C:/LLVM-dev/lib/cmake/llvm"
+        },
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "debug",
+      "displayName": "Ultima - Debug",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "BUILD_TESTING": "OFF"
+      },
+      "inherits": "windows-clang-ninja"
+    },
+    {
+      "name": "release",
+      "displayName": "Ultima - Release",
+      "binaryDir": "${sourceDir}/build-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "OFF"
+      },
+      "inherits": "windows-clang-ninja"
+    },
+    {
+      "name": "relwithdebinfo",
+      "displayName": "Ultima - Release with Debug Info",
+      "binaryDir": "${sourceDir}/build-relwithdebinfo",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "BUILD_TESTING": "OFF"
+      },
+      "inherits": "windows-clang-ninja"
+    },
+    {
+      "name": "release-tests",
+      "displayName": "Ultima - Release + Tests",
+      "binaryDir": "${sourceDir}/build-release-tests",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "ON"
+      },
+      "inherits": "windows-clang-ninja"
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "debug",
+      "configurePreset": "debug",
+      "configuration": "Debug",
+      "targets": [
+        "Ultima"
+      ]
+    },
+    {
+      "name": "release",
+      "configurePreset": "release",
+      "configuration": "Release",
+      "targets": [
+        "Ultima"
+      ]
+    },
+    {
+      "name": "relwithdebinfo",
+      "configurePreset": "relwithdebinfo",
+      "configuration": "RelWithDebInfo",
+      "targets": [
+        "Ultima"
+      ]
+    },
+    {
+      "name": "release-tests",
+      "configurePreset": "release-tests",
+      "configuration": "Release",
+      "targets": [
+        "ultima_check"
+      ]
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "release-tests",
+      "configurePreset": "release-tests",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

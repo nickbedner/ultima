@@ -1,0 +1,8 @@
+struct Box { i32 value; };
+i64 main() {
+  i32[3] nums = {1, 2, 3};
+  struct Box b = {0};
+  b.value = nums[1] + nums[2];
+  print(b.value);
+  return 0;
+}

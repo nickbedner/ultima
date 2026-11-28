@@ -1,0 +1,16 @@
+i64 main() {
+  u8 a = 255;
+  u16 b = 65000;
+  u32 c = 4000000000;
+  u64 d = 18446744073709551615;
+  i32 signed_value = -1;
+  print(a > 127);
+  print(b > 32767);
+  print(c > 2147483647);
+  print(d > 9223372036854775807);
+  print(a < b);
+  print(signed_value < a);
+  print(c > signed_value);
+  print(d == 18446744073709551615);
+  return 0;
+}

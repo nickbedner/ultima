@@ -1,0 +1,1 @@
+i64 main() { bool[2] a = {true, false}; a[0] = 1; return 0; }

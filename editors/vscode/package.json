@@ -2,10 +2,11 @@
   "name": "ultima-language",
   "displayName": "Ultima Language Support",
   "description": "Language support for Ultima",
-  "version": "0.0.1",
+  "version": "0.0.3",
   "main": "./extension.js",
   "activationEvents": [
-    "onLanguage:ultima"
+    "onLanguage:ultima",
+    "onCommand:ultima.checkCurrentFile"
   ],
   "engines": {
     "vscode": "^1.90.0"
@@ -33,6 +34,34 @@
         "scopeName": "source.ultima",
         "path": "./syntaxes/ultima.tmLanguage.json"
       }
-    ]
+    ],
+    "commands": [
+      {
+        "command": "ultima.checkCurrentFile",
+        "title": "Ultima: Check Current File"
+      }
+    ],
+    "configuration": {
+      "title": "Ultima",
+      "properties": {
+        "ultima.diagnostics.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check Ultima files automatically while editing."
+        },
+        "ultima.diagnostics.compilerPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional absolute or workspace-relative path to Ultima.exe. Supports ${workspaceFolder}. If empty, searches the four standard Ultima build folders."
+        },
+        "ultima.diagnostics.debounceMs": {
+          "type": "number",
+          "default": 350,
+          "minimum": 0,
+          "maximum": 5000,
+          "description": "Delay after typing before running Ultima --check, in milliseconds."
+        }
+      }
+    }
   }
 }

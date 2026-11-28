@@ -1,0 +1,7 @@
+i64 main() {
+  u32 zero = 1;
+  zero--;
+  u32 x = 100 / zero;
+  print(x);
+  return 0;
+}

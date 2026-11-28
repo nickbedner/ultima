@@ -1,0 +1,9 @@
+i64 main() {
+  char a = 'A';
+  char b = 'B';
+  print(a == b);
+  print(a != b);
+  print(a == 'A');
+  print('B' == b);
+  return 0;
+}

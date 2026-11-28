@@ -1,0 +1,9 @@
+i64 main() {
+  for (u8 i = 0; i < 3; i++)
+    print(i);
+  u16 count = 3;
+  while (count > 0)
+    count--;
+  print(count);
+  return 0;
+}

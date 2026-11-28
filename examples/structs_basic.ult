@@ -1,0 +1,22 @@
+struct Player {
+  str name;
+  i32 health;
+  r32 speed;
+  bool alive;
+};
+
+void heal() {
+  struct Player player = {"Hero", 75, 2.5, true};
+  print(player.name);
+  print(player.health);
+  player.health = player.health + 25;
+  player.speed = 3.5;
+  print(player.health);
+  print(player.speed);
+  print(player.alive);
+}
+
+i64 main() {
+  heal();
+  return 0;
+}

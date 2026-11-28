@@ -1,0 +1,4 @@
+void last() { print(25); }
+void middle() { last(); }
+void first() { middle(); }
+i64 main() { first(); return 0; }

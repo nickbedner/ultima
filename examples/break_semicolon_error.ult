@@ -1,0 +1,6 @@
+i64 main() {
+  while (true) {
+    break
+  }
+  return 0;
+}

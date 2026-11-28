@@ -1,0 +1,8 @@
+i64 main() {
+  print(square(7));
+  return 0;
+}
+
+i32 square(i32 x) {
+  return x * x;
+}

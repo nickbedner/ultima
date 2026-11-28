@@ -1,0 +1,1 @@
+i64 main() { i32[2] a = {1,2}; r32 i = 1.0; print(a[i]); return 0; }

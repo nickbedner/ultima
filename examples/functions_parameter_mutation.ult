@@ -1,0 +1,11 @@
+i32 increment(i32 n) {
+  n++;
+  return n;
+}
+
+i64 main() {
+  i32 value = 10;
+  print(increment(value));
+  print(value);
+  return 0;
+}

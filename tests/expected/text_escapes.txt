@@ -1,0 +1,6 @@
+say "hi" and backslash \
+"
+	
+one	two
+// not a comment
+{ not a block } * 4 += 2

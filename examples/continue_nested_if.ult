@@ -1,0 +1,14 @@
+i64 main() {
+  i32 count = 0;
+  i32 sum = 0;
+  while (count < 5) {
+    count = count + 1;
+    if (count < 3) {
+      if (true)
+        continue;
+    }
+    sum = sum + count;
+  }
+  print(sum);
+  return 0;
+}

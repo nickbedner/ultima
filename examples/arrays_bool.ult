@@ -1,0 +1,1 @@
+i64 main() { bool[3] flags = {true, false, true}; print(flags[0]); flags[0] = !flags[0]; print(flags[0]); if (flags[2] && !flags[1]) print(42); return 0; }

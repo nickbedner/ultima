@@ -1,0 +1,7 @@
+i64 main() {
+  i32 a = 5;
+  while (a > 0)
+    a--;
+  print(a);
+  return 0;
+}

@@ -1,0 +1,14 @@
+struct S alias S { i32 value; };
+S choose(bool condition) {
+  S first = {0};
+  S second = {10};
+  if (condition) return first;
+  else return second;
+}
+i64 main() {
+  S a = choose(true);
+  S b = choose(false);
+  print(a.value);
+  print(b.value);
+  return 0;
+}

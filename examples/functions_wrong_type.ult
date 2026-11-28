@@ -1,0 +1,2 @@
+i32 value(i32 n) { return n; }
+i64 main() { print(value(true)); return 0; }

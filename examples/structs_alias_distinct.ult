@@ -1,0 +1,11 @@
+struct Internal alias Public {
+  i32 value;
+};
+
+i64 main() {
+  Public first = {10};
+  struct Internal second = {20};
+  print(first.value);
+  print(second.value);
+  return 0;
+}

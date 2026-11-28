@@ -1,0 +1,8 @@
+i64 main() {
+  i32 value = 100;
+  while (value > 2) {
+    print(value % 7);
+    value /= 3;
+  }
+  return 0;
+}

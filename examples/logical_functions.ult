@@ -1,0 +1,18 @@
+bool odd(i32 n) {
+  if (n == 0)
+    return false;
+  return !odd(n - 1);
+}
+
+bool eligible(i32 age, bool has_id) {
+  return age >= 18 && has_id;
+}
+
+i64 main() {
+  print(odd(5));
+  print(odd(6));
+  print(eligible(21, true));
+  print(eligible(16, true));
+  print(eligible(21, false));
+  return 0;
+}

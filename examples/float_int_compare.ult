@@ -1,0 +1,8 @@
+i64 main() {
+  i16 small = 3;
+  r32 x = 3.0;
+  print(x == small);
+  print(x < 4);
+  print(x >= 2);
+  return 0;
+}

@@ -1,0 +1,15 @@
+str choose(bool ok, str a, str b) {
+  if (ok)
+    return a;
+  else
+    return b;
+}
+i64 main() {
+  str text = "hello";
+  if (true)
+    text = choose(false, "wrong", "right");
+  print(text);
+  for (i32 i = 0; i < 2; i++)
+    print('A');
+  return 0;
+}

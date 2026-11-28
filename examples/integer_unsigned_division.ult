@@ -1,0 +1,19 @@
+u64 half(u64 x) {
+  return x / 2;
+}
+
+i64 main() {
+  u64 big = 18446744073709551615;
+  print(half(big));
+  print(big % 3);
+  u8 a = 250;
+  print(a / 3);
+  a /= 4;
+  print(a);
+  a %= 10;
+  print(a);
+  u16 b = 65535;
+  b /= 2;
+  print(b);
+  return 0;
+}

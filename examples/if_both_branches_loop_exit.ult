@@ -1,0 +1,13 @@
+i64 main() {
+  i32 count = 0;
+  while (count < 2) {
+    count = count + 1;
+    if (count == 1)
+      continue;
+    else
+      break;
+    print(999);
+  }
+  print(count);
+  return 0;
+}

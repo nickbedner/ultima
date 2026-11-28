@@ -1,0 +1,14 @@
+struct vec3 {
+  r32 x;
+  r32 y;
+  r32 z;
+};
+
+i64 main() {
+  struct vec3 point = {1.5, 2.5, 3.5};
+  point.y = point.y + 1.0;
+  print(point.x);
+  print(point.y);
+  print(point.z);
+  return 0;
+}

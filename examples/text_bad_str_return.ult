@@ -1,0 +1,1 @@
+str fn() { return 3; } i64 main() { print(fn()); return 0; }

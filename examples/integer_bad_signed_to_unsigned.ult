@@ -1,0 +1,1 @@
+i64 main() { i8 a = -1; u16 b = a; return 0; }

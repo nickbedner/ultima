@@ -1,0 +1,1 @@
+void bad(void x) { } i64 main() { return 0; }

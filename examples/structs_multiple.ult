@@ -1,0 +1,10 @@
+struct A { u8 n; };
+struct B { str text; r64 score; };
+i64 main() {
+  struct A a = {255};
+  struct B b = {"ok", 2.5};
+  print(a.n);
+  print(b.text);
+  print(b.score);
+  return 0;
+}

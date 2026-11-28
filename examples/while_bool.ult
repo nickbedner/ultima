@@ -1,0 +1,13 @@
+i64 main() {
+  bool active = true;
+  i32 count = 0;
+  while (active) {
+    count = count + 1;
+    if (count == 3) {
+      active = false;
+    }
+  }
+  print(count);
+  print(active);
+  return 0;
+}

@@ -1,0 +1,5 @@
+i64 main() {
+  bool yes = true;
+  print(yes / 2);
+  return 0;
+}

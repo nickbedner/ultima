@@ -1,0 +1,8 @@
+i32 maybe(bool condition) {
+  if (condition)
+    return 1;
+}
+
+i64 main() {
+  return 0;
+}

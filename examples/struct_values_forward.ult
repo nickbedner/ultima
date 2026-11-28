@@ -1,0 +1,3 @@
+Point build(i32 a) { Point p = {a}; return p; }
+i64 main() { Point p = build(42); print(p.x); return 0; }
+struct Hidden alias Point { i32 x; };

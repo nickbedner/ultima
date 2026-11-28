@@ -1,0 +1,11 @@
+i64 main() {
+  str value = "outer";
+  {
+    str value = "inner";
+    print(value);
+    char letter = '!';
+    print(letter);
+  }
+  print(value);
+  return 0;
+}

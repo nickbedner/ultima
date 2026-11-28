@@ -1,0 +1,2 @@
+i64 main() { print("hello
+world"); return 0; }

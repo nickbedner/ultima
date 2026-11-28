@@ -1,0 +1,12 @@
+i64 main() {
+  bool a = false;
+  bool b = true;
+  a = !a;
+  b = a && b;
+  print(a);
+  print(b);
+  a = a && false;
+  print(a || b);
+  print((a == b) || !(a != b));
+  return 0;
+}

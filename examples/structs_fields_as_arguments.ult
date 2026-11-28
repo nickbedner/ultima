@@ -1,0 +1,7 @@
+struct Point { i32 x; i32 y; };
+i32 sum(i32 a, i32 b) { return a + b; }
+i64 main() {
+  struct Point p = {4, 9};
+  print(sum(p.x, p.y));
+  return 0;
+}

@@ -1,0 +1,1 @@
+i64 main() { print("hi\0there"); return 0; }

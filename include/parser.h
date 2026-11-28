@@ -10,6 +10,7 @@
 struct Parser {
   struct Lexer lexer;
   struct Token current;
+  int loop_depth;
 };
 
 void parser_init(struct Parser* p, const char* source);

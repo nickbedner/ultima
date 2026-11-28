@@ -1,0 +1,5 @@
+i64 main() {
+  // a different line
+  print(missing);
+  return 0;
+}

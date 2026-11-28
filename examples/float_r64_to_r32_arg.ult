@@ -1,0 +1,1 @@
+void f(r32 x) {} i64 main() { r64 v = 1.0; f(v); return 0; }

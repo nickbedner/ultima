@@ -1,0 +1,6 @@
+i64 main() {
+  // comment
+  bool flag = false;
+  i32 value = flag;
+  return 0;
+}

@@ -1,0 +1,3 @@
+:3:3: error: Parse error: Expected ';'
+   3 |   return 0;
+     |   ^~~~~~

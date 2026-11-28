@@ -1,0 +1,11 @@
+i64 main() {
+  i32 a = 2 + 3 * 4;
+  i32 b = (2 + 3) * 4;
+  i32 c = 2 * 3 + 4 * 5;
+
+  print(a);
+  print(b);
+  print(c);
+
+  return 0;
+}

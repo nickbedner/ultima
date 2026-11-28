@@ -1,0 +1,7 @@
+i64 main() {
+  if (true) {
+    i32 hidden = 42;
+  }
+  print(hidden);
+  return 0;
+}

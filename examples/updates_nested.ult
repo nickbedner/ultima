@@ -1,0 +1,11 @@
+i64 main() {
+  i32 total = 0;
+  for (i32 a = 0; a < 3; a++) {
+    for (i32 b = 0; b < 2; b++)
+      total++;
+  }
+  print(total);
+  i32 a = 7;
+  print(a);
+  return 0;
+}

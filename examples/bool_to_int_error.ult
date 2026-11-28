@@ -1,0 +1,4 @@
+i64 main() {
+  i32 invalid = true;
+  return 0;
+}

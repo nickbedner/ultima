@@ -1,0 +1,13 @@
+i64 main() {
+  i32 health = 100;
+  i64 score = 5000000000;
+  i64 total = score + health;
+  i64 wide_math = 2000000000 + 2000000000;
+
+  print(health);
+  print(score);
+  print(total);
+  print(wide_math);
+
+  return 0;
+}

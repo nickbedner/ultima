@@ -1,0 +1,9 @@
+struct S alias S { str name; i32 x; };
+S edit(S s) { s.name = "beta"; s.x = s.x + 1; return s; }
+i64 main() {
+  S a = {"alpha", 1};
+  S b = edit(a);
+  print(a.name); print(b.name);
+  b = a; print(b.name);
+  return 0;
+}

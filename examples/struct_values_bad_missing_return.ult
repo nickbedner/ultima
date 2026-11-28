@@ -1,0 +1,3 @@
+struct S alias S { i32 x; };
+S bad(bool flag) { S a={1}; if (flag) return a; }
+i64 main() { return 0; }

@@ -1,0 +1,5 @@
+i64 main() {
+  for (bool active = true; active; active = false)
+    print(1);
+  return 0;
+}

@@ -1,0 +1,1 @@
+i32 f(i32[2] a) { return 0; } i64 main() { return 0; }

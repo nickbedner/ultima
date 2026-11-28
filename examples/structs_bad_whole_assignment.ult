@@ -1,0 +1,6 @@
+struct S { i32 x; };
+i64 main() {
+  struct S a = {1};
+  a += a;
+  return 0;
+}

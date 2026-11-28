@@ -1,0 +1,1 @@
+i64 main() { i32[1] a = {2}; if (true) a[0] = 9; else a[0] = 20; print(a[0]); return 0; }

@@ -1,0 +1,7 @@
+i64 main() {
+  i64 big = 5000000000;
+  print(big >= 5000000000 && big != 0);
+  print(big < 0 || big > 100);
+  print(!(big == 5000000000));
+  return 0;
+}

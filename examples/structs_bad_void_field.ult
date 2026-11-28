@@ -1,0 +1,1 @@
+struct S { void x; }; i64 main(){return 0;}

@@ -1,0 +1,1 @@
+u8 check() { i32 x = 300; return x; } i64 main() { return 0; }

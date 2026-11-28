@@ -1,0 +1,2 @@
+void output() { print(16); }
+i64 main() { if (true) output(); else print(99); return 0; }

@@ -1,0 +1,10 @@
+struct S alias S { i32 x; };
+i64 main() {
+  S a = {7};
+  S b = {3};
+  S temp = a;
+  a = b;
+  b = temp;
+  print(a.x); print(b.x);
+  return 0;
+}

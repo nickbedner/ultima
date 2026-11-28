@@ -1,0 +1,12 @@
+i64 main() {
+  for (i32 i = 17; i > 0; i /= 2)
+    print(i);
+  for (i32 j = 1; j < 20; j *= 3)
+    print(j);
+  for (i32 k = 0; k < 3; k += 1) {
+    i32 result = k * 8;
+    result %= 5;
+    print(result);
+  }
+  return 0;
+}

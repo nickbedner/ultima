@@ -1,0 +1,5 @@
+i64 main() {
+  bool a = true;
+  print(-a);
+  return 0;
+}

@@ -1,0 +1,20 @@
+r32 multiply(r32 a, r32 b) {
+  return a * b;
+}
+
+r64 mix(r64 a, r64 b) {
+  return a / b;
+}
+
+i64 main() {
+  r32 x = 12.5;
+  r32 y = 2.25;
+  x += y;
+  print(x);
+  print(multiply(2.0, 3.5));
+  r64 precise = 3.141592653589793;
+  print(precise);
+  print(mix(9.0, 2.0));
+  print(x > y);
+  return 0;
+}

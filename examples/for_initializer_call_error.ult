@@ -1,0 +1,5 @@
+i64 main() {
+  for (print(1); true;)
+    break;
+  return 0;
+}

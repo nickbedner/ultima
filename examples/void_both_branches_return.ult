@@ -1,0 +1,5 @@
+void decide(bool flag) {
+  if (flag) return;
+  else return;
+}
+i64 main() { decide(true); decide(false); print(10); return 0; }

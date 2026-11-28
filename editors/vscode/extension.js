@@ -4,6 +4,7 @@ function count_braces(line) {
   let opening = 0;
   let closing = 0;
   let in_string = false;
+  let quote = '';
 
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
@@ -13,8 +14,9 @@ function count_braces(line) {
       continue;
     }
 
-    if (c === '"') {
-      in_string = !in_string;
+    if (c === '"' || c === "'") {
+      if (!in_string) { in_string = true; quote = c; }
+      else if (quote === c) in_string = false;
       continue;
     }
 
@@ -34,6 +36,7 @@ function count_braces(line) {
 function format_operators(line) {
   let result = '';
   let in_string = false;
+  let quote = '';
   const punctuation = '=!<>+-*/%&|^~?:';
 
   for (let i = 0; i < line.length; i++) {
@@ -44,7 +47,7 @@ function format_operators(line) {
 
       if (c === '\\' && i + 1 < line.length) {
         result += line[++i];
-      } else if (c === '"') {
+      } else if (c === quote) {
         in_string = false;
       }
 
@@ -56,16 +59,29 @@ function format_operators(line) {
       break;
     }
 
-    if (c === '"') {
+    if (c === '"' || c === "'") {
       in_string = true;
+      quote = c;
       result += c;
       continue;
     }
 
+    // Preserve numeric literals, especially exponent signs such as 1.25e-3.
+    // Without this, the operator formatter could corrupt valid source code.
+    if ((/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(line[i + 1] || ''))) &&
+        !/[A-Za-z0-9_]/.test(line[i - 1] || '')) {
+      const number = line.slice(i).match(/^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/);
+      if (number) {
+        result += number[0];
+        i += number[0].length - 1;
+        continue;
+      }
+    }
+
     const two = line.slice(i, i + 2);
-    const op = ['==', '!=', '<=', '>='].includes(two)
+    const op = ['==', '!=', '<=', '>=', '++', '--', '+=', '-=', '*=', '/=', '%=', '&&', '||'].includes(two)
       ? two
-      : '=+*<>'.includes(c) ? c : null;
+      : '=!+*<>-/%'.includes(c) ? c : null;
 
     if (op === null) {
       result += c;
@@ -75,11 +91,38 @@ function format_operators(line) {
     const before = line[i - 1] || '';
     const after = line[i + op.length] || '';
 
-    // Preserve unfamiliar compound operators.
-    if ((before && punctuation.includes(before)) ||
-      (after && punctuation.includes(after))) {
+    // Don't split unfamiliar operator sequences (for example << or ->).
+    // '=' and arithmetic operators may precede unary '-' in valid Ultima.
+    const unary_before = op === '-' && '=+*/%<>(-'.includes(before);
+    const unary_after = (after === '!' && op === '=') ||
+      (after === '-' && ['=', '+', '*', '/', '%', '<', '>'].includes(op));
+    if (op.length === 1 &&
+        ((before && punctuation.includes(before) && !unary_before) ||
+         (after && punctuation.includes(after) && !unary_after))) {
+      result += op;
+      continue;
+    }
+
+    // Logical negation binds to its operand: !ready, !!ready.
+    if (op === '!') {
+      result += '!';
+      continue;
+    }
+
+    // Postfix updates don't contain spaces: i++ and i--.
+    if (op === '++' || op === '--') {
       result += op;
       i += op.length - 1;
+      continue;
+    }
+
+    // A unary minus belongs directly to its operand (e.g. x = -5).
+    const previous = result.trimEnd();
+    const unary_minus = op === '-' &&
+      (previous === '' || /[=+*\-/%<>(]$/.test(previous) || /\breturn$/.test(previous));
+
+    if (unary_minus) {
+      result += '-';
       continue;
     }
 
@@ -118,6 +161,7 @@ function format_ultima(source, newline) {
 }
 
 function activate(context) {
+  const { create_checker } = require('./checker');
   const provider = vscode.languages.registerDocumentFormattingEditProvider(
     'ultima',
     {
@@ -142,6 +186,7 @@ function activate(context) {
   );
 
   context.subscriptions.push(provider);
+  create_checker(vscode, context);
 }
 
 module.exports = { activate };

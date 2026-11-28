@@ -1,0 +1,12 @@
+i16 flip(i8 x) {
+  return -x;
+}
+
+i64 main() {
+  i8 x = -100;
+  print(flip(x));
+  i16 y = -300;
+  print(-y);
+  print(-(-10));
+  return 0;
+}

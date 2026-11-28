@@ -1,0 +1,3 @@
+struct A alias A { i32 x; }; struct B alias B { i32 x; };
+void use(A a) {}
+i64 main() { B b={1}; use(b); return 0; }

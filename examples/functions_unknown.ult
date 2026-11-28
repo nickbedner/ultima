@@ -1,0 +1,1 @@
+i64 main() { print(no_such_function(2)); return 0; }

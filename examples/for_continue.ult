@@ -1,0 +1,10 @@
+i64 main() {
+  for (i32 i = 0; i < 6; i = i + 1) {
+    if (i == 2)
+      continue;
+    if (i == 4)
+      continue;
+    print(i);
+  }
+  return 0;
+}

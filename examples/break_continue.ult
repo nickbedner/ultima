@@ -1,0 +1,17 @@
+i64 main() {
+  i32 counter = 0;
+
+  while (counter < 10) {
+    counter = counter + 1;
+
+    if (counter == 3)
+      continue;
+
+    if (counter == 7)
+      break;
+
+    print(counter);
+  }
+
+  return 0;
+}

@@ -1,0 +1,6 @@
+i64 main() {
+  i32 value = 3;
+  i64 large = 5000000000;
+  value *= large;
+  return 0;
+}

@@ -1,0 +1,6 @@
+i64 main() {
+  i64 zero = 0;
+  i64 value = 20;
+  value %= zero;
+  return 0;
+}

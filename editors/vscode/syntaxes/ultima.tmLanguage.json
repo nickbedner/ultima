@@ -18,12 +18,20 @@
       ]
     },
     {
+      "name": "string.quoted.single.ultima",
+      "begin": "'",
+      "end": "'",
+      "patterns": [
+        {"name": "constant.character.escape.ultima", "match": "\\\\."}
+      ]
+    },
+    {
       "name": "storage.type.ultima",
-      "match": "\\b(i32|i64)\\b"
+      "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64|r32|r64|char|str|bool|void)\\b"
     },
     {
       "name": "keyword.control.ultima",
-      "match": "\\breturn\\b"
+      "match": "\\b(return|if|else|while|for|break|continue|struct|alias)\\b"
     },
     {
       "name": "support.function.ultima",
@@ -34,12 +42,16 @@
       "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"
     },
     {
-      "name": "constant.numeric.integer.ultima",
-      "match": "\\b[0-9]+\\b"
+      "name": "constant.language.boolean.ultima",
+      "match": "\\b(true|false)\\b"
+    },
+    {
+      "name": "constant.numeric.ultima",
+      "match": "(?<![A-Za-z0-9_])(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?(?![A-Za-z0-9_])"
     },
     {
       "name": "keyword.operator.ultima",
-      "match": "==|!=|<=|>=|[=+*<>]"
+      "match": "\\&\\&|\\|\\||\\+\\+|--|\\+=|-=|\\*=|/=|%=|==|!=|<=|>=|[=!+*/%<>-]"
     }
   ]
 }

@@ -1,0 +1,2 @@
+void nothing() { }
+i64 main() { nothing(); print(99); return 0; }

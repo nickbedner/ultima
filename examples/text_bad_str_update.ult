@@ -1,0 +1,1 @@
+i64 main() { str value = "a"; value += "b"; return 0; }

@@ -1,0 +1,8 @@
+r64 widened(r32 x) { return x; }
+i64 main() {
+  r32 a = 2.5;
+  r64 b = a;
+  print(widened(a));
+  print(b);
+  return 0;
+}

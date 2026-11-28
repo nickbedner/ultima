@@ -1,0 +1,12 @@
+i64 main() {
+  i32 count = 0;
+  while (count < 10) {
+    count = count + 1;
+    if (count == 5) {
+      if (true)
+        break;
+    }
+  }
+  print(count);
+  return 0;
+}

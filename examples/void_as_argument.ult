@@ -1,0 +1,1 @@
+void side() { } void use(i32 x) { print(x); } i64 main() { use(side()); return 0; }

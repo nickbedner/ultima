@@ -1,0 +1,1 @@
+i64 main(){ struct Widget w = {1}; return 0;}

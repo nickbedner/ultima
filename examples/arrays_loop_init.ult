@@ -1,0 +1,1 @@
+i64 main() { for (i32 i = 0; i < 3; i++) { i32[2] arr = {i, i + 10}; print(arr[0]); print(arr[1]); } return 0; }

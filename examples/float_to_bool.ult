@@ -1,0 +1,1 @@
+i64 main() { bool x = 2.5; return 0; }

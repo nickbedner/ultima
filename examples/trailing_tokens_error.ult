@@ -1,0 +1,4 @@
+i64 main() {
+  return 0;
+}
+i32 extra = 5;

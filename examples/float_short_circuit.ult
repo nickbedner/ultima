@@ -1,0 +1,6 @@
+bool probe(r64 x) { print(99); return x > 0.0; }
+i64 main() {
+  print(false && probe(2.0));
+  print(true || probe(3.0));
+  return 0;
+}

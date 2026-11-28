@@ -1,0 +1,1 @@
+r32 wrong() { return 1.25; } i64 main() { i32 x = wrong(); return 0; }

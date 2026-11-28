@@ -1,0 +1,17 @@
+i64 main() {
+  bool ready = false;
+  i32 i = 0;
+  while (!ready && i < 3) {
+    print(i);
+    i++;
+    if (i == 3) ready = true;
+  }
+  for (i32 j = 0; j < 5 && !false; j++)
+    if (j == 1 || j == 3)
+      print(j);
+  if (!ready || i != 3)
+    print(99);
+  else
+    print(42);
+  return 0;
+}

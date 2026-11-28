@@ -1,0 +1,6 @@
+i64 main() {
+  while (false)
+    i32 hidden = 42;
+  print(hidden);
+  return 0;
+}

@@ -1,0 +1,12 @@
+i64 main() {
+  i32 value = 1;
+  {
+    i32 value = 10;
+    value = 20;
+    print(value);
+  }
+  print(value);
+  value = 3;
+  print(value);
+  return 0;
+}

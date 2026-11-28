@@ -1,0 +1,26 @@
+i16 widen_byte(u8 value) {
+  return value;
+}
+
+i32 widen_word(u16 value) {
+  return value;
+}
+
+i64 widen_dword(u32 value) {
+  return value;
+}
+
+i64 main() {
+  u8 a = 255;
+  u16 b = 65535;
+  u32 c = 4294967295;
+  i8 d = -101;
+  i16 e = d;
+  i32 f = e;
+  i64 g = f;
+  print(widen_byte(a));
+  print(widen_word(b));
+  print(widen_dword(c));
+  print(g);
+  return 0;
+}

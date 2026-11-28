@@ -1,0 +1,12 @@
+i64 main() {
+  i64 value = 5000000000;
+  print(value / 3);
+  print(value % 3);
+  print(-5000000000 / 3);
+  print(-5000000000 % 3);
+  value /= 2;
+  print(value);
+  value %= 7;
+  print(value);
+  return 0;
+}

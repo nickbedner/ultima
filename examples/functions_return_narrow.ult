@@ -1,0 +1,3 @@
+i64 big() { return 5000000000; }
+i32 small() { return big(); }
+i64 main() { return 0; }
