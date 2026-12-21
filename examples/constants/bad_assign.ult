@@ -1,0 +1,2 @@
+const N = 1;
+i64 main() { N = 2; return 0; }

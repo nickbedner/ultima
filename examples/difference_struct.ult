@@ -1,0 +1,13 @@
+struct Item alias Item {
+  u8 tag;
+  i64 value;
+};
+i64 main() {
+  Item[3] data = {{1, 10}, {2, 20}, {3, 30}};
+  Item* begin = data;
+  Item* end = begin + 3;
+  print(end - begin);
+  print(begin - end);
+  print((usize)end - (usize)begin == size(Item) * 3);
+  return 0;
+}

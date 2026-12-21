@@ -1,0 +1,2 @@
+include "math.hult";
+i64 main() { square(2.0); return 0; }

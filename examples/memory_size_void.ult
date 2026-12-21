@@ -1,1 +1,1 @@
-i64 main() { print(sizeof(void)); return 0; }
+i64 main() { print(size(void)); return 0; }

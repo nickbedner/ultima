@@ -1,0 +1,8 @@
+@expression @nodiscard
+i32 one() { 1 }
+@nodiscard @expression
+i32 two() { one() + 1 }
+i64 main() {
+  print(two());
+  return 0;
+}

@@ -1,0 +1,2 @@
+include "root_cycle.ult";
+i64 main() { print(42); return 0; }

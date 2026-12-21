@@ -1,0 +1,15 @@
+i64 main() {
+  print(comptime((i8)127 + 1));
+  print(comptime((u8)255 + 1));
+  print(comptime((i16)-32768 - 1));
+  print(comptime((u32)4294967295 + 1));
+  print(comptime((i64)9223372036854775807 + 1));
+  print(comptime((u64)18446744073709551615 + 1));
+  print(comptime((i64)-9223372036854775808 / 2));
+  print(comptime((i64)-9223372036854775808 % 3));
+  print(comptime((u16)(i8)-1));
+  print(comptime((i8)255));
+  i64 widened = comptime((i8)-127);
+  print(widened);
+  return 0;
+}

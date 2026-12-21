@@ -1,0 +1,17 @@
+struct Pair alias Pair {
+  i32 x, y;
+  void set(i32 value) { x = value; }
+  i32 get(i32 y) @expression { x + y; }
+  i32 shadow() @expression { i32 x = 7; x + y; }
+};
+i64 main() {
+  Pair pair = {1, 2};
+  pair.set(40);
+  print(pair.x);
+  print(pair.get(3));
+  print(pair.shadow());
+  Pair* p = &pair;
+  p->set(90);
+  print(p->get(1));
+  return 0;
+}

@@ -1,0 +1,3 @@
+i32 bad(i32 n) { i8 x = 0; x += n; return x; }
+const X = bad(1);
+i64 main() { return 0; }

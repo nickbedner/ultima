@@ -1,0 +1,4 @@
+global u64 frame_count = 0;
+persist i32 level = 5;
+internal void update() { frame_count++; level += 2; }
+i64 main() { update(); update(); print(frame_count); print(level); return 0; }

@@ -1,0 +1,5 @@
+global i32 value = 40;
+global i32* ptr = &value;
+global i32** pp = &ptr;
+internal i32* get() { persist i32 n = 3; persist i32* p = &n; return p; }
+i64 main() { **pp = 42; print(value); *get() = 8; print(*get()); print(get() == get()); return 0; }

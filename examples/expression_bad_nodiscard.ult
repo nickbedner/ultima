@@ -1,0 +1,2 @@
+@expression @nodiscard i32 value() { 1 }
+i64 main() { value(); return 0; }

@@ -1,0 +1,17 @@
+i32 calculate(i32 x, i32 y) {
+  i32 a = x * y;
+  if (a > 10) {
+    i32 a = 2;
+    return a + x;
+  }
+  { i32 a = 100; }
+  return a + 1;
+}
+i64 main() {
+  i32 x = 99;
+  print(comptime(calculate(4, 4)));
+  print(comptime(calculate(2, 3)));
+  print(x);
+  print(calculate(2, 3));
+  return 0;
+}

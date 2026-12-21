@@ -1,0 +1,6 @@
+@expression
+i32 value(i32 x) {
+  x * // continued
+  x // tail comment ; }
+}
+i64 main() { print(value(4)); return 0; }

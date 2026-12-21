@@ -1,0 +1,8 @@
+const i32 N = 42;
+struct Pair alias Pair { i32 x; bool flag; const ZERO = {0, false}; }
+const ENABLED = true;
+global Pair pair = {N, ENABLED};
+global i32[3] values = N;
+global i64 wide = N;
+i32 bump() { const START = N; persist i32 count = START; count++; return count; }
+i64 main() { print(pair.x); print(pair.flag); print(values[1]); print(wide); print(bump()); print(bump()); Pair z = Pair.ZERO; print(z.x); return 0; }

@@ -1,0 +1,2 @@
+i32 count(i32 x) { while (x > 0) x--; return x; }
+i64 main() { print(comptime(count(3))); return 0; }

@@ -1,0 +1,10 @@
+const PAGE_SIZE = 4096;
+const MAX_ENTITIES = 1024 * 64;
+const CACHE_LINE = 64;
+global u8[PAGE_SIZE * 16] memory = 0;
+global align(CACHE_LINE) u64[MAX_ENTITIES] entities = 0;
+i64 main() {
+  print(size(memory)); print(size(entities));
+  print((usize)&entities[0] % (usize)CACHE_LINE == 0);
+  print(memory[65535]); print(entities[65535]); return 0;
+}

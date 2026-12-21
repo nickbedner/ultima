@@ -1,0 +1,3 @@
+@nodiscard
+extern i32 unavailable();
+i64 main() { print(size(unavailable())); return 0; }

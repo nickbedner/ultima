@@ -18,8 +18,13 @@ enum TypeKind {
   TYPE_R64,
   TYPE_CHAR,
   TYPE_STR,
-  TYPE_STRUCT
+  TYPE_STRUCT,
+  TYPE_CALLBACK_BASE = 256
 };
+
+static inline b8 type_is_callback(enum TypeKind type) {
+  return type >= TYPE_CALLBACK_BASE;
+}
 
 // The compiler currently emits native-target code only.
 #if UINTPTR_MAX == UINT64_MAX
@@ -65,6 +70,7 @@ static inline int type_width(enum TypeKind type) {
 }
 
 static inline const char* type_name(enum TypeKind type) {
+  if (type_is_callback(type)) return "callback";
   switch (type) {
     case TYPE_I8: return "i8";
     case TYPE_I16: return "i16";

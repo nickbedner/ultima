@@ -1,0 +1,2 @@
+@nodiscard extern i32 abs(i32 x);
+i64 main() { abs(-1); return 0; }

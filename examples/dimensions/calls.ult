@@ -1,0 +1,11 @@
+u32 next_power(u32 n) {
+  u32 result = 1;
+  while (result < n) result <<= 1;
+  return result;
+}
+global align(next_power(33)) i32[next_power(5)] items = 7;
+i64 main() {
+  i32[next_power(3)] local = {1,2,3,4};
+  print(size(items)); print(items[7]); print(size(local)); print(local[3]);
+  print((usize)&items[0] % 64 == 0); return 0;
+}

@@ -1,0 +1,2 @@
+const i8 N = 128;
+i64 main() { return 0; }

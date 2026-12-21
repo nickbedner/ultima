@@ -1,0 +1,11 @@
+i32 search(i32 n) {
+  for (i32 i = 0; i < n; i++) {
+    i32 j = 0;
+    while (j < n) {
+      if (i * j == 12) return i + j;
+      j++;
+    }
+  }
+  return -1;
+}
+i64 main() { print(comptime(search(8))); print(search(8)); print(comptime(search(2))); return 0; }

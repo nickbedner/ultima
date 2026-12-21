@@ -71,7 +71,7 @@ test('type errors contain exact 1-based byte ranges and filename', t => {
 test('lexical error in first character retains actual filename', t => {
   require_compiler(t);
   if (!compiler) return;
-  with_file('first_invalid.ult', '@', (file, folder) => {
+  with_file('first_invalid.ult', '$', (file, folder) => {
     const result = run(file, folder);
     assert.equal(result.status, 1, result.stderr);
     const item = JSON.parse(result.stdout).diagnostics[0];
@@ -113,7 +113,7 @@ test('JSON correctly escapes path separators and quotes', t => {
   // Windows prohibits double quotes in filenames; its backslashes still
   // exercise JSON escaping. Unix supports both a quote and a backslash.
   const name = process.platform === 'win32' ? 'invalid.ult' : 'bad"\\source.ult';
-  with_file(name, '@', (file, folder) => {
+  with_file(name, '$', (file, folder) => {
     const result = run(file, folder);
     assert.equal(result.status, 1, result.stderr);
     assert.equal(JSON.parse(result.stdout).diagnostics[0].file, file);

@@ -1,0 +1,5 @@
+callback void action(i32*);
+callback i32* getter(i32*);
+void set(i32* p) { *p = 42; }
+i32* pass(i32* p) { return p; }
+i64 main() { i32 x = 0; action a = set; a(&x); getter g = pass; print(*g(&x)); return 0; }

@@ -1,0 +1,25 @@
+extern usize memory_page_size();
+extern void* memory_reserve(usize size);
+extern i32 memory_commit(void* address, usize size);
+extern i32 memory_decommit(void* address, usize size);
+extern i32 memory_release(void* address, usize size);
+
+i64 main() {
+  usize page = memory_page_size();
+  print(memory_reserve(0) == null);
+  print(memory_reserve(page + 1) == null);
+  print(memory_commit(null, page));
+  print(memory_decommit(null, page));
+  print(memory_release(null, page));
+  void* base = memory_reserve(page * 2);
+  if (base == null) return 1;
+  u8* bytes = (u8*)base;
+  print(memory_commit(base, 0));
+  print(memory_commit((void*)(bytes + 1), page));
+  print(memory_commit(base, page + 1));
+  print(memory_decommit((void*)(bytes + 1), page));
+  print(memory_release(base, 0));
+  print(memory_commit((void*)(~(page - 1)), page));
+  print(memory_release(base, page * 2));
+  return 0;
+}

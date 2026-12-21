@@ -1,0 +1,9 @@
+callback i32 operation(i32, i32);
+internal i32 add(i32 a, i32 b) @expression { a + b; }
+internal i32 sub(i32 a, i32 b) @expression { a - b; }
+operation choose(bool plus) { if (plus) return add; return sub; }
+i32 apply(operation op, i32 a, i32 b) @expression { op(a,b); }
+i64 main() {
+  print(apply(add, 5, 3)); print(apply(choose(false), 5, 3)); print(choose(true)(10, 3));
+  return 0;
+}

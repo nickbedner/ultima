@@ -1,0 +1,13 @@
+@expression
+i32* select(i32* p) {
+  p + 1
+}
+@expression
+i32 read(i32* p) {
+  *p
+}
+i64 main() {
+  i32[2] values = {12, 34};
+  print(read(select(values)));
+  return 0;
+}

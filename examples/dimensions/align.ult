@@ -1,0 +1,11 @@
+i64 main() {
+  const CACHE = 64;
+  align(CACHE) i32 value = 8;
+  align(1 << 7) u8[4] array = 0;
+  align(1 + 0) u64 wide = 9;
+  print((usize)&value % (usize)CACHE == 0);
+  print((usize)&array[0] % 128 == 0);
+  print((usize)&wide % 8 == 0);
+  print(alignment(value)); print(size(array));
+  return 0;
+}

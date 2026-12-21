@@ -1,0 +1,34 @@
+extern void memory_copy(void* destination, void* source, usize size);
+extern void memory_move(void* destination, void* source, usize size);
+extern void memory_set(void* destination, u32 value, usize size);
+extern void memory_zero(void* destination, usize size);
+extern i32 memory_compare(void* a, void* b, usize size);
+
+extern usize memory_page_size();
+extern void* memory_reserve(usize size);
+extern i32 memory_commit(void* address, usize size);
+extern i32 memory_release(void* address, usize size);
+
+i64 main() {
+  usize page = memory_page_size();
+  if (page == 0) return 1;
+  void* base = memory_reserve(page * 2);
+  if (base == null) return 2;
+  if (memory_commit(base, page * 2) == 0) {
+    memory_release(base, page * 2);
+    return 3;
+  }
+  u8* bytes = (u8*)base;
+  void* second = (void*)(bytes + page);
+  memory_set(base, 170, page);
+  memory_copy(second, base, page);
+  print(memory_compare(base, second, page));
+  print(bytes[page * 2 - 1]);
+  memory_zero(second, page);
+  print(memory_compare(base, second, page));
+  print(bytes[page - 1]);
+  print(bytes[page]);
+  print(bytes[page * 2 - 1]);
+  print(memory_release(base, page * 2));
+  return 0;
+}

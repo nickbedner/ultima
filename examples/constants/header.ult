@@ -1,0 +1,3 @@
+include "values.hult";
+include "./values.hult";
+i64 main() { print(VALUE); print(HALF); return 0; }

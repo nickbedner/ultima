@@ -100,6 +100,7 @@ struct Codegen {
   int struct_count;
   struct Local locals[256];
   int locals_count;
+  int global_count;
   int scope_start;
   enum TypeKind current_return_type;
   const char* current_return_struct_name;
@@ -143,6 +144,7 @@ internal void locals_put(struct Codegen* cg, const char* name,
 }
 
 internal LLVMTypeRef codegen_type(struct Codegen* cg, enum TypeKind type) {
+  if (type_is_callback(type)) return LLVMPointerTypeInContext(cg->context, 0);
   if (type_is_integer(type))
     return LLVMIntTypeInContext(cg->context, (unsigned)type_width(type));
   switch (type) {
@@ -214,7 +216,7 @@ internal struct PlaceType codegen_pointer_type(struct Codegen* cg, struct Ast* e
     return result;
   }
   if (expr->kind == AST_CALL) {
-    struct Ast* fn = functions_find(cg, expr->call.callee)->ast;
+    struct Ast* fn = expr->call.signature;
     const char* name = fn->function.return_type == TYPE_STRUCT
       ? structs_resolve(cg, fn->function.return_struct_name,
                         fn->function.return_struct_tagged)->name : NULL;
@@ -391,26 +393,37 @@ internal b8 codegen_pointer_candidate(struct Codegen* cg, struct Ast* expr) {
       (expr->kind == AST_UNARY && expr->unary.op == UN_ADDRESS_OF)) return TRUE;
   if (expr->kind == AST_BINARY &&
       (expr->binary.op == BIN_ADD || expr->binary.op == BIN_SUB))
-    return codegen_pointer_candidate(cg, expr->binary.left);
+    return codegen_pointer_candidate(cg, expr->binary.left) &&
+      !(expr->binary.op == BIN_SUB && codegen_pointer_candidate(cg, expr->binary.right));
   if (expr->kind == AST_IDENT || expr->kind == AST_FIELD || expr->kind == AST_INDEX)
     return shape_is_pointer(codegen_place_type(cg, expr).array_length);
   if (expr->kind == AST_CALL) {
-    struct Function* fn = functions_find(cg, expr->call.callee);
-    return fn && shape_is_pointer(fn->ast->function.return_shape);
+    struct Ast* fn = expr->call.signature;
+    return fn && shape_is_pointer(fn->function.return_shape);
   }
   return FALSE;
 }
 
-internal b8 codegen_is_pointer_equality(struct Codegen* cg, struct Ast* expr) {
-  return (expr->binary.op == BIN_EQUAL || expr->binary.op == BIN_NOT_EQUAL) &&
+internal b8 codegen_is_pointer_difference(struct Codegen* cg, struct Ast* expr) {
+  return expr->binary.op == BIN_SUB &&
+    codegen_pointer_candidate(cg, expr->binary.left) &&
+    codegen_pointer_candidate(cg, expr->binary.right);
+}
+
+internal b8 codegen_is_pointer_comparison(struct Codegen* cg, struct Ast* expr) {
+  return is_comparison(expr->binary.op) &&
     (codegen_pointer_candidate(cg, expr->binary.left) ||
      codegen_pointer_candidate(cg, expr->binary.right));
 }
 
 internal enum TypeKind infer_expr_type(struct Codegen* cg, struct Ast* expr) {
   switch (expr->kind) {
-    case AST_SIZEOF:
-    case AST_ALIGNOF: return TYPE_U64;
+    case AST_COMPTIME_VALUE: return expr->comptime.type;
+    case AST_FUNCTION_REF: return expr->function_ref.type;
+    case AST_CALLBACK_EQUAL: return TYPE_BOOL;
+    case AST_SIZE:
+    case AST_OFFSET:
+    case AST_ALIGNMENT: return TYPE_U64;
     case AST_CAST: return expr->type_expr.type;
     case AST_INT:
       return integer_literal_default(expr);
@@ -462,21 +475,17 @@ internal enum TypeKind infer_expr_type(struct Codegen* cg, struct Ast* expr) {
       return codegen_place_type(cg, expr).type;
 
     case AST_CALL: {
-      if (strcmp(expr->call.callee, "print") == 0) {
+      if (!expr->call.indirect && strcmp(expr->call.callee, "print") == 0) {
         fprintf(stderr, "print cannot be used as an expression\n");
         exit(1);
       }
 
-      struct Function* fn = functions_find(cg, expr->call.callee);
-      if (!fn) {
-        fprintf(stderr, "unknown function: %s\n", expr->call.callee);
-        exit(1);
-      }
-      return fn->return_type;
+      return expr->call.signature->function.return_type;
     }
 
     case AST_BINARY: {
-      if (codegen_is_pointer_equality(cg, expr)) return TYPE_BOOL;
+      if (codegen_is_pointer_difference(cg, expr)) return TYPE_ISIZE;
+      if (codegen_is_pointer_comparison(cg, expr)) return TYPE_BOOL;
       enum TypeKind left = infer_expr_type(cg, expr->binary.left);
       enum TypeKind right = infer_expr_type(cg, expr->binary.right);
 
@@ -727,15 +736,42 @@ internal LLVMValueRef codegen_expr(struct Codegen* cg, struct Ast* expr,
   LLVMTypeRef type = codegen_type(cg, expected);
 
   switch (expr->kind) {
-    case AST_SIZEOF:
-    case AST_ALIGNOF: {
+    case AST_COMPTIME_VALUE: {
+      enum TypeKind actual = expr->comptime.type;
+      LLVMValueRef value;
+      if (type_is_float(actual)) {
+        double real;
+        memcpy(&real, &expr->comptime.bits, sizeof(real));
+        value = LLVMConstReal(codegen_type(cg, actual), real);
+      } else value = LLVMConstInt(codegen_type(cg, actual), expr->comptime.bits, false);
+      return codegen_widen(cg, value, actual, expected);
+    }
+    case AST_FUNCTION_REF:
+      return functions_find(cg, expr->function_ref.name)->llvm_fn;
+    case AST_NULL:
+      if (type_is_callback(expected)) return LLVMConstNull(type);
+      fprintf(stderr, "null requires a pointer context\n"); exit(1);
+    case AST_CALLBACK_EQUAL: {
+      LLVMValueRef left = codegen_expr(cg, expr->binary.left, expr->binary.callback_type);
+      LLVMValueRef right = codegen_expr(cg, expr->binary.right, expr->binary.callback_type);
+      return LLVMBuildICmp(cg->builder, expr->binary.op == BIN_EQUAL ? LLVMIntEQ : LLVMIntNE,
+        left, right, "callback.compare");
+    }
+    case AST_OFFSET: {
+      LLVMTypeRef queried = codegen_declared_type(cg, TYPE_STRUCT,
+        expr->type_expr.struct_name, TRUE);
+      u64 amount = LLVMOffsetOfElement(cg->target_data, queried, expr->type_expr.offset_index);
+      return codegen_widen(cg, LLVMConstInt(cg->i64, amount, false), TYPE_U64, expected);
+    }
+    case AST_SIZE:
+    case AST_ALIGNMENT: {
       LLVMTypeRef queried = shape_is_pointer(expr->type_expr.shape)
         ? LLVMPointerTypeInContext(cg->context, 0)
         : codegen_declared_type(cg, expr->type_expr.type, expr->type_expr.struct_name,
                                 expr->type_expr.tagged);
       if (expr->type_expr.shape > 0)
         queried = LLVMArrayType2(queried, (u64)expr->type_expr.shape);
-      u64 amount = expr->kind == AST_SIZEOF
+      u64 amount = expr->kind == AST_SIZE
         ? LLVMABISizeOfType(cg->target_data, queried)
         : LLVMABIAlignmentOfType(cg->target_data, queried);
       return codegen_widen(cg, LLVMConstInt(cg->i64, amount, false), TYPE_U64, expected);
@@ -743,28 +779,23 @@ internal LLVMValueRef codegen_expr(struct Codegen* cg, struct Ast* expr,
     case AST_CAST:
       return codegen_widen(cg, codegen_cast(cg, expr), expr->type_expr.type, expected);
     case AST_CALL: {
-      if (strcmp(expr->call.callee, "print") == 0) {
+      if (!expr->call.indirect && strcmp(expr->call.callee, "print") == 0) {
         fprintf(stderr, "print cannot be used as an expression\n");
         exit(1);
       }
 
-      struct Function* fn = functions_find(cg, expr->call.callee);
-      if (!fn) {
-        fprintf(stderr, "unknown function: %s\n", expr->call.callee);
-        exit(1);
-      }
-
+      enum TypeKind actual = expr->call.signature->function.return_type;
       LLVMValueRef value = codegen_call(cg, expr);
-      if (fn->return_type == expected)
+      if (actual == expected)
         return value;
-      if (type_can_widen(fn->return_type, expected))
-        return codegen_widen(cg, value, fn->return_type, expected);
-      if (fn->return_type == TYPE_BOOL || expected == TYPE_BOOL) {
+      if (type_can_widen(actual, expected))
+        return codegen_widen(cg, value, actual, expected);
+      if (actual == TYPE_BOOL || expected == TYPE_BOOL) {
         fprintf(stderr, "cannot implicitly convert bool and integer\n");
         exit(1);
       }
       fprintf(stderr, "cannot implicitly convert %s to %s\n",
-        type_name(fn->return_type), type_name(expected));
+        type_name(actual), type_name(expected));
       exit(1);
     }
 
@@ -958,12 +989,42 @@ internal LLVMValueRef codegen_expr(struct Codegen* cg, struct Ast* expr,
         return result;
       }
 
-      if (codegen_is_pointer_equality(cg, expr)) {
+      if (codegen_is_pointer_difference(cg, expr)) {
+        struct PlaceType place = codegen_pointer_type(cg, expr->binary.left);
+        LLVMTypeRef element = place.array_length < ARRAY_RAW_POINTER
+          ? LLVMPointerTypeInContext(cg->context, 0)
+          : codegen_declared_type(cg, place.type, place.struct_name, TRUE);
+        LLVMTypeRef native = codegen_type(cg, TYPE_ISIZE);
         LLVMValueRef left = codegen_pointer_expr(cg, expr->binary.left);
         LLVMValueRef right = codegen_pointer_expr(cg, expr->binary.right);
-        return LLVMBuildICmp(cg->builder,
-          expr->binary.op == BIN_EQUAL ? LLVMIntEQ : LLVMIntNE,
-          left, right, "pointer.compare");
+        left = LLVMBuildPtrToInt(cg->builder, left, native, "pointer.left.address");
+        right = LLVMBuildPtrToInt(cg->builder, right, native, "pointer.right.address");
+        // Divide the unsigned magnitude before applying the sign. This avoids
+        // losing a representable element count when the byte distance is large.
+        LLVMValueRef negative = LLVMBuildICmp(cg->builder, LLVMIntULT, left, right, "pointer.negative");
+        LLVMValueRef forward = LLVMBuildSub(cg->builder, left, right, "pointer.forward");
+        LLVMValueRef backward = LLVMBuildSub(cg->builder, right, left, "pointer.backward");
+        LLVMValueRef bytes = LLVMBuildSelect(cg->builder, negative, backward, forward, "pointer.bytes");
+        LLVMValueRef stride = LLVMConstInt(native, LLVMABISizeOfType(cg->target_data, element), false);
+        LLVMValueRef count = LLVMBuildUDiv(cg->builder, bytes, stride, "pointer.elements");
+        LLVMValueRef negated = LLVMBuildNeg(cg->builder, count, "pointer.negative.elements");
+        LLVMValueRef result = LLVMBuildSelect(cg->builder, negative, negated, count, "pointer.difference");
+        return codegen_widen(cg, result, TYPE_ISIZE, expected);
+      }
+      if (codegen_is_pointer_comparison(cg, expr)) {
+        LLVMValueRef left = codegen_pointer_expr(cg, expr->binary.left);
+        LLVMValueRef right = codegen_pointer_expr(cg, expr->binary.right);
+        LLVMIntPredicate predicate;
+        switch (expr->binary.op) {
+          case BIN_EQUAL: predicate = LLVMIntEQ; break;
+          case BIN_NOT_EQUAL: predicate = LLVMIntNE; break;
+          case BIN_LESS: predicate = LLVMIntULT; break;
+          case BIN_LESS_EQUAL: predicate = LLVMIntULE; break;
+          case BIN_GREATER: predicate = LLVMIntUGT; break;
+          case BIN_GREATER_EQUAL: predicate = LLVMIntUGE; break;
+          default: fprintf(stderr, "invalid pointer comparison\n"); exit(1);
+        }
+        return LLVMBuildICmp(cg->builder, predicate, left, right, "pointer.compare");
       }
       if (is_comparison(expr->binary.op)) {
         // Validate operands independently of the requested destination type.
@@ -1117,13 +1178,13 @@ internal LLVMValueRef codegen_struct_expr(struct Codegen* cg, struct Ast* expr,
     value = LLVMBuildLoad2(cg->builder, def->llvm_type,
       codegen_place_address(cg, expr), "struct.copy");
   } else if (expr->kind == AST_CALL) {
-    struct Function* fn = functions_find(cg, expr->call.callee);
-    if (!fn || fn->return_type != TYPE_STRUCT) {
+    struct Ast* fn = expr->call.signature;
+    if (!fn || fn->function.return_type != TYPE_STRUCT) {
       fprintf(stderr, "expected struct value\n"); exit(1);
     }
     struct CodegenStruct* def = structs_resolve(cg,
-      fn->ast->function.return_struct_name,
-      fn->ast->function.return_struct_tagged);
+      fn->function.return_struct_name,
+      fn->function.return_struct_tagged);
     actual_name = def->name;
     value = codegen_call(cg, expr);
   } else {
@@ -1135,22 +1196,36 @@ internal LLVMValueRef codegen_struct_expr(struct Codegen* cg, struct Ast* expr,
   return value;
 }
 
+internal LLVMTypeRef codegen_signature(struct Codegen* cg, struct Ast* sig) {
+  LLVMTypeRef args[32];
+  for (int i = 0; i < sig->function.parameter_count; i++) {
+    struct Parameter* param = &sig->function.parameters[i];
+    args[i] = param->array_length ? LLVMPointerTypeInContext(cg->context, 0) :
+      codegen_declared_type(cg, param->type, param->struct_name, param->struct_tagged);
+  }
+  LLVMTypeRef result = sig->function.return_shape ? LLVMPointerTypeInContext(cg->context, 0) :
+    codegen_declared_type(cg, sig->function.return_type, sig->function.return_struct_name,
+      sig->function.return_struct_tagged);
+  return LLVMFunctionType(result, sig->function.parameter_count ? args : NULL,
+    (unsigned)sig->function.parameter_count, false);
+}
+
 internal LLVMValueRef codegen_call(struct Codegen* cg, struct Ast* call) {
-  struct Function* fn = functions_find(cg, call->call.callee);
-  if (!fn) {
-    fprintf(stderr, "unknown function: %s\n", call->call.callee);
-    exit(1);
+  struct Ast* sig = call->call.signature;
+  LLVMTypeRef fn_type;
+  LLVMValueRef target;
+  if (call->call.indirect) {
+    target = codegen_expr(cg, call->call.indirect, call->call.callback_type);
+    fn_type = codegen_signature(cg, sig);
+  } else {
+    struct Function* fn = functions_find(cg, call->call.callee);
+    target = fn->llvm_fn;
+    fn_type = fn->llvm_type;
   }
-
   int count = call->call.arg_count;
-  if (count != fn->ast->function.parameter_count) {
-    fprintf(stderr, "wrong number of arguments to %s\n", call->call.callee);
-    exit(1);
-  }
-
   LLVMValueRef args[32];
   for (int i = 0; i < count; i++) {
-    struct Parameter* param = &fn->ast->function.parameters[i];
+    struct Parameter* param = &sig->function.parameters[i];
     if (param->array_length) {
       args[i] = codegen_pointer_expr(cg, call->call.args[i]);
     } else if (param->type == TYPE_STRUCT) {
@@ -1161,10 +1236,9 @@ internal LLVMValueRef codegen_call(struct Codegen* cg, struct Ast* call) {
       args[i] = codegen_expr(cg, call->call.args[i], param->type);
     }
   }
-
-  return LLVMBuildCall2(cg->builder, fn->llvm_type, fn->llvm_fn,
-                        count ? args : NULL, (unsigned)count,
-                        fn->return_type == TYPE_VOID && !fn->ast->function.return_shape ? "" : "calltmp");
+  return LLVMBuildCall2(cg->builder, fn_type, target,
+    count ? args : NULL, (unsigned)count,
+    sig->function.return_type == TYPE_VOID && !sig->function.return_shape ? "" : "calltmp");
 }
 
 // Allocate fixed-size local storage in the function entry block.
@@ -1185,6 +1259,113 @@ internal LLVMValueRef codegen_alloca(struct Codegen* cg, LLVMTypeRef type,
   LLVMValueRef slot = LLVMBuildAlloca(builder, type, name);
   LLVMDisposeBuilder(builder);
   return slot;
+}
+
+internal LLVMValueRef codegen_local_alloca(struct Codegen* cg, LLVMTypeRef type,
+                                           const char* name, u32 requested) {
+  LLVMValueRef slot = codegen_alloca(cg, type, name);
+  if (requested > LLVMABIAlignmentOfType(cg->target_data, type))
+    LLVMSetAlignment(slot, requested);
+  return slot;
+}
+
+internal LLVMValueRef codegen_storage_constant(struct Codegen* cg, struct Ast* value,
+    enum TypeKind type, struct CodegenStruct* def, i64 shape) {
+  if (shape_is_pointer(shape)) {
+    if (value->kind == AST_UNARY)
+      return locals_find(cg, value->unary.operand->name)->alloca;
+    return LLVMConstNull(LLVMPointerTypeInContext(cg->context, 0));
+  }
+  if (def) {
+    int count = def->definition->field_count;
+    LLVMValueRef* members = malloc((size_t)count * sizeof(*members));
+    if (!members) { fprintf(stderr, "out of memory for constant initializer\n"); exit(1); }
+    for (int i = 0; i < count; i++) {
+      struct StructField* field = &def->definition->fields[i];
+      struct CodegenStruct* nested = field->type == TYPE_STRUCT
+        ? structs_resolve(cg, field->struct_name, field->struct_tagged) : NULL;
+      members[i] = codegen_storage_constant(cg, value->struct_literal.values[i],
+        field->type, nested, shape_pointer(field->is_pointer));
+    }
+    LLVMValueRef constant = LLVMConstNamedStruct(def->llvm_type, members, (unsigned)count);
+    free(members);
+    return constant;
+  }
+  if (type == TYPE_STR) {
+    LLVMValueRef bytes = LLVMConstStringInContext2(cg->context, value->string_value,
+      strlen(value->string_value), false);
+    LLVMValueRef string = LLVMAddGlobal(cg->mod, LLVMTypeOf(bytes), "$storage.string");
+    LLVMSetLinkage(string, LLVMPrivateLinkage);
+    LLVMSetGlobalConstant(string, true);
+    LLVMSetInitializer(string, bytes);
+    return string;
+  }
+  return codegen_expr(cg, value, type);
+}
+
+internal void codegen_persistent(struct Codegen* cg, struct Ast* stmt) {
+  enum TypeKind type;
+  const char* name;
+  i64 shape = 0;
+  struct CodegenStruct* def = NULL;
+  struct Ast* value = NULL;
+  struct Ast aggregate = {0};
+  if (stmt->kind == AST_VAR_DECL) {
+    type = stmt->var_decl.type;
+    name = stmt->var_decl.name;
+    value = stmt->var_decl.value;
+  } else if (stmt->kind == AST_STRUCT_VAR_DECL) {
+    type = TYPE_STRUCT;
+    name = stmt->struct_var.name;
+    def = structs_resolve(cg, stmt->struct_var.struct_name, stmt->struct_var.tagged);
+    value = stmt->struct_var.value;
+    if (!value) {
+      aggregate.kind = AST_STRUCT_LITERAL;
+      aggregate.struct_literal.values = stmt->struct_var.values;
+      aggregate.struct_literal.count = stmt->struct_var.value_count;
+      value = &aggregate;
+    }
+  } else {
+    type = stmt->array_decl.type;
+    name = stmt->array_decl.name;
+    shape = stmt->array_decl.length;
+    value = stmt->array_decl.initializer;
+    if (type == TYPE_STRUCT)
+      def = structs_resolve(cg, stmt->array_decl.struct_name, stmt->array_decl.tagged);
+  }
+  LLVMTypeRef element = shape_is_pointer(shape) ? LLVMPointerTypeInContext(cg->context, 0)
+    : def ? def->llvm_type : codegen_type(cg, type);
+  LLVMTypeRef storage_type = shape > 0 ? LLVMArrayType2(element, (u64)shape) : element;
+  LLVMValueRef initializer;
+  if (shape > 0) {
+    LLVMValueRef fill = value ? codegen_storage_constant(cg, value, type, def, 0) : NULL;
+    if (fill && LLVMIsNull(fill)) {
+      initializer = LLVMConstNull(storage_type);
+    } else {
+      if ((u64)shape > SIZE_MAX / sizeof(LLVMValueRef)) {
+        fprintf(stderr, "constant array initializer exceeds compiler addressable range\n"); exit(1);
+      }
+      LLVMValueRef* values = malloc((size_t)shape * sizeof(*values));
+      if (!values) { fprintf(stderr, "out of memory for constant array initializer\n"); exit(1); }
+      for (i64 i = 0; i < shape; i++)
+        values[i] = fill ? fill : codegen_storage_constant(cg, stmt->array_decl.values[i], type, def, 0);
+      initializer = LLVMConstArray2(element, values, (u64)shape);
+      free(values);
+    }
+  } else {
+    initializer = codegen_storage_constant(cg, value, type, def, shape);
+  }
+  // LLVM uniquifies this private symbol for each declaration, including shadowed locals.
+  LLVMValueRef slot = LLVMAddGlobal(cg->mod, storage_type, "$storage");
+  LLVMSetLinkage(slot, LLVMInternalLinkage);
+  LLVMSetInitializer(slot, initializer);
+  if (stmt->explicit_alignment > LLVMABIAlignmentOfType(cg->target_data, storage_type))
+    LLVMSetAlignment(slot, stmt->explicit_alignment);
+  locals_put(cg, name, slot, type);
+  struct Local* local = &cg->locals[cg->locals_count - 1];
+  local->array_length = shape;
+  local->borrowed = shape_is_pointer(shape);
+  local->struct_name = def ? def->name : NULL;
 }
 
 internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt);
@@ -1255,12 +1436,18 @@ internal void codegen_array_value(struct Codegen* cg, LLVMValueRef dest,
 }
 
 internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
+  if (stmt->kind == AST_CONST_DECL) return;
+  if ((stmt->kind == AST_VAR_DECL || stmt->kind == AST_ARRAY_DECL ||
+       stmt->kind == AST_STRUCT_VAR_DECL) && stmt->persistent_storage) {
+    codegen_persistent(cg, stmt);
+    return;
+  }
   switch (stmt->kind) {
     case AST_VAR_DECL: {
       enum TypeKind type = stmt->var_decl.type;
       LLVMTypeRef llvm_type = codegen_type(cg, type);
       LLVMValueRef value = codegen_expr(cg, stmt->var_decl.value, type);
-      LLVMValueRef slot = codegen_alloca(cg, llvm_type, stmt->var_decl.name);
+      LLVMValueRef slot = codegen_local_alloca(cg, llvm_type, stmt->var_decl.name, stmt->explicit_alignment);
       LLVMBuildStore(cg->builder, value, slot);
       locals_put(cg, stmt->var_decl.name, slot, type);
     } break;
@@ -1269,7 +1456,7 @@ internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
       struct CodegenStruct* def = structs_resolve(cg,
         stmt->struct_var.struct_name, stmt->struct_var.tagged);
       if (!def) { fprintf(stderr, "unknown struct type\n"); exit(1); }
-      LLVMValueRef slot = codegen_alloca(cg, def->llvm_type, stmt->struct_var.name);
+      LLVMValueRef slot = codegen_local_alloca(cg, def->llvm_type, stmt->struct_var.name, stmt->explicit_alignment);
       LLVMValueRef value;
       if (stmt->struct_var.value) {
         value = codegen_struct_expr(cg, stmt->struct_var.value, def->name);
@@ -1311,11 +1498,11 @@ internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
       LLVMValueRef slot;
       if (shape_is_pointer(length)) {
         LLVMValueRef value = codegen_pointer_expr(cg, stmt->array_decl.initializer);
-        slot = codegen_alloca(cg, LLVMPointerTypeInContext(cg->context, 0), stmt->array_decl.name);
+        slot = codegen_local_alloca(cg, LLVMPointerTypeInContext(cg->context, 0), stmt->array_decl.name, stmt->explicit_alignment);
         LLVMBuildStore(cg->builder, value, slot);
       } else {
         LLVMTypeRef array_type = LLVMArrayType2(element_type, (u64)length);
-        slot = codegen_alloca(cg, array_type, stmt->array_decl.name);
+        slot = codegen_local_alloca(cg, array_type, stmt->array_decl.name, stmt->explicit_alignment);
         if (stmt->array_decl.initializer) {
           codegen_array_value(cg, slot, element, def ? def->name : NULL,
                               length, stmt->array_decl.initializer);
@@ -1460,7 +1647,7 @@ internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
     } break;
 
     case AST_CALL: {
-      if (strcmp(stmt->call.callee, "print") != 0) {
+      if (stmt->call.indirect || strcmp(stmt->call.callee, "print") != 0) {
         codegen_call(cg, stmt);
         break;
       }
@@ -1680,12 +1867,10 @@ internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
 
 // First register every function so later declarations and recursion work.
 internal void declare_functions(struct Codegen* cg, struct Ast* program) {
-  b8 found_main = FALSE;
-
   for (struct Ast* fn = program; fn; fn = fn->function.next) {
+    if (fn->function.merged_declaration) continue;
     if (fn->kind != AST_FUNCTION ||
-        (!fn->function.is_external && (!fn->function.body ||
-         fn->function.body->kind != AST_BLOCK))) {
+        (fn->function.body && fn->function.body->kind != AST_BLOCK)) {
       fprintf(stderr, "expected function declaration\n");
       exit(1);
     }
@@ -1700,28 +1885,15 @@ internal void declare_functions(struct Codegen* cg, struct Ast* program) {
     }
 
     if (strcmp(fn->function.name, "main") == 0) {
-      found_main = TRUE;
       if (fn->function.return_type != TYPE_I64 || fn->function.return_shape || fn->function.parameter_count != 0) {
         fprintf(stderr, "main must be i64 main()\n");
         exit(1);
       }
     }
 
-    LLVMTypeRef arg_types[32];
-    for (int i = 0; i < fn->function.parameter_count; i++) {
-      struct Parameter* param = &fn->function.parameters[i];
-      arg_types[i] = param->array_length ? LLVMPointerTypeInContext(cg->context, 0) :
-        codegen_declared_type(cg, param->type,
-        param->struct_name, param->struct_tagged);
-    }
-
-    LLVMTypeRef fn_type = LLVMFunctionType(
-      fn->function.return_shape ? LLVMPointerTypeInContext(cg->context, 0) :
-      codegen_declared_type(cg, fn->function.return_type,
-        fn->function.return_struct_name, fn->function.return_struct_tagged),
-      fn->function.parameter_count ? arg_types : NULL,
-      (unsigned)fn->function.parameter_count, false);
+    LLVMTypeRef fn_type = codegen_signature(cg, fn);
     LLVMValueRef llvm_fn = LLVMAddFunction(cg->mod, fn->function.name, fn_type);
+    if (fn->function.is_internal) LLVMSetLinkage(llvm_fn, LLVMInternalLinkage);
 
     struct Function* registered = &cg->functions[cg->function_count++];
     registered->name = fn->function.name;
@@ -1731,16 +1903,12 @@ internal void declare_functions(struct Codegen* cg, struct Ast* program) {
     registered->llvm_fn = llvm_fn;
   }
 
-  if (!found_main) {
-    fprintf(stderr, "missing main function\n");
-    exit(1);
-  }
 }
 
 internal void codegen_function(struct Codegen* cg, struct Function* fn) {
   struct Ast* ast = fn->ast;
-  cg->locals_count = 0;
-  cg->scope_start = 0;
+  cg->locals_count = cg->global_count;
+  cg->scope_start = cg->global_count;
   cg->loop_continue = NULL;
   cg->loop_break = NULL;
   cg->current_return_type = fn->return_type;
@@ -1859,9 +2027,12 @@ internal void codegen_module_from_ast(LLVMContextRef context, LLVMModuleRef mod,
 
   declare_structs(&cg, program->function.struct_defs);
   declare_functions(&cg, program);
+  for (struct Ast* decl = program->function.globals; decl; decl = decl->storage_next)
+    if (decl->kind != AST_CONST_DECL) codegen_persistent(&cg, decl);
+  cg.global_count = cg.locals_count;
 
   for (int i = 0; i < cg.function_count; i++)
-    if (!cg.functions[i].ast->function.is_external)
+    if (cg.functions[i].ast->function.body)
       codegen_function(&cg, &cg.functions[i]);
 
   LLVMDisposeBuilder(cg.builder);
@@ -1999,15 +2170,21 @@ internal void link_executable(const char* clang_path, const char* obj_path,
 
 int main(int argc, char** argv) {
   b8 check_only = FALSE;
+  b8 object_only = FALSE;
+  const char* source_path = NULL;
   b8 json_format = FALSE;
   const char* input_file = NULL;
-  const char* out_exe = "hello.exe";
+  const char* out_exe = NULL;
   const char** link_inputs = calloc((size_t)argc, sizeof(*link_inputs));
   int link_count = 0;
 
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--check") == 0) {
       check_only = TRUE;
+    } else if (strcmp(argv[i], "-c") == 0) {
+      object_only = TRUE;
+    } else if (strcmp(argv[i], "--source-path") == 0 && i + 1 < argc) {
+      source_path = argv[++i];
     } else if (strcmp(argv[i], "--diagnostic-format=json") == 0) {
       json_format = TRUE;
     } else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
@@ -2035,9 +2212,10 @@ int main(int argc, char** argv) {
     }
   }
 
-  if (!input_file || (json_format && !check_only)) {
+  if (!input_file || (json_format && !check_only) || (object_only && link_count) ||
+      (source_path && !check_only)) {
     fprintf(stderr,
-            "Usage: ultima [--check] [--diagnostic-format=json] <file.ult> [-o output] [--link path] [--library name]\n"
+            "Usage: ultima [--check] [--diagnostic-format=json] [-c] <file.ult> [-o output] [--source-path path] [--link path] [--library name]\n"
             "The JSON diagnostic format requires --check.\n");
     return 2;
   }
@@ -2045,8 +2223,9 @@ int main(int argc, char** argv) {
   diagnostic_set_format(json_format
     ? DIAGNOSTIC_FORMAT_JSON : DIAGNOSTIC_FORMAT_TEXT);
 
+  if (!out_exe) out_exe = object_only ? "main.obj" : "hello.exe";
   char* source = read_file(input_file);
-  diagnostic_set_source(input_file, source);
+  diagnostic_set_source(source_path ? source_path : input_file, source);
 
   struct Lexer l;
   init_lexer(&l, source);
@@ -2063,12 +2242,13 @@ int main(int argc, char** argv) {
 
   struct Parser parser;
   parser_init(&parser, source);
-  diagnostic_set_source(input_file, source);
+  parser.input_path = input_file;
+  parser.allow_empty_unit = object_only;
 
   struct Ast* program = parse_program(&parser);
 
   // Catch name, scope, type and call errors before creating LLVM IR.
-  if (!semantic_analyze(program)) {
+  if (!semantic_analyze_unit(program, !object_only)) {
     free(source);
     return 1;
   }
@@ -2097,7 +2277,7 @@ int main(int argc, char** argv) {
   printf("CWD: %s\n", cwd);
 
   verify_llvm(mod);
-  char obj_path[] = "main.obj";
+  char* obj_path = object_only ? (char*)out_exe : "main.obj";
   const char* runtime_path = ULTIMA_RUNTIME_PATH;
   emit_object_file(tm, mod, obj_path);
   LLVMDisposeTargetData(target_data);
@@ -2106,6 +2286,12 @@ int main(int argc, char** argv) {
   // Dispose the module before its owning context.
   LLVMDisposeModule(mod);
   LLVMContextDispose(context);
+
+  if (object_only) {
+    free(link_inputs);
+    printf("Built object: %s\n", out_exe);
+    return 0;
+  }
 
   // Link step to turn obj in exe
   link_executable(ULTIMA_CLANG_PATH, obj_path, runtime_path, out_exe,

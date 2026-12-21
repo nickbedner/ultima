@@ -1,0 +1,3 @@
+const A = B;
+const B = 1;
+i64 main() { return 0; }

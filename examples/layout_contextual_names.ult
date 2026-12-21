@@ -1,0 +1,13 @@
+struct R alias R { usize size; usize alignment; usize offset; usize align; };
+i64 main() {
+  usize size = 1;
+  usize alignment = 2;
+  usize offset = 3;
+  usize align = 4;
+  R record = {size, alignment, offset, align};
+  print(record.size + record.alignment + record.offset + record.align);
+  print(size(size) == size(usize));
+  print(alignment(alignment) == alignment(usize));
+  print(offset(R, offset) == size(usize) * 2);
+  return 0;
+}

@@ -1,0 +1,13 @@
+@expression
+i32 bump(i32* p) {
+  *p = *p + 1;
+  *p
+}
+@expression
+i32 wrap(i32* p) { bump(p) }
+i64 main() {
+  i32 n = 0;
+  print(wrap(&n));
+  print(n);
+  return 0;
+}

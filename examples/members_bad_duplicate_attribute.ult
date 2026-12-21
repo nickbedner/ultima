@@ -1,0 +1,2 @@
+@expression i32 get() @expression { 1; }
+i64 main() { return 0; }

@@ -1,0 +1,6 @@
+struct S alias S { u8 tag; i32 value; }
+global u64 bytes = size(S);
+global u64 align_value = alignment(S);
+global u64 field_offset = offset(S, value);
+internal u64 test(i32 v) { persist u64 n = size(v); return n; }
+i64 main() { print(bytes); print(align_value); print(field_offset); print(test(1)); return 0; }

@@ -1,0 +1,11 @@
+global f32 squared = comptime(square(5.0));
+f32 square(f32 x) @expression @nodiscard { x * x; }
+i32 add(i32 a, i32 b) { return a + b; }
+i64 main() {
+  print(squared);
+  print(comptime(square(3.0)));
+  print(square(6.0));
+  print(comptime(add(2, add(3, 4))));
+  print(comptime(add(20, 22)));
+  return 0;
+}

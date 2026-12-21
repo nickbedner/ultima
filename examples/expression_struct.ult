@@ -1,0 +1,15 @@
+struct Pair alias Pair { i32 x; i32 y; };
+@expression
+Pair make(i32 x) {
+  Pair result = {x, x + 1};
+  result
+}
+@expression
+i32 read(Pair p) {
+  p.y
+}
+i64 main() {
+  Pair p = make(42);
+  print(read(p));
+  return 0;
+}

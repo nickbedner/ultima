@@ -1,0 +1,2 @@
+@nodiscard void* get() { return null; }
+i64 main() { get(); return 0; }

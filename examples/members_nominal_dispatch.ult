@@ -1,0 +1,7 @@
+struct A alias A { i32 x; i32 get() @expression { x; } };
+struct B alias B { i32 y; i32 get() @expression { y + 10; } };
+i32 get() @expression { 99; }
+i64 main() {
+  A a = {1}; B b = {2};
+  print(a.get()); print(b.get()); print(get()); return 0;
+}

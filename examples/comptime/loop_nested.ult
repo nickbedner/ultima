@@ -1,0 +1,14 @@
+i32 nested(i32 n) {
+  i32 total = 0;
+  for (i32 i = 0; i < n; i++) {
+    i32 j = 0;
+    while (j < 5) {
+      j++;
+      if (j == 2) continue;
+      if (j == 4) break;
+      total += i + j;
+    }
+  }
+  return total;
+}
+i64 main() { print(comptime(nested(3))); print(nested(3)); return 0; }

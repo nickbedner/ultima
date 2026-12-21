@@ -1,0 +1,11 @@
+struct Outer alias Outer { u8 tag; Inner inner; void* pointer; };
+struct Inner alias Inner { u8 a; i32 b; };
+i64 main() {
+  Outer object = {0, {0, 99}, null};
+  print(offset(Inner, a));
+  print(offset(struct Inner, b));
+  print(offset(Outer, inner) == (u64)((u8*)&object.inner - (u8*)&object));
+  print(offset(Outer, pointer) == (u64)((u8*)&object.pointer - (u8*)&object));
+  print(*(i32*)((u8*)&object + offset(Outer, inner) + offset(Inner, b)));
+  return 0;
+}

@@ -1,0 +1,3 @@
+i32 bad() { const X = 3; X++; return 0; }
+const Y = bad();
+i64 main() { return 0; }

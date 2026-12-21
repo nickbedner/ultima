@@ -1,0 +1,2 @@
+@expression i32 value() { print(1); }
+i64 main() { return 0; }

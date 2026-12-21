@@ -1,0 +1,9 @@
+@nodiscard
+i32 answer() { return 42; }
+i32 forward() { return answer(); }
+i64 main() {
+  i32 value = answer();
+  print(value);
+  print(forward() + answer());
+  return 0;
+}

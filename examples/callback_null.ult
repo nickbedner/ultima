@@ -1,0 +1,8 @@
+callback i32 operation(i32, i32);
+internal i32 add(i32 a, i32 b) @expression { a + b; }
+internal i32 sub(i32 a, i32 b) @expression { a - b; }
+i64 main() {
+  operation op = null; print(op == null); op = add;
+  print(null != op); print(op == add); print(op != sub);
+  operation same = op; print(op == same); return 0;
+}

@@ -1,0 +1,2 @@
+const N = 1;
+i64 main() { i32 N = 2; const M = N; return 0; }

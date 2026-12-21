@@ -70,8 +70,6 @@ enum TokenKind {
   TOK_LESS_EQUAL,
   TOK_GREATER,
   TOK_GREATER_EQUAL,
-  TOK_SIZEOF,
-  TOK_ALIGNOF,
   TOK_USIZE,
   TOK_ISIZE,
   TOK_PIPE,
@@ -84,7 +82,13 @@ enum TokenKind {
   TOK_XOR_EQUAL,
   TOK_SHIFT_LEFT_EQUAL,
   TOK_SHIFT_RIGHT_EQUAL,
+  TOK_GLOBAL,
+  TOK_INTERNAL,
+  TOK_PERSIST,
   TOK_EXTERN,
+  TOK_AT,
+  TOK_COMPTIME,
+  TOK_CONST,
   TOK_EOF
 };
 
@@ -98,6 +102,8 @@ struct Token {
 struct Lexer {
   const char* start;
   const char* current;
+  const char* source;
+  const char* file;
   int line;
   int column;
   int token_line;

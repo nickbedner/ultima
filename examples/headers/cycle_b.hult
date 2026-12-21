@@ -1,0 +1,2 @@
+include "cycle_a.hult";
+struct B alias B { i32 x; };

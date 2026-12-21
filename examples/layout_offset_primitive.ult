@@ -1,0 +1,5 @@
+struct R alias R { i32 x; };
+i64 main() {
+  print(offset(i32, x));
+  return 0;
+}

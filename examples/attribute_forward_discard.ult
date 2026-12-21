@@ -1,0 +1,2 @@
+i64 main() { value(); return 0; }
+@nodiscard i32 value() { return 1; }

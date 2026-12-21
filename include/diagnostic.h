@@ -7,6 +7,8 @@ struct SourceSpan {
   int line;
   int column;
   int length;
+  const char* file;
+  const char* source;
 };
 
 enum DiagnosticFormat {
@@ -18,6 +20,7 @@ enum DiagnosticFormat {
 // to stdout (including when parsing exits immediately on its first error).
 void diagnostic_set_format(enum DiagnosticFormat format);
 void diagnostic_set_source(const char* filename, const char* source);
+const char* diagnostic_source_file(const char* source);
 void diagnostic_set_default_source(const char* source);
 void diagnostic_error(struct SourceSpan span, const char* format, ...);
 void diagnostic_error_v(struct SourceSpan span, const char* format, va_list args);

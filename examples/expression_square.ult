@@ -1,0 +1,8 @@
+@expression
+r32 square(r32 x) {
+  x * x
+}
+i64 main() {
+  print(square(3.0));
+  return 0;
+}

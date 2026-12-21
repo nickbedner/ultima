@@ -1,0 +1,2 @@
+const N = 1 / (2 - 2);
+i64 main() { return 0; }

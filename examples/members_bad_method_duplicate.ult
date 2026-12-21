@@ -1,0 +1,2 @@
+struct A alias A { i32 x; i32 get() @expression { 1; } i32 get() @expression { 2; } }
+i64 main() { return 0; }

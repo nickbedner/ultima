@@ -1,0 +1,2 @@
+struct A alias A { i32 x; const ONE = {1}; const ONE = {2}; }
+i64 main() { return 0; }

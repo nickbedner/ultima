@@ -1,0 +1,6 @@
+extern i32 not_linked(i32 value);
+i64 main() {
+  print(size(not_linked(12)));
+  print(alignment(not_linked(12)) == alignment(i32));
+  return 0;
+}

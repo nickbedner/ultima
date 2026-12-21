@@ -1,0 +1,9 @@
+i32 iterate(i32 n) {
+  i32 i = 0;
+  i32 total = 0;
+  for (; i < n;) { i++; total += i; }
+  for (;;) { total++; break; }
+  for (i = 0; i < 2; i++) total += 10;
+  return total;
+}
+i64 main() { print(comptime(iterate(3))); print(iterate(3)); return 0; }

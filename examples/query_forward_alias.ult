@@ -1,0 +1,7 @@
+i64 main() {
+  print(size(Later));
+  print(size(Later[2]));
+  print(size(Later*) == size(void*));
+  return 0;
+}
+struct Tag alias Later { i64 value; };

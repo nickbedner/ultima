@@ -1,0 +1,11 @@
+callback i32 operation(i32, i32);
+internal i32 add(i32 a, i32 b) @expression { a + b; }
+internal i32 sub(i32 a, i32 b) @expression { a - b; }
+struct table alias table { operation op; }
+global table t = {add};
+global operation[2] ops = {add, sub};
+i64 main() {
+  print(t.op(8, 3)); t.op = sub; table* ptr = &t; print(ptr->op(8, 3));
+  print(ops[0](2, 3)); print(ops[1](7, 3)); ops[1] = add; print(ops[1](7, 3));
+  return 0;
+}

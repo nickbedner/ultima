@@ -26,16 +26,20 @@
       ]
     },
     {
+      "name": "storage.modifier.attribute.ultima",
+      "match": "@(?:nodiscard|expression)\\b"
+    },
+    {
       "name": "storage.type.ultima",
-      "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64|usize|isize|r32|r64|char|str|bool|void)\\b"
+      "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64|usize|isize|r32|r64|f32|f64|char|str|bool|void)\\b"
     },
     {
       "name": "keyword.control.ultima",
-      "match": "\\b(return|if|else|while|for|break|continue|struct|alias|extern)\\b"
+      "match": "\\b(return|if|else|while|for|break|continue|struct|alias|extern|const|global|internal|persist|callback|include|comptime)\\b"
     },
     {
       "name": "support.function.ultima",
-      "match": "\\b(print|sizeof|alignof)(?=\\s*\\()"
+      "match": "\\b(print|size|alignment|align|offset)(?=\\s*\\()"
     },
     {
       "name": "entity.name.function.ultima",

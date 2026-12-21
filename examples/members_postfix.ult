@@ -1,0 +1,6 @@
+i32 square(i32 x) @expression @nodiscard {
+  x * x;
+}
+@nodiscard i32 cube(i32 x) @expression { x * x * x; }
+f64 half(f64 x) @expression { x / 2.0; }
+i64 main() { print(square(3)); print(cube(3)); print(half(3.0)); return 0; }

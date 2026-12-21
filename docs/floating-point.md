@@ -1,5 +1,7 @@
 # Floating-point types
 
+`f32` and `f64` are equivalent spellings of `r32` and `r64`.
+
 Ultima supports two IEEE-754 real-number types:
 
 | Type | Representation | Significant decimal digits (approx.) |

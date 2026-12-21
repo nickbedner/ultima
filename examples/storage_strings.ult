@@ -1,0 +1,6 @@
+global str message = "hello";
+global char ch = 'Z';
+global bool enabled = true;
+global f32 temperature = -3.5;
+internal str text() { persist str value = "world"; return value; }
+i64 main() { print(message); print(ch); print(enabled); print(temperature); print(text()); return 0; }

@@ -1,0 +1,13 @@
+struct Tag alias R { i64 value; };
+i64 main() {
+  print(size(R));
+  print(size(R[3]));
+  {
+    u8[4] R = 0;
+    print(size(R));
+    print(size(R[3]));
+    print(size(struct Tag));
+  }
+  print(size(R));
+  return 0;
+}

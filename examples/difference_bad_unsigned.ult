@@ -1,0 +1,4 @@
+i64 main() {
+  i32 a = 1; usize n = &a - &a; print(n);
+  return 0;
+}

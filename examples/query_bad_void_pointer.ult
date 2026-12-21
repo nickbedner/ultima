@@ -1,0 +1,4 @@
+i64 main() {
+  void* p = null; print(size(*p));
+  return 0;
+}

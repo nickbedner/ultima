@@ -1,0 +1,5 @@
+void f() {}
+i64 main() {
+  print(size(f()));
+  return 0;
+}

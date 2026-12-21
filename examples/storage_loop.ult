@@ -1,0 +1,4 @@
+i64 main() {
+  for (i32 i = 0; i < 3; i++) { persist i32 n = 10; n++; print(n); }
+  return 0;
+}

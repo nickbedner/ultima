@@ -1,0 +1,10 @@
+i32 values(i32 n) {
+  bool b = false;
+  char c = 'a';
+  b = true;
+  c = 'z';
+  n = n + 3;
+  if (b && c == 'z') return n;
+  return 0;
+}
+i64 main() { print(comptime(values(5))); print(values(5)); return 0; }

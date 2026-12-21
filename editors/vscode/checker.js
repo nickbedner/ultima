@@ -70,7 +70,9 @@ function create_checker(vscode, context) {
         return;
 
       const result = await new Promise(resolve => {
-        const child = execFile(compiler, ['--check', '--diagnostic-format=json', input], {
+        const args = ['--check', '-c', '--diagnostic-format=json', input];
+        if (document.uri.scheme === 'file') args.push('--source-path', document.uri.fsPath);
+        const child = execFile(compiler, args, {
           cwd: temp_dir,
           windowsHide: true,
           timeout: 15000,
@@ -88,7 +90,16 @@ function create_checker(vscode, context) {
 
       let problems;
       try {
-        problems = parse_json_diagnostics(result.stdout, source);
+        const root_file = document.uri.scheme === 'file' ? document.uri.fsPath : input;
+        const raw = JSON.parse(result.stdout);
+        const other = raw.diagnostics.filter(item => item.file !== root_file);
+        for (const item of other) output.appendLine(`${item.file}:${item.range.start.line}:${item.range.start.column}: ${item.message}`);
+        problems = parse_json_diagnostics(JSON.stringify({...raw, diagnostics: raw.diagnostics.filter(item => item.file === root_file)}), source);
+        if (other.length && !problems.length) {
+          collection.delete(document.uri);
+          if (manual) vscode.window.showWarningMessage('Ultima found an error in an included file. See Output > Ultima.');
+          return;
+        }
       } catch (error) {
         // An older compiler, missing DLL, crash, or malformed response should
         // never become a misleading red underline in user source code.

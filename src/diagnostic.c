@@ -17,6 +17,10 @@ void diagnostic_set_source(const char* filename, const char* source) {
   current_source = source;
 }
 
+const char* diagnostic_source_file(const char* source) {
+  return current_source == source ? current_file : NULL;
+}
+
 void diagnostic_set_default_source(const char* source) {
   // parser_init() is also used directly by C unit tests. Do not replace the
   // real filename installed by main() before the first token is lexed.
@@ -85,7 +89,7 @@ static void diagnostic_json(struct SourceSpan span, const char* message) {
   fflush(stdout);
 }
 
-void diagnostic_error_v(struct SourceSpan span, const char* format, va_list args) {
+static void diagnostic_emit(struct SourceSpan span, const char* format, va_list args) {
   if (current_format == DIAGNOSTIC_FORMAT_JSON) {
     va_list measure;
     va_copy(measure, args);
@@ -144,6 +148,14 @@ void diagnostic_error_v(struct SourceSpan span, const char* format, va_list args
   for (int i = 1; i < length; i++)
     fputc('~', stderr);
   fputc('\n', stderr);
+}
+
+void diagnostic_error_v(struct SourceSpan span, const char* format, va_list args) {
+  const char* saved_file = current_file;
+  const char* saved_source = current_source;
+  if (span.file) diagnostic_set_source(span.file, span.source);
+  diagnostic_emit(span, format, args);
+  diagnostic_set_source(saved_file, saved_source);
 }
 
 void diagnostic_error(struct SourceSpan span, const char* format, ...) {

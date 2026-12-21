@@ -1,0 +1,14 @@
+void inspect(i32[] a, i32[4] b) {
+  print(size(a) == size(i32*));
+  print(size(b) == size(i32*));
+  print(alignment(a) == alignment(i32*));
+  print(alignment(b) == alignment(i32*));
+  print(size(a[0]));
+  print(size(b[0]));
+}
+i64 main() {
+  i32[8] data = 0;
+  inspect(data, data);
+  print(size(data));
+  return 0;
+}

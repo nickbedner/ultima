@@ -1,0 +1,3 @@
+callback i32 fun(i32) @nodiscard;
+i32 f(i32 x) { return x; }
+i64 main() { fun cb = f; cb(1); return 0; }

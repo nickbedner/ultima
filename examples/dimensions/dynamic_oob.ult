@@ -1,0 +1,4 @@
+i64 main() {
+  const N = 3; i32[N] a = 0; i32 i = N; print(a[i]);
+  return 0;
+}

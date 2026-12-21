@@ -3,6 +3,8 @@
 #include <stdlib.h>
 
 void init_lexer(struct Lexer* l, const char* source) {
+  l->source = source;
+  l->file = diagnostic_source_file(source);
   l->start = source;
   l->current = source;
   l->line = 1;
@@ -51,13 +53,16 @@ static void skip_whitespace(struct Lexer* l) {
   }
 }
 
+static struct SourceSpan lexer_span(struct Lexer* l, int length) {
+  return (struct SourceSpan){l->token_line, l->token_column, length, l->file, l->source};
+}
+
 static struct Token make_token(struct Lexer* l, enum TokenKind kind) {
   struct Token t;
   t.kind = kind;
   t.start = l->start;
   t.length = (int)(l->current - l->start);
-  t.span = (struct SourceSpan){l->token_line, l->token_column,
-                               t.length > 0 ? t.length : 1};
+  t.span = lexer_span(l, t.length > 0 ? t.length : 1);
   return t;
 }
 
@@ -87,9 +92,9 @@ static struct Token identifier(struct Lexer* l) {
     return make_token(l, TOK_USIZE);
   if (match_keyword(l->start, length, "isize"))
     return make_token(l, TOK_ISIZE);
-  if (match_keyword(l->start, length, "r32"))
+  if (match_keyword(l->start, length, "r32") || match_keyword(l->start, length, "f32"))
     return make_token(l, TOK_R32);
-  if (match_keyword(l->start, length, "r64"))
+  if (match_keyword(l->start, length, "r64") || match_keyword(l->start, length, "f64"))
     return make_token(l, TOK_R64);
   if (match_keyword(l->start, length, "i32"))
     return make_token(l, TOK_I32);
@@ -101,10 +106,6 @@ static struct Token identifier(struct Lexer* l) {
     return make_token(l, TOK_STR);
   if (match_keyword(l->start, length, "bool"))
     return make_token(l, TOK_BOOL);
-  if (match_keyword(l->start, length, "sizeof"))
-    return make_token(l, TOK_SIZEOF);
-  if (match_keyword(l->start, length, "alignof"))
-    return make_token(l, TOK_ALIGNOF);
   if (match_keyword(l->start, length, "void"))
     return make_token(l, TOK_VOID);
   if (match_keyword(l->start, length, "true"))
@@ -129,6 +130,16 @@ static struct Token identifier(struct Lexer* l) {
     return make_token(l, TOK_RETURN);
   if (match_keyword(l->start, length, "struct"))
     return make_token(l, TOK_STRUCT);
+  if (match_keyword(l->start, length, "global"))
+    return make_token(l, TOK_GLOBAL);
+  if (match_keyword(l->start, length, "internal"))
+    return make_token(l, TOK_INTERNAL);
+  if (match_keyword(l->start, length, "persist"))
+    return make_token(l, TOK_PERSIST);
+  if (match_keyword(l->start, length, "const"))
+    return make_token(l, TOK_CONST);
+  if (match_keyword(l->start, length, "comptime"))
+    return make_token(l, TOK_COMPTIME);
   if (match_keyword(l->start, length, "extern"))
     return make_token(l, TOK_EXTERN);
   if (match_keyword(l->start, length, "alias"))
@@ -154,8 +165,7 @@ static struct Token number(struct Lexer* l, bool leading_dot) {
     advance(l);
     if (peek(l) == '+' || peek(l) == '-') advance(l);
     if (!isdigit((unsigned char)peek(l))) {
-      diagnostic_error((struct SourceSpan){l->token_line, l->token_column,
-        (int)(l->current - l->start)}, "Invalid floating-point exponent");
+      diagnostic_error(lexer_span(l, (int)(l->current - l->start)), "Invalid floating-point exponent");
       exit(1);
     }
     while (isdigit((unsigned char)peek(l))) advance(l);
@@ -187,23 +197,20 @@ struct Token next_token(struct Lexer* l) {
     char quote = c;
     while (!is_at_end(l) && peek(l) != quote) {
       if (peek(l) == '\n' || peek(l) == '\r') {
-        diagnostic_error((struct SourceSpan){l->token_line, l->token_column,
-          (int)(l->current - l->start)}, "Unterminated quoted literal");
+        diagnostic_error(lexer_span(l, (int)(l->current - l->start)), "Unterminated quoted literal");
         exit(1);
       }
       if (peek(l) == '\\') {
         advance(l);
         if (is_at_end(l) || peek(l) == '\n' || peek(l) == '\r') {
-          diagnostic_error((struct SourceSpan){l->token_line, l->token_column,
-            (int)(l->current - l->start)}, "Unterminated escape sequence");
+          diagnostic_error(lexer_span(l, (int)(l->current - l->start)), "Unterminated escape sequence");
           exit(1);
         }
       }
       advance(l);
     }
     if (is_at_end(l)) {
-      diagnostic_error((struct SourceSpan){l->token_line, l->token_column,
-        (int)(l->current - l->start)}, "Unterminated quoted literal");
+      diagnostic_error(lexer_span(l, (int)(l->current - l->start)), "Unterminated quoted literal");
       exit(1);
     }
     advance(l);
@@ -211,6 +218,7 @@ struct Token next_token(struct Lexer* l) {
   }
 
   switch (c) {
+    case '@': return make_token(l, TOK_AT);
     case '(': {
       return make_token(l, TOK_LPAREN);
     }
@@ -367,7 +375,7 @@ struct Token next_token(struct Lexer* l) {
     }
   }
 
-  diagnostic_error((struct SourceSpan){l->token_line, l->token_column, 1},
+  diagnostic_error(lexer_span(l, 1),
                    "Unexpected character: %c", c);
   exit(1);
 }

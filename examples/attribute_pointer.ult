@@ -1,0 +1,3 @@
+@nodiscard
+void* identity(void* address) { return address; }
+i64 main() { i32 value = 7; void* p = identity((void*)&value); print(*(i32*)p); return 0; }

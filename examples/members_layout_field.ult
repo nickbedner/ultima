@@ -1,0 +1,2 @@
+struct Pair alias Pair { i32 x, y; u64 bytes() @expression { size(x); } }
+i64 main() { Pair p = {1, 2}; print(p.bytes()); return 0; }

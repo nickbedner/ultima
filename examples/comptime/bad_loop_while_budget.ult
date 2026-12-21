@@ -1,0 +1,3 @@
+i32 forever() { while (true) { continue; } return 0; }
+const X = forever();
+i64 main() { return 0; }

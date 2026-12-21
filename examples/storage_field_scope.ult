@@ -1,0 +1,3 @@
+global i32 x = 99;
+struct Pair alias Pair { i32 x; i32 get() @expression { x; } void set(i32 n) { x = n; } i32 local(i32 x) @expression { x; } }
+i64 main() { Pair p = {5}; print(p.get()); p.set(6); print(p.get()); print(p.local(7)); print(x); return 0; }

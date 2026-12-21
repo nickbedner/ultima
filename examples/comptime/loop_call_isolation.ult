@@ -1,0 +1,5 @@
+i32 inner(i32 n) { n++; return n; }
+i32 outer(i32 n) { i32 total = 0; for (i32 i = 0; i < n; i++) total += inner(i); return total + n; }
+const A = outer(3);
+const B = outer(4);
+i64 main() { print(A); print(B); print(outer(3)); return 0; }

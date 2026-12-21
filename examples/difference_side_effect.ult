@@ -1,0 +1,12 @@
+i32* take(i32** p) {
+  i32* result = *p;
+  *p = result + 1;
+  return result;
+}
+i64 main() {
+  i32[4] data = 0;
+  i32* p = data;
+  print(take(&p) - take(&p));
+  print(p - (i32*)data);
+  return 0;
+}

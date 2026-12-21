@@ -1,0 +1,2 @@
+struct Pair alias Pair { i32 x, y; i32 total() @nodiscard @expression { x + y; } }
+i64 main() { Pair p = {1, 2}; print(p.total(1)); return 0; }

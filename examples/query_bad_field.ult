@@ -1,0 +1,5 @@
+struct R alias R { i32 n; };
+i64 main() {
+  R r = {0}; print(size(r.missing));
+  return 0;
+}

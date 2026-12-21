@@ -1,0 +1,20 @@
+i64 main() {
+  i16 small = 5;
+  r32 speed = 2.0;
+  bool flag = true;
+  char letter = 'a';
+  str text = "hello";
+  print(size(small));
+  print(alignment(small) == alignment(i16));
+  print(size(speed));
+  print(size(flag) == size(bool));
+  print(size(letter));
+  print(size(text) == size(str));
+  print(size(1));
+  print(size(1.5));
+  print(size((u8)300));
+  print(size(small + 1));
+  print(size(small == 5) == size(bool));
+  print(size(size(small)));
+  return 0;
+}

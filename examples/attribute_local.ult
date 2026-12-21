@@ -1,0 +1,1 @@
+i64 main() { @nodiscard i32 value = 1; return 0; }

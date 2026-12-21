@@ -1,0 +1,11 @@
+i32 calc(i32 x) {
+  x += 6; x -= 2; x *= 3; x /= 2; x %= 7; x++; x--;
+  return x;
+}
+u8 wrap(u8 x) { x++; x += 2; x *= 2; return x; }
+i8 signed_wrap(i8 x) { x++; x--; x += 2; return x; }
+i64 main() {
+  print(comptime(calc(8))); print(calc(8));
+  print(comptime(wrap(255))); print(wrap(255));
+  print(comptime(signed_wrap(127))); print(signed_wrap(127)); return 0;
+}

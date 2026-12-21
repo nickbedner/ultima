@@ -1,0 +1,5 @@
+callback i32 op(i32);
+i32 add(i32 a) { return a + 1; }
+const N = 3;
+global op[N] table = add;
+i64 main() { op[N - 1] local = {add, add}; print(table[2](41)); print(local[1](4)); print(size(op[N]) == size(void*) * (usize)N); return 0; }

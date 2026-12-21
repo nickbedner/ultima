@@ -1,0 +1,4 @@
+global i32[4] data = {1, 2, 3, 4};
+global u8[1048576] zero = 0;
+internal i32 step() { persist i32[4] values = 7; values[2] = values[2] + 1; return values[2]; }
+i64 main() { data[1] = 99; print(data[1]); print(zero[1048575]); print(step()); print(step()); return 0; }

@@ -1,0 +1,3 @@
+const x = 99;
+struct Pair alias Pair { i32 x; i32 get() @expression { x; } i32 local() @expression { const x = 7; x; } }
+i64 main() { Pair p = {5}; print(p.get()); print(p.local()); print(x); return 0; }

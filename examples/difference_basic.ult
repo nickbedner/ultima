@@ -1,0 +1,15 @@
+i64 main() {
+  i32[8] data = 0;
+  i32* begin = data;
+  i32* end = begin + 8;
+  isize count = end - begin;
+  print(count);
+  print(begin - end);
+  print(begin - begin);
+  while (begin < end) {
+    *begin = 42;
+    begin++;
+  }
+  print(data[7]);
+  return 0;
+}

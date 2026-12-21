@@ -1,0 +1,3 @@
+i32 f(i32 n) { const N = n; return N; }
+const N = f(1);
+i64 main() { return 0; }

@@ -1,1 +1,1 @@
-i64 main() { i32[2] a = {17,29}; usize address = (usize)a; address += (usize)sizeof(i32); i32* p = (i32*)address; print(*p); return 0; }
+i64 main() { i32[2] a = {17,29}; usize address = (usize)a; address += (usize)size(i32); i32* p = (i32*)address; print(*p); return 0; }

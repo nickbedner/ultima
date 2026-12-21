@@ -1,0 +1,5 @@
+i32 f(i32 a) { return a; }
+i64 main() {
+  print(size(f(true)));
+  return 0;
+}

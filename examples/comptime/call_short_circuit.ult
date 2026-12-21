@@ -1,0 +1,11 @@
+i32 fail(i32 x) { return 1 / x; }
+i32 choose(bool yes) {
+  if (yes) return 7;
+  return fail(0);
+}
+i64 main() {
+  print(comptime(false && fail(0) == 1));
+  print(comptime(true || fail(0) == 1));
+  print(comptime(choose(true)));
+  return 0;
+}

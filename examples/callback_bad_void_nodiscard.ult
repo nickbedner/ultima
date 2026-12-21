@@ -1,0 +1,2 @@
+callback void fun() @nodiscard;
+i64 main() { return 0; }

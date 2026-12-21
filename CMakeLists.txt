@@ -861,9 +861,9 @@ if(BUILD_TESTING)
 
         ultima_add_error_test(reject_arrays_zero_length examples/arrays_bad_zero_length.ult "Array length must be a positive representable integer")
         ultima_add_error_test(reject_arrays_unrepresentable_size examples/arrays_bad_large_length.ult "array object size exceeds native addressable range")
-        ultima_add_error_test(reject_arrays_non_literal_length examples/arrays_bad_non_literal_length.ult "Array length must be a positive integer literal")
-        ultima_add_error_test(reject_arrays_float_length examples/arrays_bad_float_length.ult "Array length must be a positive integer literal")
-        ultima_add_error_test(reject_arrays_missing_length examples/arrays_bad_missing_length.ult "Array length must be a positive integer literal")
+        ultima_add_error_test(reject_arrays_non_literal_length examples/arrays_bad_non_literal_length.ult "comptime currently requires")
+        ultima_add_error_test(reject_arrays_float_length examples/arrays_bad_float_length.ult "Array length must be a positive representable integer")
+        ultima_add_error_test(reject_arrays_missing_length examples/arrays_bad_missing_length.ult "Array length must be a positive integer expression")
         ultima_add_error_test(reject_arrays_short_initializers examples/arrays_bad_short_initializers.ult "Array initializer must have exactly the declared number of values")
         ultima_add_error_test(reject_arrays_long_initializers examples/arrays_bad_long_initializers.ult "Too many array initializer values")
         ultima_add_error_test(reject_arrays_missing_initializer examples/arrays_bad_missing_initializer.ult "Expected '=' before array initializer")
@@ -1222,6 +1222,470 @@ if(BUILD_TESTING)
                 "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/extern_check_unresolved"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_semantic_check.cmake")
 
+        # Virtual memory library tests (explicitly linked, no compiler dependency).
+        if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+                function(ultima_add_vm_test name)
+                        set(vm_link_args)
+                        if(WIN32)
+                                list(APPEND vm_link_args "-DLINK_LIBRARY=kernel32")
+                        endif()
+                        add_test(NAME program_${name}
+                                COMMAND ${CMAKE_COMMAND}
+                                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                                "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/${name}.ult"
+                                "-DEXPECTED_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/expected/${name}.txt"
+                                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_${name}"
+                                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                                "-DLINK_FILE=${CMAKE_CURRENT_SOURCE_DIR}/lib/memory.c"
+                                ${vm_link_args}
+                                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_ultima_test.cmake")
+                endfunction()
+                ultima_add_vm_test(vm_page_size)
+                ultima_add_vm_test(vm_reserve_commit)
+                ultima_add_vm_test(vm_incremental_commit)
+                ultima_add_vm_test(vm_decommit_recommit)
+                ultima_add_vm_test(vm_repeated_commit)
+                ultima_add_vm_test(vm_invalid_arguments)
+                ultima_add_vm_test(raw_memory_copy)
+                ultima_add_vm_test(raw_memory_move_right)
+                ultima_add_vm_test(raw_memory_move_left)
+                ultima_add_vm_test(raw_memory_set_zero)
+                ultima_add_vm_test(raw_memory_compare)
+                ultima_add_vm_test(raw_memory_empty)
+                ultima_add_vm_test(raw_memory_virtual)
+                ultima_add_vm_test(vm_protect)
+                ultima_add_vm_test(vm_guard_pages)
+                ultima_add_vm_test(vm_protect_invalid)
+                add_executable(ultima_virtual_memory_test tests/virtual_memory_test.c lib/memory.c)
+                if(WIN32)
+                        target_link_libraries(ultima_virtual_memory_test PRIVATE kernel32)
+                endif()
+                add_test(NAME virtual_memory_protection COMMAND ultima_virtual_memory_test)
+                add_executable(ultima_memory_protect_test tests/memory_protect_test.c lib/memory.c)
+                if(WIN32)
+                        target_link_libraries(ultima_memory_protect_test PRIVATE kernel32)
+                endif()
+                add_test(NAME memory_protection_guard_pages COMMAND ultima_memory_protect_test)
+        endif()
+
+        # Pointer distances and ordering.
+        ultima_add_run_test(program_difference_basic examples/difference_basic.ult tests/expected/difference_basic.txt)
+        ultima_add_run_test(program_difference_order examples/difference_order.ult tests/expected/difference_order.txt)
+        ultima_add_run_test(program_difference_struct examples/difference_struct.ult tests/expected/difference_struct.txt)
+        ultima_add_run_test(program_difference_indirection examples/difference_indirection.ult tests/expected/difference_indirection.txt)
+        ultima_add_run_test(program_difference_nested examples/difference_nested.ult tests/expected/difference_nested.txt)
+        ultima_add_run_test(program_difference_void_order examples/difference_void_order.ult tests/expected/difference_void_order.txt)
+        ultima_add_run_test(program_difference_side_effect examples/difference_side_effect.ult tests/expected/difference_side_effect.txt)
+        ultima_add_error_test(reject_difference_bad_type examples/difference_bad_type.ult "incompatible pointer element types")
+        ultima_add_error_test(reject_difference_bad_depth examples/difference_bad_depth.ult "incompatible pointer element types")
+        ultima_add_error_test(reject_difference_bad_struct examples/difference_bad_struct.ult "incompatible pointer element types")
+        ultima_add_error_test(reject_difference_bad_void examples/difference_bad_void.ult "pointer subtraction requires a complete pointed-to type")
+        ultima_add_error_test(reject_difference_bad_null examples/difference_bad_null.ult "pointer subtraction or ordering requires compatible raw pointers")
+        ultima_add_error_test(reject_difference_bad_order_null examples/difference_bad_order_null.ult "pointer subtraction or ordering requires compatible raw pointers")
+        ultima_add_error_test(reject_difference_bad_order_type examples/difference_bad_order_type.ult "incompatible pointer element types")
+        ultima_add_error_test(reject_difference_bad_order_integer examples/difference_bad_order_integer.ult "pointer subtraction or ordering requires compatible raw pointers")
+        ultima_add_error_test(reject_difference_bad_scalar_pointer examples/difference_bad_scalar_pointer.ult "pointer subtraction or ordering requires compatible raw pointers")
+        ultima_add_error_test(reject_difference_bad_unsigned examples/difference_bad_unsigned.ult "cannot implicitly convert")
+        ultima_add_error_test(reject_difference_bad_array examples/difference_bad_array.ult "pointer subtraction or ordering requires compatible raw pointers")
+
+        # Unevaluated expression layout queries.
+        ultima_add_run_test(program_query_scalar examples/query_scalar.ult tests/expected/query_scalar.txt)
+        ultima_add_run_test(program_query_arrays examples/query_arrays.ult tests/expected/query_arrays.txt)
+        ultima_add_run_test(program_query_structs examples/query_structs.ult tests/expected/query_structs.txt)
+        ultima_add_run_test(program_query_unevaluated examples/query_unevaluated.ult tests/expected/query_unevaluated.txt)
+        ultima_add_run_test(program_query_borrowed examples/query_borrowed.ult tests/expected/query_borrowed.txt)
+        ultima_add_run_test(program_query_shadow examples/query_shadow.ult tests/expected/query_shadow.txt)
+        ultima_add_run_test(program_query_forward_alias examples/query_forward_alias.ult tests/expected/query_forward_alias.txt)
+        ultima_add_run_test(program_query_external_unevaluated examples/query_external_unevaluated.ult tests/expected/query_external_unevaluated.txt)
+        ultima_add_error_test(reject_query_bad_void_call examples/query_bad_void_call.ult "type query requires a complete object type")
+        ultima_add_error_test(reject_query_bad_call examples/query_bad_call.ult "cannot implicitly convert bool")
+        ultima_add_error_test(reject_query_bad_missing_call examples/query_bad_missing_call.ult "unknown function: missing")
+        ultima_add_error_test(reject_query_bad_null examples/query_bad_null.ult "null requires a raw pointer context")
+        ultima_add_error_test(reject_query_bad_void_pointer examples/query_bad_void_pointer.ult "cannot dereference void pointer")
+        ultima_add_error_test(reject_query_bad_index examples/query_bad_index.ult "array index out of bounds")
+        ultima_add_error_test(reject_query_bad_field examples/query_bad_field.ult "unknown struct field")
+        ultima_add_error_test(reject_query_bad_arithmetic examples/query_bad_arithmetic.ult "arithmetic requires integers")
+        ultima_add_error_test(reject_query_bad_print examples/query_bad_print.ult "print cannot be used as an expression")
+        ultima_add_error_test(reject_query_bad_alias_length examples/query_bad_alias_length.ult "Array length must be a positive representable integer")
+        ultima_add_error_test(reject_query_bad_tag examples/query_bad_tag.ult "struct type requires")
+        ultima_add_error_test(reject_query_bad_unknown examples/query_bad_unknown.ult "unknown identifier: missing")
+
+        # Explicit local alignment and field offsets.
+        ultima_add_run_test(program_layout_local_align examples/layout_local_align.ult tests/expected/layout_local_align.txt)
+        ultima_add_run_test(program_layout_field_offset examples/layout_field_offset.ult tests/expected/layout_field_offset.txt)
+        ultima_add_run_test(program_layout_contextual_names examples/layout_contextual_names.ult tests/expected/layout_contextual_names.txt)
+        ultima_add_run_test(program_layout_scope_align examples/layout_scope_align.ult tests/expected/layout_scope_align.txt)
+        ultima_add_error_test(reject_layout_align_zero examples/layout_align_zero.ult "align requires a positive power-of-two integer")
+        ultima_add_error_test(reject_layout_align_three examples/layout_align_three.ult "align requires a positive power-of-two integer")
+        ultima_add_error_test(reject_layout_align_negative examples/layout_align_negative.ult "align requires a positive power-of-two integer")
+        ultima_add_error_test(reject_layout_align_nonliteral examples/layout_align_nonliteral.ult "comptime currently requires")
+        ultima_add_error_test(reject_layout_align_large examples/layout_align_large.ult "align requires a positive power-of-two integer")
+        ultima_add_error_test(reject_layout_align_statement examples/layout_align_statement.ult "align requires a local declaration")
+        ultima_add_error_test(reject_layout_offset_primitive examples/layout_offset_primitive.ult "offset requires a struct type")
+        ultima_add_error_test(reject_layout_offset_missing examples/layout_offset_missing.ult "unknown struct field")
+        ultima_add_error_test(reject_layout_old_sizeof examples/layout_old_sizeof.ult "unknown function: sizeof")
+        ultima_add_error_test(reject_layout_old_alignof examples/layout_old_alignof.ult "unknown function: alignof")
+
+        # Function attributes.
+        ultima_add_run_test(program_attribute_values examples/attribute_values.ult tests/expected/attribute_values.txt)
+        ultima_add_run_test(program_attribute_ordinary examples/attribute_ordinary.ult tests/expected/attribute_ordinary.txt)
+        ultima_add_run_test(program_attribute_pointer examples/attribute_pointer.ult tests/expected/attribute_pointer.txt)
+        ultima_add_run_test(program_attribute_struct examples/attribute_struct.ult tests/expected/attribute_struct.txt)
+        ultima_add_run_test(program_attribute_external examples/attribute_external.ult tests/expected/attribute_external.txt)
+        ultima_add_run_test(program_attribute_unevaluated examples/attribute_unevaluated.ult tests/expected/attribute_unevaluated.txt)
+        ultima_add_run_test(program_attribute_nested examples/attribute_nested.ult tests/expected/attribute_nested.txt)
+        ultima_add_error_test(reject_attribute_discard examples/attribute_discard.ult "cannot discard result of @nodiscard function: value")
+        ultima_add_error_test(reject_attribute_forward_discard examples/attribute_forward_discard.ult "cannot discard result of @nodiscard function: value")
+        ultima_add_error_test(reject_attribute_external_discard examples/attribute_external_discard.ult "cannot discard result of @nodiscard function: abs")
+        ultima_add_error_test(reject_attribute_pointer_discard examples/attribute_pointer_discard.ult "cannot discard result of @nodiscard function: get")
+        ultima_add_error_test(reject_attribute_struct_discard examples/attribute_struct_discard.ult "cannot discard result of @nodiscard function: make")
+        ultima_add_error_test(reject_attribute_void examples/attribute_void.ult "@nodiscard requires a non-void return type")
+        ultima_add_error_test(reject_attribute_external_void examples/attribute_external_void.ult "@nodiscard requires a non-void return type")
+        ultima_add_error_test(reject_attribute_duplicate examples/attribute_duplicate.ult "Duplicate @nodiscard attribute")
+        ultima_add_error_test(reject_attribute_unknown examples/attribute_unknown.ult "Unknown function attribute")
+        ultima_add_error_test(reject_attribute_local examples/attribute_local.ult "Parse error")
+        ultima_add_error_test(reject_attribute_branch examples/attribute_branch.ult "cannot discard result of @nodiscard function: value")
+        ultima_add_error_test(reject_attribute_bad_arguments examples/attribute_bad_arguments.ult "wrong number of arguments to value")
+        ultima_add_error_test(reject_attribute_for_initializer examples/attribute_for_initializer.ult "Expected declaration or assignment in for initializer")
+        add_test(NAME attribute_check_discard
+                COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/attribute_discard.ult"
+                "-DEXPECTED_ERROR=cannot discard result of @nodiscard function: value"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/attribute_check_discard"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_semantic_check.cmake")
+
+        # Expression functions.
+        ultima_add_run_test(program_expression_square examples/expression_square.ult tests/expected/expression_square.txt)
+        ultima_add_run_test(program_expression_statements examples/expression_statements.ult tests/expected/expression_statements.txt)
+        ultima_add_run_test(program_expression_pointer examples/expression_pointer.ult tests/expected/expression_pointer.txt)
+        ultima_add_run_test(program_expression_struct examples/expression_struct.ult tests/expected/expression_struct.txt)
+        ultima_add_run_test(program_expression_attributes examples/expression_attributes.ult tests/expected/expression_attributes.txt)
+        ultima_add_run_test(program_expression_once examples/expression_once.ult tests/expected/expression_once.txt)
+        ultima_add_run_test(program_expression_operators examples/expression_operators.ult tests/expected/expression_operators.txt)
+        ultima_add_run_test(program_expression_null examples/expression_null.ult tests/expected/expression_null.txt)
+        ultima_add_run_test(program_expression_comments examples/expression_comments.ult tests/expected/expression_comments.txt)
+        ultima_add_run_test(program_expression_main examples/expression_main.ult tests/expected/expression_main.txt)
+        ultima_add_error_test(reject_expression_empty examples/expression_bad_empty.ult "@expression requires a final expression")
+        ultima_add_error_test(reject_expression_semicolon examples/expression_bad_semicolon.ult "print cannot be used as an expression")
+        ultima_add_error_test(reject_expression_return_only examples/expression_bad_return_only.ult "@expression requires a final expression")
+        ultima_add_error_test(reject_expression_void examples/expression_bad_void.ult "@expression requires a non-void return type")
+        ultima_add_error_test(reject_expression_external examples/expression_bad_external.ult "@expression requires a function body")
+        ultima_add_error_test(reject_expression_duplicate examples/expression_bad_duplicate.ult "Duplicate @expression attribute")
+        ultima_add_error_test(reject_expression_type examples/expression_bad_type.ult "cannot implicitly convert bool")
+        ultima_add_error_test(reject_expression_unknown examples/expression_bad_unknown.ult "unknown identifier: missing")
+        ultima_add_error_test(reject_expression_nodiscard examples/expression_bad_nodiscard.ult "cannot discard result of @nodiscard function: value")
+        ultima_add_error_test(reject_expression_nested examples/expression_bad_nested.ult "Unknown statement")
+        ultima_add_error_test(reject_expression_ordinary examples/expression_bad_ordinary.ult "Parse error")
+        ultima_add_error_test(reject_expression_assignment examples/expression_bad_assignment.ult "Expected '}' after @expression result")
+
+        # Struct members and postfix attributes.
+        ultima_add_run_test(program_members_vec3 examples/members_vec3.ult tests/expected/members_vec3.txt)
+        ultima_add_run_test(program_members_postfix examples/members_postfix.ult tests/expected/members_postfix.txt)
+        ultima_add_run_test(program_members_mutate examples/members_mutate.ult tests/expected/members_mutate.txt)
+        ultima_add_run_test(program_members_nominal_dispatch examples/members_nominal_dispatch.ult tests/expected/members_nominal_dispatch.txt)
+        ultima_add_run_test(program_members_receiver_once examples/members_receiver_once.ult tests/expected/members_receiver_once.txt)
+        ultima_add_run_test(program_members_pointer_result examples/members_pointer_result.ult tests/expected/members_pointer_result.txt)
+        ultima_add_run_test(program_members_constant_copy examples/members_constant_copy.ult tests/expected/members_constant_copy.txt)
+        ultima_add_run_test(program_members_nested examples/members_nested.ult tests/expected/members_nested.txt)
+        ultima_add_run_test(program_members_group_pointer examples/members_group_pointer.ult tests/expected/members_group_pointer.txt)
+        ultima_add_run_test(program_members_layout_field examples/members_layout_field.ult tests/expected/members_layout_field.txt)
+        ultima_add_run_test(program_members_forward examples/members_forward.ult tests/expected/members_forward.txt)
+        ultima_add_error_test(reject_members_discard examples/members_bad_discard.ult "cannot discard result of @nodiscard function: Pair.total")
+        ultima_add_error_test(reject_members_wrong_arguments examples/members_bad_wrong_arguments.ult "wrong number of arguments")
+        ultima_add_error_test(reject_members_unknown_method examples/members_bad_unknown_method.ult "unknown struct method")
+        ultima_add_error_test(reject_members_scalar_method examples/members_bad_scalar_method.ult "method call requires an addressable struct instance")
+        ultima_add_error_test(reject_members_duplicate_attribute examples/members_bad_duplicate_attribute.ult "Duplicate @expression attribute")
+        ultima_add_error_test(reject_members_duplicate_field examples/members_bad_duplicate_field.ult "Duplicate struct field")
+        ultima_add_error_test(reject_members_wrong_constant_type examples/members_bad_wrong_constant_type.ult "incompatible struct types")
+        ultima_add_error_test(reject_members_constant_arity examples/members_bad_constant_arity.ult "struct initializer field count mismatch")
+        ultima_add_error_test(reject_members_constant_dynamic examples/members_bad_constant_dynamic.ult "Struct constant requires literal values")
+        ultima_add_error_test(reject_members_constant_duplicate examples/members_bad_constant_duplicate.ult "duplicate struct member")
+        ultima_add_error_test(reject_members_constant_member_conflict examples/members_bad_constant_member_conflict.ult "duplicate struct member")
+        ultima_add_error_test(reject_members_constant_write examples/members_bad_constant_write.ult "Parse error")
+        ultima_add_error_test(reject_members_constant_member_write examples/members_bad_constant_member_write.ult "unknown identifier: A")
+        ultima_add_error_test(reject_members_method_member_conflict examples/members_bad_method_member_conflict.ult "duplicate struct member")
+        ultima_add_error_test(reject_members_method_duplicate examples/members_bad_method_duplicate.ult "duplicate function")
+        ultima_add_error_test(reject_members_void_expression examples/members_bad_void_expression.ult "@expression requires a non-void return type")
+        ultima_add_error_test(reject_members_external_expression examples/members_bad_external_expression.ult "@expression requires a function body")
+
+        # Explicit storage duration and linkage.
+        ultima_add_run_test(program_storage_globals examples/storage_globals.ult tests/expected/storage_globals.txt)
+        ultima_add_run_test(program_storage_forward examples/storage_forward.ult tests/expected/storage_forward.txt)
+        ultima_add_run_test(program_storage_persist examples/storage_persist.ult tests/expected/storage_persist.txt)
+        ultima_add_run_test(program_storage_recursion examples/storage_recursion.ult tests/expected/storage_recursion.txt)
+        ultima_add_run_test(program_storage_shadow examples/storage_shadow.ult tests/expected/storage_shadow.txt)
+        ultima_add_run_test(program_storage_loop examples/storage_loop.ult tests/expected/storage_loop.txt)
+        ultima_add_run_test(program_storage_arrays examples/storage_arrays.ult tests/expected/storage_arrays.txt)
+        ultima_add_run_test(program_storage_structs examples/storage_structs.ult tests/expected/storage_structs.txt)
+        ultima_add_run_test(program_storage_pointers examples/storage_pointers.ult tests/expected/storage_pointers.txt)
+        ultima_add_run_test(program_storage_alignment examples/storage_alignment.ult tests/expected/storage_alignment.txt)
+        ultima_add_run_test(program_storage_layout examples/storage_layout.ult tests/expected/storage_layout.txt)
+        ultima_add_run_test(program_storage_strings examples/storage_strings.ult tests/expected/storage_strings.txt)
+        ultima_add_run_test(program_storage_field_scope examples/storage_field_scope.ult tests/expected/storage_field_scope.txt)
+        ultima_add_run_test(program_storage_attributes examples/storage_attributes.ult tests/expected/storage_attributes.txt)
+        ultima_add_error_test(reject_storage_global_call examples/storage_bad_global_call.ult "initializers must be compile-time constants")
+        ultima_add_error_test(reject_storage_persist_param examples/storage_bad_persist_param.ult "initializers must be compile-time constants")
+        ultima_add_error_test(reject_storage_persist_address examples/storage_bad_persist_address.ult "initializers must be compile-time constants")
+        ultima_add_error_test(reject_storage_global_read examples/storage_bad_global_read.ult "initializers must be compile-time constants")
+        ultima_add_error_test(reject_storage_duplicate examples/storage_bad_duplicate.ult "duplicate variable: n")
+        ultima_add_error_test(reject_storage_local_global examples/storage_bad_local_global.ult "Unknown statement")
+        ultima_add_error_test(reject_storage_internal_main examples/storage_bad_internal_main.ult "main cannot be internal")
+        ultima_add_error_test(reject_storage_internal_extern examples/storage_bad_internal_extern.ult "internal requires a file-scope function definition")
+        ultima_add_error_test(reject_storage_global_function examples/storage_bad_global_function.ult "duplicate file-scope name")
+        ultima_add_error_test(reject_storage_persist_scope examples/storage_bad_persist_scope.ult "unknown identifier: n")
+        ultima_add_error_test(reject_storage_persist_duplicate examples/storage_bad_persist_duplicate.ult "duplicate variable: n")
+        ultima_add_error_test(reject_storage_global_duplicate_modifier examples/storage_bad_global_duplicate_modifier.ult "duplicate storage modifier")
+        add_test(NAME program_storage_linkage
+                COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/storage_linkage.ult"
+                "-DEXPECTED_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/expected/storage_linkage.txt"
+                "-DLINK_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/storage_linkage.c"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_storage_linkage"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_ultima_test.cmake")
+
+        # Native function pointers.
+        ultima_add_run_test(program_callback_basic examples/callback_basic.ult tests/expected/callback_basic.txt)
+        ultima_add_run_test(program_callback_argument_return examples/callback_argument_return.ult tests/expected/callback_argument_return.txt)
+        ultima_add_run_test(program_callback_table examples/callback_table.ult tests/expected/callback_table.txt)
+        ultima_add_run_test(program_callback_null examples/callback_null.ult tests/expected/callback_null.txt)
+        ultima_add_run_test(program_callback_storage examples/callback_storage.ult tests/expected/callback_storage.txt)
+        ultima_add_run_test(program_callback_void_pointer examples/callback_void_pointer.ult tests/expected/callback_void_pointer.txt)
+        ultima_add_run_test(program_callback_struct_pointer examples/callback_struct_pointer.ult tests/expected/callback_struct_pointer.txt)
+        ultima_add_run_test(program_callback_method_field examples/callback_method_field.ult tests/expected/callback_method_field.txt)
+        ultima_add_run_test(program_callback_layout examples/callback_layout.ult tests/expected/callback_layout.txt)
+        ultima_add_run_test(program_callback_nodiscard examples/callback_nodiscard.ult tests/expected/callback_nodiscard.txt)
+        ultima_add_run_test(program_callback_pointer_storage examples/callback_pointer_storage.ult tests/expected/callback_pointer_storage.txt)
+        ultima_add_run_test(program_callback_unevaluated examples/callback_unevaluated.ult tests/expected/callback_unevaluated.txt)
+        ultima_add_error_test(reject_callback_signature examples/callback_bad_signature.ult "incompatible callback signature")
+        ultima_add_error_test(reject_callback_arity examples/callback_bad_arity.ult "wrong number of arguments")
+        ultima_add_error_test(reject_callback_argument examples/callback_bad_argument.ult "cannot implicitly convert bool")
+        ultima_add_error_test(reject_callback_nominal examples/callback_bad_nominal.ult "incompatible callback types")
+        ultima_add_error_test(reject_callback_discard examples/callback_bad_discard.ult "cannot discard result of @nodiscard function")
+        ultima_add_error_test(reject_callback_discard_erasure examples/callback_bad_discard_erasure.ult "incompatible callback signature")
+        ultima_add_error_test(reject_callback_void_nodiscard examples/callback_bad_void_nodiscard.ult "@nodiscard requires a non-void return type")
+        ultima_add_error_test(reject_callback_invalid_parameter examples/callback_bad_invalid_parameter.ult "unsupported callback parameter type")
+        ultima_add_error_test(reject_callback_invalid_return examples/callback_bad_invalid_return.ult "unsupported callback return type")
+        ultima_add_error_test(reject_callback_duplicate examples/callback_bad_duplicate.ult "Duplicate or reserved callback type name")
+        ultima_add_error_test(reject_callback_integer examples/callback_bad_integer.ult "callback requires a compatible function")
+        ultima_add_error_test(reject_callback_print examples/callback_bad_print.ult "cannot print a callback value")
+        ultima_add_error_test(reject_callback_arithmetic examples/callback_bad_arithmetic.ult "update requires integer variable")
+        ultima_add_error_test(reject_callback_ordering examples/callback_bad_ordering.ult "ordered comparison requires integers")
+        ultima_add_error_test(reject_callback_expression examples/callback_bad_expression.ult "@expression requires a function body")
+        add_test(NAME program_callback_ffi
+                COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/callback_ffi.ult"
+                "-DEXPECTED_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/expected/callback_ffi.txt"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_callback_ffi"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                "-DLINK_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/callback_ffi.c"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_ultima_test.cmake")
+
+        # Native include-once headers and separate compilation.
+        ultima_add_run_test(program_header_include_once examples/headers/include_once.ult tests/expected/header_include_once.txt)
+        ultima_add_run_test(program_header_root_cycle examples/headers/root_cycle.ult tests/expected/header_root_cycle.txt)
+        ultima_add_run_test(program_header_after_definition examples/headers/after_definition.ult tests/expected/header_after_definition.txt)
+        ultima_add_error_test(reject_header_missing examples/headers/missing.ult "Cannot open included file")
+        ultima_add_error_test(reject_header_mismatch examples/headers/mismatch.ult "incompatible function declaration")
+        ultima_add_error_test(reject_header_contract_mismatch examples/headers/contract_mismatch.ult "incompatible function declaration")
+        ultima_add_error_test(reject_header_discard examples/headers/discard.ult "cannot discard result of @nodiscard function")
+        ultima_add_error_test(reject_header_duplicate_definition examples/headers/duplicate_definition.ult "duplicate function")
+        ultima_add_error_test(reject_header_bad_expression_declaration examples/headers/bad_expression_declaration.ult "@expression requires a function body")
+        ultima_add_error_test(reject_header_bad_internal_declaration examples/headers/bad_internal_declaration.ult "function declaration requires external linkage")
+        foreach(mode IN ITEMS separate types editor semantic lexical)
+                add_test(NAME header_${mode}
+                        COMMAND ${CMAKE_COMMAND}
+                        "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                        "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/headers"
+                        "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/header_${mode}"
+                        "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                        "-DMODE=${mode}"
+                        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_header_test.cmake")
+        endforeach()
+
+        # Compile-time scalar expressions.
+        ultima_add_run_test(program_comptime_arithmetic examples/comptime/arithmetic.ult tests/expected/comptime_arithmetic.txt)
+        ultima_add_run_test(program_comptime_widths examples/comptime/widths.ult tests/expected/comptime_widths.txt)
+        ultima_add_run_test(program_comptime_bitwise examples/comptime/bitwise.ult tests/expected/comptime_bitwise.txt)
+        ultima_add_run_test(program_comptime_logic examples/comptime/logic.ult tests/expected/comptime_logic.txt)
+        ultima_add_run_test(program_comptime_storage examples/comptime/storage.ult tests/expected/comptime_storage.txt)
+        ultima_add_run_test(program_comptime_nested examples/comptime/nested.ult tests/expected/comptime_nested.txt)
+        ultima_add_run_test(program_comptime_header examples/comptime/header.ult tests/expected/comptime_header.txt)
+        ultima_add_error_test(reject_comptime_variable examples/comptime/bad_variable.ult "comptime currently requires")
+        ultima_add_error_test(reject_comptime_function examples/comptime/bad_function.ult "comptime requires a defined Ultima function")
+        ultima_add_error_test(reject_comptime_float examples/comptime/bad_float.ult "floating-point cast out of range in comptime expression")
+        ultima_add_error_test(reject_comptime_pointer examples/comptime/bad_pointer.ult "comptime cannot access runtime memory")
+        ultima_add_error_test(reject_comptime_layout examples/comptime/bad_layout.ult "comptime currently requires")
+        ultima_add_error_test(reject_comptime_zero examples/comptime/bad_zero.ult "division by zero in comptime expression")
+        ultima_add_error_test(reject_comptime_overflow examples/comptime/bad_overflow.ult "signed division overflow in comptime expression")
+        ultima_add_error_test(reject_comptime_shift examples/comptime/bad_shift.ult "shift count out of range in comptime expression")
+        ultima_add_error_test(reject_comptime_negative_shift examples/comptime/bad_negative_shift.ult "shift count out of range in comptime expression")
+        ultima_add_error_test(reject_comptime_type examples/comptime/bad_type.ult "cannot implicitly convert i32 to bool")
+        ultima_add_error_test(reject_comptime_missing_parentheses examples/comptime/bad_missing_parentheses.ult "Expected '(' after comptime")
+        add_test(NAME comptime_check_valid
+                COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/comptime/storage.ult"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/comptime_check_valid"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_semantic_check.cmake")
+        add_test(NAME comptime_check_invalid
+                COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/comptime/bad_zero.ult"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/comptime_check_invalid"
+                "-DEXPECTED_ERROR=division by zero in comptime expression"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_semantic_check.cmake")
+
+        # Compile-time floating-point and scalar function execution.
+        ultima_add_run_test(program_comptime_float_arithmetic examples/comptime/float_arithmetic.ult tests/expected/comptime_float_arithmetic.txt)
+        ultima_add_run_test(program_comptime_float_casts examples/comptime/float_casts.ult tests/expected/comptime_float_casts.txt)
+        ultima_add_run_test(program_comptime_float_compare examples/comptime/float_compare.ult tests/expected/comptime_float_compare.txt)
+        ultima_add_run_test(program_comptime_float_rounding examples/comptime/float_rounding.ult tests/expected/comptime_float_rounding.txt)
+        ultima_add_run_test(program_comptime_call_basic examples/comptime/call_basic.ult tests/expected/comptime_call_basic.txt)
+        ultima_add_run_test(program_comptime_call_locals examples/comptime/call_locals.ult tests/expected/comptime_call_locals.txt)
+        ultima_add_run_test(program_comptime_call_recursive examples/comptime/call_recursive.ult tests/expected/comptime_call_recursive.txt)
+        ultima_add_run_test(program_comptime_call_short_circuit examples/comptime/call_short_circuit.ult tests/expected/comptime_call_short_circuit.txt)
+        ultima_add_run_test(program_comptime_call_nested_explicit examples/comptime/call_nested_explicit.ult tests/expected/comptime_call_nested_explicit.txt)
+        ultima_add_run_test(program_comptime_call_storage examples/comptime/call_storage.ult tests/expected/comptime_call_storage.txt)
+        ultima_add_run_test(program_comptime_call_header examples/comptime/call_header.ult tests/expected/comptime_call_header.txt)
+        ultima_add_run_test(program_comptime_call_scalar_types examples/comptime/call_scalar_types.ult tests/expected/comptime_call_scalar_types.txt)
+        ultima_add_error_test(reject_comptime_call_runtime_arg examples/comptime/bad_call_runtime_arg.ult "comptime currently requires")
+        ultima_add_error_test(reject_comptime_call_global examples/comptime/bad_call_global.ult "comptime currently requires")
+        ultima_add_error_test(reject_comptime_call_persist examples/comptime/bad_call_persist.ult "comptime requires nonpersistent scalar locals")
+        ultima_add_error_test(reject_comptime_call_pointer examples/comptime/bad_call_pointer.ult "comptime requires scalar function parameters")
+        ultima_add_error_test(reject_comptime_call_declaration examples/comptime/bad_call_declaration.ult "comptime requires a defined Ultima function")
+        ultima_add_error_test(reject_comptime_call_depth examples/comptime/bad_call_depth.ult "comptime call depth limit exceeded")
+        ultima_add_error_test(reject_comptime_call_budget examples/comptime/bad_call_budget.ult "comptime evaluation step limit exceeded")
+        ultima_add_error_test(reject_comptime_call_capture examples/comptime/bad_call_capture.ult "comptime currently requires")
+        ultima_add_error_test(reject_comptime_call_type examples/comptime/bad_call_type.ult "cannot implicitly convert bool to integer")
+        ultima_add_error_test(reject_comptime_call_wrong_arg examples/comptime/bad_call_wrong_arg.ult "cannot implicitly convert bool to integer")
+        ultima_add_error_test(reject_comptime_float_nan_cast examples/comptime/bad_float_nan_cast.ult "floating-point cast out of range in comptime expression")
+        ultima_add_error_test(reject_comptime_float_u64_cast examples/comptime/bad_float_u64_cast.ult "floating-point cast out of range in comptime expression")
+        add_test(NAME comptime_check_call
+                COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/comptime/call_basic.ult"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/comptime_check_call"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_semantic_check.cmake")
+
+        # Named compile-time scalar constants.
+        ultima_add_run_test(program_constants_types examples/constants/types.ult tests/expected/constants_types.txt)
+        ultima_add_run_test(program_constants_calls examples/constants/calls.ult tests/expected/constants_calls.txt)
+        ultima_add_run_test(program_constants_scope examples/constants/scope.ult tests/expected/constants_scope.txt)
+        ultima_add_run_test(program_constants_storage examples/constants/storage.ult tests/expected/constants_storage.txt)
+        ultima_add_run_test(program_constants_header examples/constants/header.ult tests/expected/constants_header.txt)
+        ultima_add_run_test(program_constants_method examples/constants/method.ult tests/expected/constants_method.txt)
+        ultima_add_run_test(program_constants_widen examples/constants/widen.ult tests/expected/constants_widen.txt)
+        ultima_add_run_test(program_constants_local_eval examples/constants/local_eval.ult tests/expected/constants_local_eval.txt)
+        ultima_add_run_test(program_constants_flow examples/constants/flow.ult tests/expected/constants_flow.txt)
+        ultima_add_run_test(program_constants_tail examples/constants/tail.ult tests/expected/constants_tail.txt)
+        ultima_add_error_test(reject_constants_assign examples/constants/bad_assign.ult "cannot modify constant")
+        ultima_add_error_test(reject_constants_increment examples/constants/bad_increment.ult "cannot modify constant")
+        ultima_add_error_test(reject_constants_compound examples/constants/bad_compound.ult "cannot modify constant")
+        ultima_add_error_test(reject_constants_address examples/constants/bad_address.ult "constant has no address")
+        ultima_add_error_test(reject_constants_runtime examples/constants/bad_runtime.ult "comptime currently requires")
+        ultima_add_error_test(reject_constants_global examples/constants/bad_global.ult "comptime currently requires")
+        ultima_add_error_test(reject_constants_parameter examples/constants/bad_parameter.ult "comptime currently requires")
+        ultima_add_error_test(reject_constants_shadow_runtime examples/constants/bad_shadow_runtime.ult "comptime currently requires")
+        ultima_add_error_test(reject_constants_duplicate examples/constants/bad_duplicate.ult "duplicate variable")
+        ultima_add_error_test(reject_constants_local_duplicate examples/constants/bad_local_duplicate.ult "duplicate variable")
+        ultima_add_error_test(reject_constants_scope examples/constants/bad_scope.ult "unknown identifier")
+        ultima_add_error_test(reject_constants_forward examples/constants/bad_forward.ult "comptime currently requires")
+        ultima_add_error_test(reject_constants_type examples/constants/bad_type.ult "cannot implicitly convert integer to bool")
+        ultima_add_error_test(reject_constants_narrow examples/constants/bad_narrow.ult "integer literal does not fit")
+        ultima_add_error_test(reject_constants_non_scalar examples/constants/bad_non_scalar.ult "comptime currently requires")
+        ultima_add_error_test(reject_constants_divide examples/constants/bad_divide.ult "division by zero in comptime expression")
+        ultima_add_error_test(reject_constants_storage_modifier examples/constants/bad_storage_modifier.ult "global or persist requires a variable declaration")
+        ultima_add_error_test(reject_constants_function_collision examples/constants/bad_function_collision.ult "duplicate file-scope name")
+        ultima_add_error_test(reject_constants_capture_in_call examples/constants/bad_capture_in_call.ult "comptime currently requires")
+        add_test(NAME constants_check
+                COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/constants/calls.ult"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/constants_check"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_semantic_check.cmake")
+
+        # Compile-time assignments and loops.
+        ultima_add_run_test(program_comptime_call_loop examples/comptime/call_loop.ult tests/expected/comptime_call_loop.txt)
+        ultima_add_run_test(program_comptime_factorial examples/comptime/factorial.ult tests/expected/comptime_factorial.txt)
+        ultima_add_run_test(program_comptime_loop_continue examples/comptime/loop_continue.ult tests/expected/comptime_loop_continue.txt)
+        ultima_add_run_test(program_comptime_loop_nested examples/comptime/loop_nested.ult tests/expected/comptime_loop_nested.txt)
+        ultima_add_run_test(program_comptime_loop_return examples/comptime/loop_return.ult tests/expected/comptime_loop_return.txt)
+        ultima_add_run_test(program_comptime_loop_scope examples/comptime/loop_scope.ult tests/expected/comptime_loop_scope.txt)
+        ultima_add_run_test(program_comptime_loop_optional_for examples/comptime/loop_optional_for.ult tests/expected/comptime_loop_optional_for.txt)
+        ultima_add_run_test(program_comptime_loop_scalar_assignment examples/comptime/loop_scalar_assignment.ult tests/expected/comptime_loop_scalar_assignment.txt)
+        ultima_add_run_test(program_comptime_loop_numeric_updates examples/comptime/loop_numeric_updates.ult tests/expected/comptime_loop_numeric_updates.txt)
+        ultima_add_run_test(program_comptime_loop_bitwise_updates examples/comptime/loop_bitwise_updates.ult tests/expected/comptime_loop_bitwise_updates.txt)
+        ultima_add_run_test(program_comptime_loop_float_updates examples/comptime/loop_float_updates.ult tests/expected/comptime_loop_float_updates.txt)
+        ultima_add_run_test(program_comptime_loop_call_isolation examples/comptime/loop_call_isolation.ult tests/expected/comptime_loop_call_isolation.txt)
+        ultima_add_run_test(program_comptime_loop_recursive examples/comptime/loop_recursive.ult tests/expected/comptime_loop_recursive.txt)
+        ultima_add_run_test(program_comptime_loop_global_initializer examples/comptime/loop_global_initializer.ult tests/expected/comptime_loop_global_initializer.txt)
+        ultima_add_run_test(program_comptime_loop_unexecuted examples/comptime/loop_unexecuted.ult tests/expected/comptime_loop_unexecuted.txt)
+        ultima_add_error_test(reject_comptime_loop_budget examples/comptime/bad_loop_budget.ult "comptime evaluation step limit exceeded")
+        ultima_add_error_test(reject_comptime_loop_while_budget examples/comptime/bad_loop_while_budget.ult "comptime evaluation step limit exceeded")
+        ultima_add_error_test(reject_comptime_loop_global_write examples/comptime/bad_loop_global_write.ult "comptime assignment requires a mutable scalar frame local")
+        ultima_add_error_test(reject_comptime_loop_global_update examples/comptime/bad_loop_global_update.ult "comptime assignment requires a mutable scalar frame local")
+        ultima_add_error_test(reject_comptime_loop_const_write examples/comptime/bad_loop_const_write.ult "cannot modify constant")
+        ultima_add_error_test(reject_comptime_loop_div_zero examples/comptime/bad_loop_div_zero.ult "division by zero in comptime expression")
+        ultima_add_error_test(reject_comptime_loop_mod_zero examples/comptime/bad_loop_mod_zero.ult "division by zero in comptime expression")
+        ultima_add_error_test(reject_comptime_loop_div_overflow examples/comptime/bad_loop_div_overflow.ult "signed division overflow in comptime expression")
+        ultima_add_error_test(reject_comptime_loop_shift_count examples/comptime/bad_loop_shift_count.ult "shift count out of range in comptime expression")
+        ultima_add_error_test(reject_comptime_loop_shift_negative examples/comptime/bad_loop_shift_negative.ult "shift count out of range in comptime expression")
+        ultima_add_error_test(reject_comptime_loop_narrowing examples/comptime/bad_loop_narrowing.ult "cannot implicitly convert i32 to i8")
+        ultima_add_error_test(reject_comptime_loop_runtime_capture examples/comptime/bad_loop_runtime_capture.ult "comptime currently requires")
+        ultima_add_error_test(reject_comptime_loop_scope_escape examples/comptime/bad_loop_scope_escape.ult "comptime currently requires")
+        ultima_add_error_test(reject_comptime_loop_nonbool examples/comptime/bad_loop_nonbool.ult "cannot implicitly convert bool and integer")
+        add_test(NAME comptime_check_loop_budget
+                COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/comptime/bad_loop_budget.ult"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/comptime_check_loop_budget"
+                "-DEXPECTED_ERROR=comptime evaluation step limit exceeded"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_semantic_check.cmake")
+
+        # Compile-time storage dimensions and alignment.
+        ultima_add_run_test(program_dimension_global examples/dimensions/global.ult tests/expected/dimension_global.txt)
+        ultima_add_run_test(program_dimension_calls examples/dimensions/calls.ult tests/expected/dimension_calls.txt)
+        ultima_add_run_test(program_dimension_scope examples/dimensions/scope.ult tests/expected/dimension_scope.txt)
+        ultima_add_run_test(program_dimension_structs examples/dimensions/structs.ult tests/expected/dimension_structs.txt)
+        ultima_add_run_test(program_dimension_callbacks examples/dimensions/callbacks.ult tests/expected/dimension_callbacks.txt)
+        ultima_add_run_test(program_dimension_queries examples/dimensions/queries.ult tests/expected/dimension_queries.txt)
+        ultima_add_run_test(program_dimension_align examples/dimensions/align.ult tests/expected/dimension_align.txt)
+        ultima_add_run_test(program_dimension_persist examples/dimensions/persist.ult tests/expected/dimension_persist.txt)
+        ultima_add_run_test(program_dimension_copy_fill examples/dimensions/copy_fill.ult tests/expected/dimension_copy_fill.txt)
+        ultima_add_run_test(program_dimension_header examples/dimensions/header.ult tests/expected/dimension_header.txt)
+        ultima_add_run_test(program_dimension_nested examples/dimensions/nested.ult tests/expected/dimension_nested.txt)
+        ultima_add_run_test(program_dimension_borrow_literal examples/dimensions/borrow_literal.ult tests/expected/dimension_borrow_literal.txt)
+        ultima_add_error_test(reject_dimension_zero examples/dimensions/bad_zero.ult "Array length must be a positive representable integer")
+        ultima_add_error_test(reject_dimension_negative examples/dimensions/bad_negative.ult "Array length must be a positive representable integer")
+        ultima_add_error_test(reject_dimension_bool examples/dimensions/bad_bool.ult "Array length must be a positive representable integer")
+        ultima_add_error_test(reject_dimension_float examples/dimensions/bad_float.ult "Array length must be a positive representable integer")
+        ultima_add_error_test(reject_dimension_char examples/dimensions/bad_char.ult "Array length must be a positive representable integer")
+        ultima_add_error_test(reject_dimension_too_large examples/dimensions/bad_too_large.ult "Array length must be a positive representable integer")
+        ultima_add_error_test(reject_dimension_object_overflow examples/dimensions/bad_object_overflow.ult "array object size exceeds native addressable range")
+        ultima_add_error_test(reject_dimension_division examples/dimensions/bad_division.ult "division by zero in comptime expression")
+        ultima_add_error_test(reject_dimension_runtime examples/dimensions/bad_runtime.ult "comptime currently requires")
+        ultima_add_error_test(reject_dimension_param_capture examples/dimensions/bad_param_capture.ult "comptime currently requires")
+        ultima_add_error_test(reject_dimension_short_list examples/dimensions/bad_short_list.ult "Array initializer must have exactly")
+        ultima_add_error_test(reject_dimension_long_list examples/dimensions/bad_long_list.ult "Array initializer must have exactly")
+        ultima_add_error_test(reject_dimension_empty_list examples/dimensions/bad_empty_list.ult "Array initializer must have exactly")
+        ultima_add_error_test(reject_dimension_copy_mismatch examples/dimensions/bad_copy_mismatch.ult "array copy requires matching known lengths")
+        ultima_add_error_test(reject_dimension_align_runtime examples/dimensions/bad_align_runtime.ult "comptime currently requires")
+        ultima_add_error_test(reject_dimension_align_non_power examples/dimensions/bad_align_non_power.ult "align requires a positive power-of-two integer")
+        ultima_add_error_test(reject_dimension_align_zero examples/dimensions/bad_align_zero.ult "align requires a positive power-of-two integer")
+        ultima_add_error_test(reject_dimension_align_negative examples/dimensions/bad_align_negative.ult "align requires a positive power-of-two integer")
+        ultima_add_error_test(reject_dimension_align_large examples/dimensions/bad_align_large.ult "align requires a positive power-of-two integer")
+        ultima_add_error_test(reject_dimension_align_float examples/dimensions/bad_align_float.ult "align requires a positive power-of-two integer")
+        ultima_add_error_test(reject_dimension_align_bool examples/dimensions/bad_align_bool.ult "align requires a positive power-of-two integer")
+        ultima_add_error_test(reject_dimension_query_zero examples/dimensions/bad_query_zero.ult "Array length must be a positive representable integer")
+        ultima_add_error_test(reject_dimension_query_runtime examples/dimensions/bad_query_runtime.ult "comptime currently requires")
+        ultima_add_error_test(reject_dimension_borrow_too_small examples/dimensions/bad_borrow_too_small.ult "array argument does not provide the required bounds")
+        ultima_add_error_test(reject_dimension_budget examples/dimensions/bad_budget.ult "comptime evaluation step limit exceeded")
+        ultima_add_arithmetic_runtime_error_test(runtime_dimension_oob examples/dimensions/dynamic_oob.ult "array index out of bounds")
+
         # Runs only in build profiles with BUILD_TESTING=ON.
         add_custom_target(ultima_check ALL
                 COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure -C $<CONFIG>
@@ -1257,4 +1721,7 @@ if(BUILD_TESTING)
                 COMMENT "Running Ultima lexer, parser, and native program tests"
                 USES_TERMINAL
                 VERBATIM)
+        if(TARGET ultima_virtual_memory_test)
+                add_dependencies(ultima_check ultima_virtual_memory_test ultima_memory_protect_test)
+        endif()
 endif()

@@ -23,7 +23,8 @@
           "ultima"
         ],
         "extensions": [
-          ".ult"
+          ".ult",
+          ".hult"
         ],
         "configuration": "./language-configuration.json"
       }

@@ -1,0 +1,12 @@
+@expression
+bool test(i32 x) { (x * x > 8) && !(x == 4) }
+@expression
+u64 bytes() { size(i32[4]) }
+@expression
+i32 neg(i32 x) { -x }
+i64 main() {
+  print(test(3));
+  print(bytes());
+  print(neg(7));
+  return 0;
+}

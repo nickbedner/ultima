@@ -1,0 +1,7 @@
+i32 sum(i32 n) {
+  if (n <= 0) return 0;
+  i32 result = 0;
+  for (i32 i = 0; i < n; i++) result += 1;
+  return result + sum(n - 1);
+}
+i64 main() { print(comptime(sum(5))); print(sum(5)); return 0; }

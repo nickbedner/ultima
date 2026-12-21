@@ -1,0 +1,5 @@
+struct Tag { i32 n; };
+i64 main() {
+  print(size(Tag));
+  return 0;
+}

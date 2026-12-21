@@ -1,0 +1,17 @@
+struct R alias R { u8 a; i32 b; };
+i64 main() {
+  align(64) i32 value = 42;
+  align(4096) u8[4096] page = 0;
+  align(128) R record = {1, 2};
+  align(32) i32* pointer = &value;
+  align(1) i64 natural = 3;
+  print(((usize)&value & 63) == 0);
+  print(((usize)page & 4095) == 0);
+  print(((usize)&record & 127) == 0);
+  print(((usize)&pointer & 31) == 0);
+  print(((usize)&natural % alignment(i64)) == 0);
+  print(alignment(value) == alignment(i32));
+  print(*pointer);
+  print(record.b);
+  return 0;
+}

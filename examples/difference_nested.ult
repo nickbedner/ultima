@@ -1,0 +1,18 @@
+i32* element(i32[] values, i32 index) {
+  return &values[index];
+}
+i64 main() {
+  i32[5] data = {10, 20, 30, 40, 50};
+  i32* p = data;
+  i32* q = p + 3;
+  print(element(data, 4) - element(data, 1));
+  print((q - p) - 1);
+  print((q - p) == 3);
+  print((q - p) - (p - q));
+  i32* r = p + (q - p);
+  print(*r);
+  r = q - (q - p);
+  print(*r);
+  print((i32)(q - p));
+  return 0;
+}

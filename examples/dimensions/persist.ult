@@ -1,0 +1,7 @@
+const N = 3;
+i32 step() {
+  persist align(32 * 2) i32[N] data = {1,2,3};
+  data[2] = data[2] + 1;
+  return data[2];
+}
+i64 main() { print(step()); print(step()); return 0; }

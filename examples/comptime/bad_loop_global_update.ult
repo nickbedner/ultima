@@ -1,0 +1,4 @@
+global i32 x = 3;
+i32 bad() { x++; return 0; }
+const X = bad();
+i64 main() { return 0; }

@@ -1,0 +1,8 @@
+struct Pair alias Pair { i32 x, y; }
+const N = 3;
+global Pair[N] items = {{1,2},{3,4},{5,6}};
+i64 main() {
+  struct Pair[N - 1] local = {{7,8},{9,10}};
+  print(items[2].y); print(local[1].x); print(size(Pair[N])); print(size(struct Pair[N + 1]));
+  return 0;
+}

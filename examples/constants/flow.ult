@@ -1,0 +1,1 @@
+i64 main() { if (true) { const K = 9; print(K); } for (i32 i = 0; i < 2; i++) { const K = 3; print(K + i); } return 0; }

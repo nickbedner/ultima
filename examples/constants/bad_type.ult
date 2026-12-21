@@ -1,0 +1,2 @@
+const bool N = 1;
+i64 main() { return 0; }

@@ -1,0 +1,19 @@
+struct vec3 alias vec3 {
+  f32 x, y, z;
+
+  const ZERO = { 0.0, 0.0, 0.0};
+  const ONE =  { 1.0, 1.0, 1.0};
+
+  f32 total() @expression @nodiscard {
+    x + y + z;
+  }
+}
+i64 main() {
+  vec3 v = vec3.ONE;
+  print(v.total());
+  v = vec3.ZERO;
+  print(v.total());
+  print(size(vec3));
+  print(size(vec3.ONE));
+  return 0;
+}

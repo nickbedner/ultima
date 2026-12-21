@@ -1,0 +1,9 @@
+i64 main() {
+  for (align(64) i32 n = 0; n < 2; n++) {
+    align(128) i32[2] a = n;
+    print(((usize)&n & 63) == 0);
+    print(((usize)a & 127) == 0);
+    print(a[0]);
+  }
+  return 0;
+}

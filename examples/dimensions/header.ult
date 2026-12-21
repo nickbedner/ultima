@@ -1,0 +1,4 @@
+include "config.hult";
+include "./config.hult";
+global align(CACHE) u8[COUNT * 2] bytes = 0;
+i64 main() { print(size(bytes)); print((usize)&bytes[0] % (usize)CACHE == 0); return 0; }

@@ -1,0 +1,4 @@
+i64 main() {
+  align((u64)1 << 30) i32 value = 1;
+  return 0;
+}

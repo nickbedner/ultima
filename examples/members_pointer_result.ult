@@ -1,0 +1,8 @@
+struct Ref alias Ref { i32* p; i32* get() @expression { p; } };
+i64 main() {
+  i32 n = 42;
+  Ref ref = {&n};
+  print(*ref.get());
+  print(ref.get() == &n);
+  return 0;
+}

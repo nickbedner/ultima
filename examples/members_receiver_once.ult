@@ -1,0 +1,8 @@
+struct Box alias Box { i32 n; void set(i32 value) { n = value; } }
+i32 next(i32* count) { *count = *count + 1; return 0; }
+i64 main() {
+  Box[2] boxes = {{0}, {0}};
+  i32 count = 0;
+  boxes[next(&count)].set(42);
+  print(count); print(boxes[0].n); return 0;
+}

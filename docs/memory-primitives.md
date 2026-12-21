@@ -6,6 +6,32 @@ reference counting, or `new`/`delete` operation. Raw pointers carry neither
 ownership nor bounds information. Allocation strategies can be implemented
 in ordinary code once the platform memory operations are available.
 
+## Layout names
+
+`size` and `alignment` replace the previous `sizeof` and `alignof` names.
+`size`, `alignment`, `offset` and `align` are contextual names: variables
+and fields can use them, but functions cannot be declared with these names.
+
+## Explicit storage alignment and field offsets
+
+```c
+align(64) u8[256] buffer = 0;
+align(16) r32[4] vector = 0.0;
+u64 member_offset = offset(Record, value);
+```
+
+`align(N)` requests a minimum storage alignment for a local, global or
+persistent scalar, pointer variable, struct object or fixed array. N may be
+a compile-time integer expression, including named constants or eligible
+scalar function calls. Its value must be a positive power of two, at most
+536870912 (current compiler limit). The natural ABI
+alignment is never weakened. Large stack alignments may exhaust stack space.
+The modifier does not alter the type layout, pointer pointee alignment,
+array element stride, or the result of `alignment(expression)`.
+Struct type, field and parameter alignment are not yet supported. `offset(Type, field)` returns the byte offset of a direct field,
+including ABI padding, as a compile-time `u64`. Explicit struct tags and
+aliases are both accepted. Add offsets to traverse nested fields.
+
 ## Object size and alignment
 
 ```c
@@ -14,21 +40,42 @@ struct Record alias Record {
   i64 value;
 };
 
-u64 bytes = sizeof(Record);
-u64 alignment = alignof(Record);
-u64 array_bytes = sizeof(Record[1000]);
-u64 pointer_bytes = sizeof(void*);
+u64 bytes = size(Record);
+u64 alignment = alignment(Record);
+u64 array_bytes = size(Record[1000]);
+u64 pointer_bytes = size(void*);
 ```
 
-`sizeof(Type)` returns the allocation size in bytes, including trailing
-padding. `alignof(Type)` returns its required ABI alignment in bytes. Both
+`size(Type)` returns the allocation size in bytes, including trailing
+padding. `alignment(Type)` returns its required ABI alignment in bytes. Both
 produce `u64` constants using the native LLVM target data layout. Fixed-size
 arrays, primitive types, named structs, and raw pointers of any depth are
 supported. A bare `void` or a void array has no object layout and is rejected.
 For example, on the current x86-64 target, `Record` occupies 16 bytes and
 has 8-byte alignment. Pointer and struct layouts depend on the target.
-These operators take a type, not a value expression. Array lengths still
-require positive decimal integer literals.
+Both operators also accept expressions:
+
+```c
+i32[128] values = 0;
+i32* pointer = values;
+u64 array_size = size(values);       // 512
+u64 pointer_size = size(pointer);     // native pointer size
+u64 element_size = size(*pointer);    // 4
+u64 element_alignment = alignment(values[0]);
+```
+
+The operand is type-checked but never evaluated. Calls, memory loads,
+index calculations and runtime checks inside it are not emitted. Normal
+compile-time diagnostics still apply (including a literal out-of-bounds
+index). Numeric expressions use their inferred type without a destination
+context. A `str` query measures the reference, not the string contents.
+`alignment` reports the ABI requirement, not the observed address alignment.
+An owned array retains its full extent; borrowed bounded and unbounded
+array parameters report the size and alignment of a native pointer, not
+the referenced storage. A bare name or `name[integer]` resolves to a local
+variable first, then to a struct alias; use `struct Tag` to disambiguate.
+Array type lengths still require positive decimal integer literals. Bare
+`null` and calls returning `void` have no complete object type.
 
 ## Explicit casts
 
@@ -84,18 +131,17 @@ and from `u64` explicitly:
 
 ```c
 u64 address = (u64)typed;
-i32* next = (i32*)(address + sizeof(i32));
+i32* next = (i32*)(address + size(i32));
 ```
 
 `u64` is not a portable pointer-sized integer on every possible target.
-The pointer-sized integer types are planned separately. There is no
+Use `usize` for a native-width unsigned address instead. There is no
 implicit integer-to-pointer conversion; use `null` for a null pointer.
 
 ## Platform allocation
 
 Virtual address reservation, page commitment/decommitment, memory
-protection and release are not implemented yet. Neither are external
-function declarations, bitwise operators, and the raw memory library.
-These are prerequisites for writing platform-backed arenas and other
-custom allocators entirely in Ultima. No heap allocation functions are
-introduced by the type-query and cast implementation.
+protection and release are provided by the optional memory library, as
+are raw byte operations. External function declarations and bitwise
+operators let programmers build their own allocation strategies. No
+heap allocation functions are introduced by layout queries or casts.

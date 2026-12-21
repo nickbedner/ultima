@@ -1,0 +1,3 @@
+f32 square(f32 x) @nodiscard;
+struct vec2 alias vec2 { f32 x, y; }
+f32 total(vec2 value);

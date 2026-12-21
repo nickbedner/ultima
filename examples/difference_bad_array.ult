@@ -1,0 +1,4 @@
+i64 main() {
+  i32[2] a = 0; i32* p = a; print(p < a);
+  return 0;
+}

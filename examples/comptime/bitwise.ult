@@ -1,0 +1,12 @@
+i64 main() {
+  print(comptime((u8)12 & 10));
+  print(comptime((u8)12 | 10));
+  print(comptime((u8)12 ^ 10));
+  print(comptime(~(u8)12));
+  print(comptime((i8)-128 >> 2));
+  print(comptime((u8)255 >> 2));
+  print(comptime((u64)1 << 63));
+  print(comptime((i8)1 << 7));
+  print(comptime((i8)-1 >> 0));
+  return 0;
+}

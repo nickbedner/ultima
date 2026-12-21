@@ -1,0 +1,10 @@
+i32 add(i32 x) {
+  i32 n = comptime(2 + 3);
+  return x + n;
+}
+i64 main() {
+  print(comptime(add(1)));
+  print(comptime(add(3)));
+  print(add(8));
+  return 0;
+}

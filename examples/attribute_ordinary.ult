@@ -1,0 +1,3 @@
+i32 answer() { return 42; }
+void action() { print(7); }
+i64 main() { answer(); action(); return 0; }

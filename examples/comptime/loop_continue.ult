@@ -1,0 +1,10 @@
+i32 sum(i32 n) {
+  i32 total = 0;
+  for (i32 i = 0; i < n; i++) {
+    if (i % 2 == 0) continue;
+    if (i > 5) break;
+    total += i;
+  }
+  return total;
+}
+i64 main() { print(comptime(sum(12))); print(sum(12)); return 0; }

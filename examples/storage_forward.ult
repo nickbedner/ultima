@@ -1,0 +1,3 @@
+i64 main() { print(counter); step(); print(counter); return 0; }
+internal void step() { counter++; }
+global i32 counter = 40;

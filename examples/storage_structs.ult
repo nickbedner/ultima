@@ -1,0 +1,8 @@
+struct Pair alias Pair { i32 x, y; const ONE = {1, 1}; i32 total() @expression { x + y; } }
+struct Outer alias Outer { Pair p; i32* ptr; }
+global Pair p = Pair.ONE;
+global i32 n = 9;
+global Outer o = {{2, 3}, &n};
+global Pair[2] pairs = {{4, 5}, {6, 7}};
+internal i32 bump() { persist Pair a = {0, 1}; a.x = a.x + 1; return a.total(); }
+i64 main() { print(p.total()); print(o.p.total()); print(*o.ptr); print(pairs[1].total()); print(bump()); print(bump()); return 0; }

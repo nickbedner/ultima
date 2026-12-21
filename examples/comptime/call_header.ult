@@ -1,0 +1,3 @@
+include "functions.hult";
+global i32 answer = comptime(triple(14));
+i64 main() { print(answer); return 0; }

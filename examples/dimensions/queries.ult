@@ -1,0 +1,9 @@
+struct Pair alias Pair { i32 x, y; }
+const N = 3;
+i64 main() {
+  i32[N] a = {10,20,30};
+  print(size(i32[N + 2])); print(alignment(u64[N * 2]));
+  print(size(Pair[N])); print(size(a[N-1])); print(size(a));
+  i32 index = 1; print(size(a[index]));
+  return 0;
+}

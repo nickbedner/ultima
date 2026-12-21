@@ -1,0 +1,7 @@
+const i8 N = -8;
+const u8 U = 250;
+const f32 X = 1.25;
+const f64 Y = X + 2.0;
+const i64 W = N;
+const i32 SUM = U + 1;
+i64 main() { print(W); print(SUM); print(Y); print((i32)X); print(N == -8); print(comptime(N * 2)); return 0; }

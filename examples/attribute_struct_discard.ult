@@ -1,0 +1,3 @@
+struct Item alias Item { i32 value; };
+@nodiscard Item make() { Item item = {9}; return item; }
+i64 main() { make(); return 0; }

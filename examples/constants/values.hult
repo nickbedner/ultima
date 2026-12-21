@@ -1,0 +1,2 @@
+const VALUE = 6 * 7;
+const f32 HALF = 0.5;

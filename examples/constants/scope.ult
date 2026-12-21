@@ -1,0 +1,3 @@
+const N = 10;
+i32 f(i32 N) { { const N = 30; print(N); } return N; }
+i64 main() { print(N); { const N = 20; print(N); } { i32 N = 40; N++; print(N); } print(f(50)); print(N); return 0; }

@@ -1,7 +1,7 @@
 extern void* memset(void* dst, i32 value, usize count);
 i64 main() {
   u8[4] values = 0;
-  void* p = memset((void*)values, 42, sizeof(u8[4]));
+  void* p = memset((void*)values, 42, size(u8[4]));
   print(p == (void*)values);
   print(values[0]);
   print(values[3]);

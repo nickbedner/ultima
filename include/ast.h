@@ -92,9 +92,15 @@ enum ASTKind {
   AST_CONTINUE,
   AST_BLOCK,
   AST_FUNCTION,
-  AST_SIZEOF,
-  AST_ALIGNOF,
-  AST_CAST
+  AST_SIZE,
+  AST_ALIGNMENT,
+  AST_OFFSET,
+  AST_CAST,
+  AST_FUNCTION_REF,
+  AST_CALLBACK_EQUAL,
+  AST_COMPTIME,
+  AST_COMPTIME_VALUE,
+  AST_CONST_DECL
 };
 
 struct StructField {
@@ -106,6 +112,12 @@ struct StructField {
   i64 is_pointer; // Number of pointer indirections (zero for a value).
 };
 
+struct StructConstant {
+  char* name;
+  struct Ast* value;
+  struct SourceSpan span;
+};
+
 struct StructDef {
   char* name;
   char* alias;
@@ -113,6 +125,8 @@ struct StructDef {
   int field_count;
   struct SourceSpan span;
   struct StructDef* next;
+  struct StructConstant* constants;
+  int constant_count;
 };
 
 // Positive lengths represent fixed array bounds. Nonpositive values encode
@@ -139,9 +153,20 @@ struct Parameter {
   b8 struct_tagged;
 };
 
+struct CallbackType {
+  enum TypeKind type;
+  char* name;
+  struct Ast* signature;
+  struct CallbackType* next;
+};
+
 struct Ast {
   enum ASTKind kind;
   struct SourceSpan span;
+  u32 explicit_alignment; // Storage minimum alignment, or zero.
+  struct Ast* alignment_expr;
+  b8 persistent_storage;
+  struct Ast* storage_next; // File-scope declaration list.
 
   // AST_INT stores unsigned magnitude separately for full u64 literals.
   // int_value remains available for values in the signed 64-bit range.
@@ -151,6 +176,12 @@ struct Ast {
   union {
     // AST_INT
     i64 int_value;
+
+    struct {
+      struct Ast* operand;
+      enum TypeKind type;
+      u64 bits;
+    } comptime;
 
     // AST_FLOAT
     r64 float_value;
@@ -167,6 +198,11 @@ struct Ast {
     // AST_IDENT
     char* name;
 
+    struct {
+      char* name;
+      enum TypeKind type;
+    } function_ref;
+
     // AST_INDEX
     struct {
       char* name;
@@ -180,6 +216,7 @@ struct Ast {
       enum TypeKind type;
       char* name;
       i64 length;
+      struct Ast* length_expr;
       struct Ast* initializer; // Scalar fill, array copy, or raw pointer initializer
       struct Ast** values;
       int value_count;
@@ -213,6 +250,7 @@ struct Ast {
     struct {
       struct Ast** values;
       int count;
+      const char* nominal_name;
     } struct_literal;
 
     // AST_INDEX_ASSIGN
@@ -229,7 +267,12 @@ struct Ast {
       char* struct_name;
       b8 tagged;
       i64 shape;
+      struct Ast* length_expr;
       struct Ast* operand;
+      b8 ambiguous_name; // Bare identifier or identifier[expression] in a query.
+      b8 resolved; // Semantic analysis has recorded the queried layout.
+      char* offset_field;
+      u32 offset_index;
     } type_expr;
 
     // AST_UNARY
@@ -243,6 +286,7 @@ struct Ast {
       enum BinaryOp op;
       struct Ast* left;
       struct Ast* right;
+      enum TypeKind callback_type;
     } binary;
 
     // AST_VAR_DECL
@@ -264,6 +308,10 @@ struct Ast {
       char* callee;
       struct Ast** args;
       int arg_count;
+      struct Ast* receiver;
+      struct Ast* indirect;
+      struct Ast* signature;
+      enum TypeKind callback_type;
     } call;
 
     // AST_RETURN
@@ -307,6 +355,13 @@ struct Ast {
       int parameter_count;
       struct Ast* body;
       b8 is_external;
+      b8 is_internal;
+      b8 merged_declaration;
+      struct Ast* globals;
+      struct CallbackType* callbacks;
+      b8 nodiscard;
+      char* method_owner;
+      char* method_name;
       struct Ast* next;
       struct StructDef* struct_defs;
     } function;

@@ -1,0 +1,6 @@
+callback i32 operation(i32, i32);
+internal i32 add(i32 a, i32 b) @expression { a + b; }
+internal i32 sub(i32 a, i32 b) @expression { a - b; }
+global operation op = sub;
+struct state alias state { operation op; i32 apply(i32 x, i32 y) @expression { op(x,y); } }
+i64 main() { state s = {add}; print(s.apply(8, 2)); return 0; }

@@ -1,0 +1,2 @@
+i64 main() { A a = {2}; print(a.read()); return 0; }
+struct A alias A { i32 x; i32 read() @expression { x; } }

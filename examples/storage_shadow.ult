@@ -1,0 +1,9 @@
+global i32 n = 20;
+i32 first() { persist i32 n = 0; n++; return n; }
+i32 second() { persist i32 n = 10; n++; return n; }
+i64 main() {
+  print(first()); print(second()); print(first()); print(second());
+  { persist i32 n = 30; n++; print(n); }
+  { persist i32 n = 40; n++; print(n); }
+  print(n); return 0;
+}

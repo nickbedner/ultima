@@ -1,0 +1,4 @@
+@nodiscard bool ready() { return true; }
+@nodiscard i32 value() { return 12; }
+void consume(i32 x) { print(x); }
+i64 main() { if (ready()) consume(value()); return 0; }

@@ -4,7 +4,7 @@
 signed counterpart. They are aliases of the corresponding fixed-width integer
 rather than distinct nominal types: `u64` and `i64` on a 64-bit native target,
 `u32` and `i32` on a 32-bit native target. The compiler currently emits native
-code only. The existing `sizeof` and `alignof` queries still return `u64`.
+code only. The existing `size` and `alignment` queries still return `u64`.
 Pointer/address casts accept `usize` as well as the existing `u64` form.
 
 ## Operators

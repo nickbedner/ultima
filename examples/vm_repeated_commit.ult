@@ -1,0 +1,18 @@
+extern usize memory_page_size();
+extern void* memory_reserve(usize size);
+extern i32 memory_commit(void* address, usize size);
+extern i32 memory_decommit(void* address, usize size);
+extern i32 memory_release(void* address, usize size);
+
+i64 main() {
+  usize page = memory_page_size();
+  void* base = memory_reserve(page);
+  if (base == null) return 1;
+  if (memory_commit(base, page) == 0) return 2;
+  i32* value = (i32*)base;
+  *value = 12345;
+  if (memory_commit(base, page) == 0) return 3;
+  print(*value);
+  print(memory_release(base, page));
+  return 0;
+}

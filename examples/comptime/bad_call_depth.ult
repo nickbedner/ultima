@@ -1,0 +1,2 @@
+i32 recurse(i32 x) { return recurse(x); }
+i64 main() { print(comptime(recurse(1))); return 0; }

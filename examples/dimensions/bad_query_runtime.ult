@@ -1,0 +1,4 @@
+i64 main() {
+  i32 n = 4; print(size(i32[n]));
+  return 0;
+}

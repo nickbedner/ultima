@@ -1,0 +1,5 @@
+i32 tree(i32 x) {
+  if (x == 0) return 1;
+  return tree(x - 1) + tree(x - 1);
+}
+i64 main() { print(comptime(tree(25))); return 0; }

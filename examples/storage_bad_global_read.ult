@@ -1,0 +1,3 @@
+global i32 n = 0;
+global i32 m = n;
+i64 main() { return 0; }

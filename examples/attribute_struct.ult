@@ -1,0 +1,4 @@
+struct Item alias Item { i32 value; };
+@nodiscard
+Item make() { Item item = {9}; return item; }
+i64 main() { Item result = make(); print(result.value); return 0; }

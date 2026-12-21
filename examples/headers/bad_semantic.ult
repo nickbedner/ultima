@@ -1,0 +1,2 @@
+include "bad_semantic.hult";
+i64 main() { return 0; }

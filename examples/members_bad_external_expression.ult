@@ -1,0 +1,2 @@
+extern i32 f() @expression;
+i64 main() { return 0; }

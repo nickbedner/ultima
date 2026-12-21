@@ -1,0 +1,3 @@
+internal i32 storage_private_probe() @expression { 7; }
+extern i32 storage_c_probe();
+i64 main() { print(storage_private_probe()); print(storage_c_probe()); return 0; }

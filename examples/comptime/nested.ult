@@ -1,0 +1,9 @@
+i64 main() {
+  print(comptime(comptime(2 + 3) * 4));
+  print(size(comptime((u8)10 + 4)));
+  print(comptime((i8)-1) + 2);
+  print(comptime(4 * 4) == 16);
+  i32[2] values = {3, 9};
+  print(values[comptime(2 - 1)]);
+  return 0;
+}

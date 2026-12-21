@@ -1,0 +1,19 @@
+extern usize memory_page_size();
+extern void* memory_reserve(usize size);
+extern i32 memory_commit(void* address, usize size);
+extern i32 memory_release(void* address, usize size);
+extern i32 memory_protect(void* address, usize size, u32 protection);
+
+i64 main() {
+  usize page = memory_page_size();
+  if (page == 0) return 1;
+  void* base = memory_reserve(page * 3);
+  if (base == null) return 2;
+  u8* middle = (u8*)base + page;
+  if (memory_commit((void*)middle, page) == 0) return 3;
+  i32* last = (i32*)(middle + page - size(i32));
+  *last = 123;
+  print(*last);
+  print(memory_release(base, page * 3));
+  return 0;
+}

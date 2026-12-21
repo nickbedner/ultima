@@ -1,0 +1,2 @@
+@nodiscard extern i32 abs(i32 value);
+i64 main() { print(abs(-11)); return 0; }

@@ -1,0 +1,2 @@
+internal i32 square(i32 x) @expression @nodiscard { x * x; }
+i64 main() { print(square(6)); return 0; }

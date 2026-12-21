@@ -1,0 +1,5 @@
+callback i32 operation(i32, i32);
+internal i32 add(i32 a, i32 b) @expression { a + b; }
+internal i32 sub(i32 a, i32 b) @expression { a - b; }
+struct table alias table { operation op; }
+i64 main() { operation op = null; print(size(op) == size(void*)); print(size(operation) == size(void*)); print(alignment(operation) == alignment(void*)); print(size(table) == size(void*)); return 0; }

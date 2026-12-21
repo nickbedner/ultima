@@ -1,0 +1,15 @@
+i64 main() {
+  i32[128] values = 0;
+  i32* pointer = values;
+  print(size(values));
+  print(alignment(values) == alignment(i32));
+  print(size(pointer) == size(i32*));
+  print(alignment(pointer) == alignment(i32*));
+  print(size(*pointer));
+  print(size(values[2]));
+  print(size(pointer + 3) == size(i32*));
+  print(size((void*)values) == size(void*));
+  print(size(&pointer) == size(i32**));
+  print(size(pointer - pointer) == size(isize));
+  return 0;
+}

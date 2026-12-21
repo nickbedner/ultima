@@ -1,0 +1,17 @@
+struct Record alias R { u8 tag; i64 value; };
+struct Outer alias Outer { R inner; R* pointer; };
+R make() { R value = {1, 2}; return value; }
+i64 main() {
+  R value = {1, 2};
+  R[3] data = {value, value, value};
+  Outer outer = {value, &value};
+  print(size(value) == size(R));
+  print(alignment(value) == alignment(struct Record));
+  print(size(data) == size(R[3]));
+  print(size(data[1]) == size(R));
+  print(size(outer.inner) == size(R));
+  print(size(outer.pointer) == size(R*));
+  print(size(outer.pointer->value) == size(i64));
+  print(size(make()) == size(R));
+  return 0;
+}

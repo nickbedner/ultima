@@ -1,0 +1,5 @@
+u64 count() { for (;;) {} return 4; }
+i64 main() {
+  i32[count()] a = 0;
+  return 0;
+}

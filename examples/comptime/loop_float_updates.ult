@@ -1,0 +1,4 @@
+f32 calc(f32 x) { x += 0.5; x *= 2.0; x -= 1.0; x /= 2.0; x++; x--; return x; }
+f32 rounding(f32 x) { x += 1.0; x -= 16777216.0; return x; }
+f64 series(i32 n) { f64 v = 0.0; for (i32 i = 0; i < n; i++) v += 0.25; return v; }
+i64 main() { print(comptime(calc(4.0))); print(calc(4.0)); print(comptime(rounding(16777216.0))); print(rounding(16777216.0)); print(comptime(series(7))); print(series(7)); return 0; }

@@ -1,0 +1,4 @@
+struct Pair alias P { i32 x, y; const ONE = {1, 1}; };
+P make() @expression { P.ONE; }
+i32 read(P p) @expression { p.x; }
+i64 main() { P a = make(); a.x = 5; print(read(P.ONE)); print(a.x); return 0; }

@@ -1,0 +1,11 @@
+i64 main() {
+  print(comptime(1.5 + 2.0));
+  print(comptime(3.5 - 0.25));
+  print(comptime(1.5 * 4.0));
+  print(comptime(7.5 / 2.5));
+  print(comptime(-1.5));
+  print(comptime(1.5 + 2));
+  print(comptime((f32)1.25 + (f32)2.5));
+  print(size(comptime((f32)1.0)));
+  return 0;
+}

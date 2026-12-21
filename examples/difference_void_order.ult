@@ -1,0 +1,9 @@
+i64 main() {
+  u8[8] data = 0;
+  u8* a = data;
+  void* p = (void*)a;
+  void* q = (void*)(a + 7);
+  print(p < q);
+  print((u8*)q - (u8*)p);
+  return 0;
+}

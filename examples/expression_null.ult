@@ -1,0 +1,6 @@
+@expression
+void* get() { null }
+i64 main() {
+  print(get() == null);
+  return 0;
+}

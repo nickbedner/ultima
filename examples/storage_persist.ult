@@ -1,0 +1,2 @@
+internal i32 next() { persist i32 n = 5; n++; return n; }
+i64 main() { print(next()); print(next()); print(next()); return 0; }

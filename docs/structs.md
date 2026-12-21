@@ -97,3 +97,50 @@ its target's lifetime ends. There is no automatic allocation or lifetime
 tracking. Pointer fields can have multiple levels of indirection, and
 functions can return pointers. Compound field updates and heap allocation
 remain unsupported. See [Arrays and pointers](arrays.md).
+
+## Grouped fields, constants and methods
+
+```ult
+struct vec3 alias vec3 {
+  f32 x, y, z;
+
+  const ZERO = {0.0, 0.0, 0.0};
+  const ONE = {1.0, 1.0, 1.0};
+
+  f32 total() @expression @nodiscard {
+    x + y + z;
+  }
+}
+
+i64 main() {
+  vec3 v = vec3.ONE;
+  print(v.total());
+  return 0;
+}
+```
+
+Fields in a comma-separated declaration have the same complete type, including
+pointer depth. The semicolon after a struct definition is optional.
+`f32` and `f64` are aliases of the existing `r32` and `r64` types.
+
+A struct constant is an immutable, nominally typed aggregate value of the
+containing struct. Its initializer is an ordered brace list of literals
+(including nested brace lists); arbitrary constant expressions are not yet
+supported. Access it through the struct alias, for example `vec3.ONE`. It can
+be copied into a variable, passed by value or returned; it is not addressable.
+Constants are checked even when unused, and do not occupy instance storage.
+Direct field access or method calls on constant aggregate values require
+copying the value to an addressable object first.
+
+Instance methods are native functions with an implicit pointer to the receiver.
+They are selected statically using the nominal struct type, and no receiver
+copy, vtable, heap allocation or runtime dispatch is introduced. Dot calls
+require an addressable struct value; arrow calls use a raw pointer to a struct.
+A receiver expression is evaluated once. Parameters and local declarations
+shadow unqualified field names. Plain field assignment writes through the
+receiver; compound field assignments are not yet supported. A method can
+accept arguments or return any currently supported function result type.
+Bare calls to other instance methods are not yet resolved implicitly. Methods
+on temporary struct values, external methods, overloads, and static methods
+are not supported. Ordinary functions and explicit by-value struct arguments
+retain their existing semantics.

@@ -1,0 +1,4 @@
+struct state alias state { i32 value; }
+callback void update(state*);
+void bump(struct state* s) { s->value = s->value + 1; }
+i64 main() { state s = {10}; update u = bump; u(&s); print(s.value); return 0; }

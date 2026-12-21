@@ -1,0 +1,2 @@
+@nodiscard void run() {}
+i64 main() { return 0; }

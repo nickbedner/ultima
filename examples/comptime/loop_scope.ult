@@ -1,0 +1,13 @@
+const OUTER = 7;
+i32 scope(i32 n) {
+  i32 i = 99;
+  i32 total = 0;
+  for (i32 i = 0; i < n; i++) {
+    i32 step = i + OUTER;
+    { i32 i = 3; step += i; }
+    const BONUS = 1;
+    total += step + BONUS;
+  }
+  return total + i;
+}
+i64 main() { print(comptime(scope(3))); print(scope(3)); return 0; }

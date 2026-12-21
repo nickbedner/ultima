@@ -1,0 +1,25 @@
+i32 change(i32* p) {
+  *p = 99;
+  print(999);
+  return 0;
+}
+i32* get_pointer(i32* p) {
+  *p = 99;
+  return p;
+}
+i64 main() {
+  i32 value = 7;
+  i32[2] data = 0;
+  i32 index = 999;
+  i32 divisor = 0;
+  i32* missing = null;
+  print(size(change(&value)));
+  print(alignment(data[change(&value)]) == alignment(i32));
+  print(size(get_pointer(&value)) == size(i32*));
+  print(size(data[index]));
+  print(size(value / divisor));
+  print(size(*missing));
+  print(alignment(*(i32*)null) == alignment(i32));
+  print(value);
+  return 0;
+}

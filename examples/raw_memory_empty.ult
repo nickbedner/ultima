@@ -1,0 +1,17 @@
+extern void memory_copy(void* destination, void* source, usize size);
+extern void memory_move(void* destination, void* source, usize size);
+extern void memory_set(void* destination, u32 value, usize size);
+extern void memory_zero(void* destination, usize size);
+extern i32 memory_compare(void* a, void* b, usize size);
+
+i64 main() {
+  u8[1] data = 42;
+  memory_copy(null, null, 0);
+  memory_move(null, null, 0);
+  memory_set(null, 255, 0);
+  memory_zero(null, 0);
+  memory_copy((void*)data, null, 0);
+  print(memory_compare(null, null, 0));
+  print(data[0]);
+  return 0;
+}

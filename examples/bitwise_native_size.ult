@@ -1,1 +1,1 @@
-struct Sizes alias Sizes { usize n; isize offset; }; usize echo(usize value) { return value; } i64 main() { Sizes s = {42,-2}; print(sizeof(usize) == sizeof(void*)); print(sizeof(isize) == sizeof(void*)); print(alignof(usize) == alignof(void*)); print(echo(s.n)); print(s.offset); return 0; }
+struct Sizes alias Sizes { usize n; isize offset; }; usize echo(usize value) { return value; } i64 main() { Sizes s = {42,-2}; print(size(usize) == size(void*)); print(size(isize) == size(void*)); print(alignment(usize) == alignment(void*)); print(echo(s.n)); print(s.offset); return 0; }

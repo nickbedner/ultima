@@ -1,0 +1,10 @@
+i64 main() {
+  i32 value = 10;
+  i32* pointer = &value;
+  i32** p = &pointer;
+  i32** q = p + 1;
+  print(q - p);
+  print(p - q);
+  print(q > p);
+  return 0;
+}

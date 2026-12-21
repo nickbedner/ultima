@@ -1,0 +1,2 @@
+i32 value(i32 x) { x * x }
+i64 main() { return 0; }

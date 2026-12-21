@@ -1,0 +1,4 @@
+i64 main() {
+  i32 a = 1; print(1 - &a);
+  return 0;
+}

@@ -11,6 +11,10 @@ struct Parser {
   struct Lexer lexer;
   struct Token current;
   int loop_depth;
+  struct CallbackType* callbacks;
+  int callback_count;
+  const char* input_path;
+  b8 allow_empty_unit;
 };
 
 void parser_init(struct Parser* p, const char* source);
