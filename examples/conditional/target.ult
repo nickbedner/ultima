@@ -1,0 +1,5 @@
+@comptime if (target.os == OS_WINDOWS) { const OS = OS_WINDOWS; } else {
+@comptime if (target.os == OS_LINUX) { const OS = OS_LINUX; } else {
+@comptime if (target.os == OS_MACOS) { const OS = OS_MACOS; } else { const OS = OS_OTHER; } } }
+const MATCH = target.os == OS;
+i64 main() { print(MATCH); print(target.os == OS); print(OS_WINDOWS != OS_LINUX); print(OS_MACOS != OS_OTHER); return 0; }

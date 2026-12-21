@@ -1,0 +1,4 @@
+struct Pair alias Pair { i32 x, y; }
+Pair make(i32 n) { Pair p = {n, 1}; p.y = p.x * 2; return p; }
+global Pair p = @comptime (make(7));
+i64 main() { Pair q = @comptime (make(3)); print(p.x); print(p.y); print(q.y); q = @comptime (make(8)); print(q.y); return 0; }

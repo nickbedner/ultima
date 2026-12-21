@@ -1,0 +1,37 @@
+include "../../lib/thread.hult";
+
+global once_flag flag = {0};
+global u32 entered = 0;
+global u32 attempts = 0;
+global u32 count = 0;
+global u32 payload = 0;
+global u32 failure = 0;
+void initialize() {
+  count += 1;
+  while (atomic_load(&attempts, memory_order.ACQUIRE) != 8) thread_yield();
+  if (thread_sleep(2000000) != THREAD_OK) failure = 1;
+  payload = 12345;
+}
+i32 worker(void* data) {
+  atomic_add(&entered, 1, memory_order.RELAXED);
+  while (atomic_load(&entered, memory_order.RELAXED) != 8) thread_yield();
+  atomic_add(&attempts, 1, memory_order.RELEASE);
+  for (u32 i = 0; i < 1000; i++) {
+    if (call_once(&flag, initialize) != THREAD_OK) return 1;
+    if (payload != 12345 || count != 1 || failure != 0) return 2;
+  }
+  return 0;
+}
+i64 main() {
+  thread_start start = {worker, null};
+  thread_handle[8] threads = {{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0}};
+  for (u32 i = 0; i < 8; i++) {
+    if (thread_create(&threads[i], &start) != THREAD_OK) return 1;
+  }
+  for (u32 i = 0; i < 8; i++) {
+    i32 result = 0;
+    if (thread_join(&threads[i], &result) != THREAD_OK || result != 0) return 2;
+  }
+  print(count); print(payload); print(call_once(&flag, initialize));
+  return 0;
+}

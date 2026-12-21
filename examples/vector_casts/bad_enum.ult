@@ -1,0 +1,2 @@
+enum E : u8 { A }
+i64 main() { vector i32[4] a = (vector i32[4])E.A; return 0; }

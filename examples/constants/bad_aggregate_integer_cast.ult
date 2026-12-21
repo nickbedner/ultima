@@ -1,0 +1,2 @@
+const i32[2] A = {1,2};
+i64 main() { u64 p = (u64)A; return 0; }

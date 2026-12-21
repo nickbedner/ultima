@@ -1,0 +1,9 @@
+union data alias data { u8 first; u64 wide; u8[13] bytes; }
+data pass(data a) { return a; }
+i64 main() {
+  data v = {4}; v.bytes[12] = 99; v.bytes[7] = 22;
+  data c = pass(v); print(c.first); print(c.bytes[7]); print(c.bytes[12]);
+  data d = {0}; d = c; c.bytes[12] = 0; print(d.bytes[12]);
+  data[2] a = d; data[2] b = a; print(b[1].bytes[12]);
+  return 0;
+}

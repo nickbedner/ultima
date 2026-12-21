@@ -1,0 +1,2 @@
+i32[2] f(i32 n) { return n; }
+i64 main() { i32 n = 5; i32[2] a = @comptime (f(n)); return 0; }

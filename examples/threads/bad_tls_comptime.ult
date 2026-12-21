@@ -1,0 +1,1 @@
+thread_local i32 value = 1; const N = value; i64 main() { return 0; }

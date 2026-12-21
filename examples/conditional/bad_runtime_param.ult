@@ -1,0 +1,3 @@
+i32 f(bool b) { @comptime if (b) { return 1; } else { return 0; } }
+const X = f(true);
+i64 main() { return 0; }

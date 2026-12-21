@@ -1,0 +1,1 @@
+i64 main() { i32[4] a = {1,2,3,4}; print(size(vector_load_aligned(a,4,3))); return 0; }

@@ -1,0 +1,3 @@
+i32[2] f() { return 1; }
+global u32[2] a = @comptime (f());
+i64 main() { return 0; }

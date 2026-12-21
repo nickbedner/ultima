@@ -1,0 +1,3 @@
+i32 f() { @comptime if (true) { return 12; } else { print(undefined); } }
+i32 g() { @comptime if (false) { print(undefined); } else { return 8; } }
+i64 main() { print(f()); print(g()); return 0; }

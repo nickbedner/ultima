@@ -1,0 +1,5 @@
+struct A alias A { i32 x; }
+struct B alias B { i32 x; }
+A f() { A a = {1}; return a; }
+global B b = @comptime (f());
+i64 main() { return 0; }

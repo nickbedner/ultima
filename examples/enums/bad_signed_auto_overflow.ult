@@ -1,0 +1,2 @@
+enum E : i8 { A = 127, B }
+i64 main() { return 0; }

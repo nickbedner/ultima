@@ -1,0 +1,8 @@
+callback i32 work(i32);
+i32 baseline(i32 x) @expression { x + 1; }
+i32 optimized(i32 x) @cpu("+avx2") @expression { x + 1; }
+i64 main() {
+  work fn = baseline;
+  if (cpu_supports(cpu_feature.AVX2)) fn = optimized;
+  print(fn(41)); return 0;
+}

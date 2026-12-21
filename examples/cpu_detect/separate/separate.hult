@@ -1,0 +1,1 @@
+bool available(cpu_feature feature);

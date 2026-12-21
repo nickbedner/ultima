@@ -1,0 +1,2 @@
+union data { u8 a; u64[9223372036854775807] huge; }
+i64 main() { return 0; }

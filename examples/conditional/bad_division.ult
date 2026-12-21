@@ -1,0 +1,2 @@
+@comptime if (1 / (2-2) == 3) {}
+i64 main() { return 0; }

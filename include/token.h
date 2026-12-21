@@ -1,6 +1,7 @@
 #pragma once
 
 #include <ctype.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include "diagnostic.h"
@@ -36,6 +37,7 @@ enum TokenKind {
   TOK_CONTINUE,
   TOK_RETURN,
   TOK_STRUCT,
+  TOK_UNION,
   TOK_ALIAS,
   TOK_LPAREN,
   TOK_RPAREN,
@@ -85,10 +87,15 @@ enum TokenKind {
   TOK_GLOBAL,
   TOK_INTERNAL,
   TOK_PERSIST,
+  TOK_THREAD_LOCAL,
   TOK_EXTERN,
   TOK_AT,
   TOK_COMPTIME,
   TOK_CONST,
+  TOK_ENUM,
+  TOK_COLON,
+  TOK_VECTOR,
+  TOK_MASK,
   TOK_EOF
 };
 
@@ -97,6 +104,11 @@ struct Token {
   const char* start;
   int length;
   struct SourceSpan span;
+};
+
+struct TokenCache;
+struct TokenCacheStats {
+  size_t hits, misses, writes;
 };
 
 struct Lexer {
@@ -108,7 +120,12 @@ struct Lexer {
   int column;
   int token_line;
   int token_column;
+  struct TokenCache* cache;
+  size_t cache_index;
 };
 
 void init_lexer(struct Lexer* l, const char* source);
 struct Token next_token(struct Lexer* l);
+void token_cache_begin(struct Lexer* l, const char* directory, size_t source_length,
+                       struct TokenCacheStats* stats);
+void token_cache_end(struct Lexer* l);

@@ -1,0 +1,2 @@
+i32 shuffle(i32 a, i32 b) @expression { a+b; }
+i64 main() { print(shuffle(1,2)); return 0; }

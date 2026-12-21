@@ -1,0 +1,1 @@
+include "separate.hult"; i32 optimized(i32 x) @cpu("+sse2") @expression { x+1; }

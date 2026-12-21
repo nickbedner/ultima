@@ -1,0 +1,5 @@
+i64 main() {
+  u32 value = 0;
+  const VALUE = 3; atomic_load(&VALUE, memory_order.RELAXED);
+  return 0;
+}

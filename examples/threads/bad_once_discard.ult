@@ -1,0 +1,2 @@
+include "../../lib/thread.hult";
+void init() {} i64 main() { once_flag flag = {0}; call_once(&flag, init); return 0; }

@@ -1,0 +1,2 @@
+include "config.hult";
+i64 main() { i32[N] values = make(); print(values[N-1]); return 0; }

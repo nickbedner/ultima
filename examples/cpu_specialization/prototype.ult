@@ -1,0 +1,3 @@
+i32 f(i32 x);
+i64 main() { print(f(41)); return 0; }
+i32 f(i32 x) @cpu("+sse2") @expression { x + 1; }

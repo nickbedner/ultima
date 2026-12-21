@@ -45,3 +45,9 @@ checks for arithmetic operations are not yet implemented.
 Explicit numeric casts are available; see [Memory primitives](memory-primitives.md).
 `r32`/`r64` suffixes, floating remainder and bitwise floating-point operations
 are not implemented yet.
+
+Native scalar and vector `sqrt`, `abs`, `floor`, `ceil`, `trunc`, `round`,
+`reciprocal_approx`, and `rsqrt_approx` are documented in
+[Vector mathematical intrinsics](vectors.md#mathematical-intrinsics). The
+approximate operations require `f32`; precise rounding operations retain the
+operand's floating-point type.

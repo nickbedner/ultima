@@ -1,0 +1,16 @@
+enum a : i8 { MIN = -128, NEXT, NEG = -1, ZERO, MAX = 127 }
+enum b : u8 { MAX = 255 }
+enum c : i16 { MIN = -32768 }
+enum d : u16 { MAX = 65535 }
+enum e : i32 { MIN = -2147483648 }
+enum f : u32 { MAX = 4294967295 }
+enum g : i64 { MIN = -9223372036854775808 }
+enum h : u64 { MAX = 18446744073709551615 }
+i64 main() {
+  print(a.MIN); print(a.NEXT); print(a.NEG); print(a.ZERO); print(a.MAX);
+  print(b.MAX); print(c.MIN); print(d.MAX); print(e.MIN); print(f.MAX); print(g.MIN); print(h.MAX);
+  print(size(a)); print(size(b)); print(size(c)); print(size(d));
+  print(size(e)); print(size(f)); print(size(g)); print(size(h));
+  print(alignment(h) == alignment(u64));
+  return 0;
+}

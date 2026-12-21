@@ -1,0 +1,2 @@
+global u32 bits = bitcast(u32,(f32)1.0);
+i64 main() { print(bits); return 0; }

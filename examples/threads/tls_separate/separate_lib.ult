@@ -1,0 +1,2 @@
+include "shared.hult";
+i32 increment() { local_value += 2; return local_value; }

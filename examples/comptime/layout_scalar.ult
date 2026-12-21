@@ -1,0 +1,16 @@
+const BYTES = size(i32);
+const ALIGNMENT = alignment(f64);
+const POINTER_BYTES = size(void*);
+const BOOLEAN = size(bool);
+const CHAR = alignment(char);
+const TEXT = size(str);
+callback i32 operation(i32);
+const CALLBACK = size(operation);
+i64 main() {
+  print(BYTES); print(ALIGNMENT == alignment(f64));
+  print(POINTER_BYTES == size(void*)); print(BOOLEAN); print(CHAR);
+  print(TEXT == POINTER_BYTES); print(CALLBACK == POINTER_BYTES);
+  print(@comptime (size(i32) * 4));
+  print(@comptime alignment(operation) == alignment(operation));
+  return 0;
+}

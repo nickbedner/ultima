@@ -1,0 +1,10 @@
+include "../../lib/thread.hult";
+
+void init() {}
+i64 main() {
+  once_flag flag = {0};
+  once_entry empty = null;
+  print(call_once(null, init)); print(call_once(&flag, empty));
+  print(call_once(&flag, init)); print(call_once(&flag, empty));
+  return 0;
+}

@@ -1,0 +1,24 @@
+include "../../lib/thread.hult";
+
+global tls_key first = {0,0};
+global tls_key second = {0,0};
+global i32 a = 0;
+global i32 b = 0;
+void cleanup_a(void* data) { *(i32*)data = 11; }
+void cleanup_b(void* data) { *(i32*)data = 22; }
+i32 worker(void* data) {
+  if (tls_set(&first,(void*)&a) != THREAD_OK) return 1;
+  if (tls_set(&second,(void*)&b) != THREAD_OK) return 2;
+  return 0;
+}
+i64 main() {
+  if (tls_create_with_destructor(&first,cleanup_a) != THREAD_OK) return 1;
+  if (tls_create_with_destructor(&second,cleanup_b) != THREAD_OK) return 2;
+  thread_start start = {worker,null};
+  thread_handle thread = {0,0};
+  if (thread_create(&thread,&start) != THREAD_OK) return 3;
+  i32 result = 0;
+  if (thread_join(&thread,&result) != THREAD_OK || result != 0) return 4;
+  print(a); print(b); print(tls_destroy(&first)); print(tls_destroy(&second));
+  return 0;
+}

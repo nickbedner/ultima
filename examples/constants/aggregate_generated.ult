@@ -1,0 +1,8 @@
+const N = 8;
+u32[N] generate() { u32[N] table = 0; for (u32 i = 0; i < (u32)N; i++) table[i] = i*i; return table; }
+const TABLE = generate();
+const u32[N] OTHER = @comptime generate();
+u32 lookup(u32 index) { return TABLE[index]; }
+const VALUE = lookup(5);
+u32[N] copy() { return TABLE; }
+i64 main() { u32 i = 7; u32[N] values = copy(); print(TABLE[i]); print(OTHER[i]); print(VALUE); values[0] = 99; print(TABLE[0]); print(values[0]); return 0; }

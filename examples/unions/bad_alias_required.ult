@@ -1,0 +1,2 @@
+union data { i32 a; } data bad() { union data d = {0}; return d; }
+i64 main() { return 0; }

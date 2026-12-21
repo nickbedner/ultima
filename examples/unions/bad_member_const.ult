@@ -1,0 +1,2 @@
+union data { i32 a; const ZERO = {0}; }
+i64 main() { return 0; }

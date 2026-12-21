@@ -1,0 +1,2 @@
+const N = 3;
+i32[N] make(i32 n) @nodiscard;

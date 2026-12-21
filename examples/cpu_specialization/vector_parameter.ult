@@ -1,0 +1,1 @@
+void f(vector f32[8] x) @cpu("+avx2") {} i64 main() { return 0; }

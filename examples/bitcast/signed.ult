@@ -1,0 +1,1 @@
+i64 main() { i32 a = -1; print(bitcast(u32,a)); print(bitcast(i32,(u32)4294967295)); return 0; }

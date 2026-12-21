@@ -1,0 +1,1 @@
+i64 main() { f32 x = 9.0; f64 y = 16.0; print(sqrt(x)); print(sqrt(y)); print(size(sqrt(x))); print(size(sqrt(4.0))); return 0; }

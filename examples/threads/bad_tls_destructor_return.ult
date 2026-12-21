@@ -1,0 +1,4 @@
+include "../../lib/thread.hult";
+
+i32 wrong(void* data) { return 0; }
+i64 main() { tls_key key = {0,0}; return tls_create_with_destructor(&key,wrong); }

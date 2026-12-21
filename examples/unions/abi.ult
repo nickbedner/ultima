@@ -1,0 +1,15 @@
+union data alias data { u8 first; u64 wide; u8[13] bytes; }
+struct envelope alias envelope { u8 tag; data payload; u8 tail; }
+extern u64 c_union_size();
+extern u64 c_union_align();
+extern u64 c_envelope_size();
+extern u64 c_envelope_offset();
+extern void c_union_write(data* d);
+i64 main() {
+  print(size(data) == c_union_size());
+  print(alignment(data) == c_union_align());
+  print(size(envelope) == c_envelope_size());
+  print(offset(envelope, payload) == c_envelope_offset());
+  data d = {0}; c_union_write(&d); print(d.bytes[12]); print(d.first);
+  return 0;
+}

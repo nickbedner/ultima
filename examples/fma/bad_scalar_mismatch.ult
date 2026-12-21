@@ -1,0 +1,1 @@
+i64 main() { f32 a = 2.0; f64 b = 3.0; print(fma(a,b,a)); return 0; }

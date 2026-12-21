@@ -1,0 +1,2 @@
+i32 atomic_load() { return 0; }
+i64 main() { return 0; }

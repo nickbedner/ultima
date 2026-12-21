@@ -1,0 +1,4 @@
+include "layout_config.hult";
+include "./layout_config.hult";
+global u8[HEADER_SIZE * 2] bytes = 0;
+i64 main() { print(HEADER_SIZE == size(header_record)); print(HEADER_OFFSET == offset(header_record, payload)); print(size(bytes) == HEADER_SIZE * 2); return 0; }

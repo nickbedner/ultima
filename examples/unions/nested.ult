@@ -1,0 +1,6 @@
+struct holder alias holder { u8 tag; union data value; }
+union data alias data { u8 first; struct pair pair; }
+struct pair alias pair { u32 a; u64 b; }
+i64 main() { holder h = {1,{0}}; h.value.pair.a = 7; h.value.pair.b = 9;
+  print(size(data) == size(pair)); print(alignment(data) == alignment(pair));
+  holder c = h; print(c.value.pair.a); print(c.value.pair.b); return 0; }

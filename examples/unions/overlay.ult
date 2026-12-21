@@ -1,0 +1,12 @@
+union value alias value { u32 integer; f32 real; u8[4] bytes; }
+global value v = {1065353216};
+i64 main() {
+  print(v.real);
+  v.real = 2.0;
+  print(v.integer);
+  print(size(value)); print(alignment(value));
+  print(offset(value, integer)); print(offset(value, real)); print(offset(value, bytes));
+  print((usize)&v.integer == (usize)&v.bytes[0]);
+  print(size(v.bytes)); print(alignment(v.bytes));
+  return 0;
+}

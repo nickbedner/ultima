@@ -1,0 +1,2 @@
+vector f32[4] fused(vector f32[4] a, vector f32[4] b, vector f32[4] c) @expression { fma(a,b,c); }
+i64 main() { vector f32[4] a = {1.0,2.0,3.0,4.0}; vector f32[4] b = {2.0,3.0,4.0,5.0}; vector f32[4] c = (vector f32[4])1.0; vector f32[4] result = fused(a,b,c); print(result[0]); print(result[1]); print(result[2]); print(result[3]); return 0; }

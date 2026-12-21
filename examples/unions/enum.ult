@@ -1,0 +1,4 @@
+enum kind : u8 { NONE, LIVE }
+union data alias data { kind value; u8 bits; }
+global data g = {kind.LIVE};
+i64 main() { print(g.bits); g.bits = 0; print(g.value == kind.NONE); return 0; }

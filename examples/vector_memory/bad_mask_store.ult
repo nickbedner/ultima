@@ -1,0 +1,1 @@
+i64 main() { bool[4] a = false; mask[4] v = {true,false,true,false}; vector_store_unaligned(a,v); return 0; }

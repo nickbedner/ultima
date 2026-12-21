@@ -1,0 +1,5 @@
+i32 first() { i32[1] a = b(); return a[0]; }
+i32 second() { i32[1] a = a_fn(); return a[0]; }
+i32[first()] a_fn() { return 1; }
+i32[second()] b() { return 1; }
+i64 main() { return 0; }

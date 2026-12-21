@@ -1,0 +1,2 @@
+include "shared.hult";
+i32 lookup(i32 i) { return TABLE[i]; }

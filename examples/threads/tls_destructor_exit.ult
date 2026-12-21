@@ -1,0 +1,20 @@
+include "../../lib/thread.hult";
+
+global tls_key key = {0,0};
+void cleanup(void* data) { *(i32*)data = 99; }
+i32 worker(void* data) {
+  if (tls_set(&key,data) != THREAD_OK) return 1;
+  thread_exit(-17);
+  return 2;
+}
+i64 main() {
+  if (tls_create_with_destructor(&key,cleanup) != THREAD_OK) return 1;
+  i32 value = 0;
+  thread_start start = {worker,(void*)&value};
+  thread_handle thread = {0,0};
+  if (thread_create(&thread,&start) != THREAD_OK) return 2;
+  i32 result = 0;
+  if (thread_join(&thread,&result) != THREAD_OK) return 3;
+  print(result); print(value); print(tls_destroy(&key));
+  return 0;
+}

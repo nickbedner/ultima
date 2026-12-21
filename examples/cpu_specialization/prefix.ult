@@ -1,0 +1,2 @@
+@cpu("+sse2") @nodiscard i32 f(i32 x) @expression { x + 1; }
+i64 main() { print(f(41)); return 0; }

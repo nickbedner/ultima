@@ -1,0 +1,1 @@
+i64 main() { print(size(bitcast(u32[4],(vector u32[4])0))); return 0; }

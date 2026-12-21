@@ -1,0 +1,13 @@
+global align(64) u32 counter = 0;
+const ORDER = memory_order.RELAXED;
+i64 main() {
+  print(atomic_add(&counter, 1, ORDER));
+  print(atomic_load(&counter, memory_order.ACQUIRE));
+  atomic_store(&counter, 9, memory_order.RELEASE);
+  print(atomic_exchange(&counter, 3, memory_order.ACQ_REL));
+  print(atomic_compare_exchange(&counter, 3, 8, memory_order.ACQ_REL, memory_order.ACQUIRE));
+  print(atomic_compare_exchange(&counter, 3, 9, memory_order.SEQ_CST, memory_order.SEQ_CST));
+  atomic_fence(memory_order.SEQ_CST);
+  print(atomic_load(&counter, memory_order.RELAXED));
+  return 0;
+}

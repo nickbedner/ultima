@@ -1,0 +1,1 @@
+i64 main() { mask[4] m = {true,false,true,false}; i32 i = 4; print(m[i]); return 0; }

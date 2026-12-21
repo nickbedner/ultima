@@ -1,0 +1,5 @@
+struct item alias item { u32 value; }
+global item* head = null;
+const BYTES = size(atomic_load(&head, memory_order.ACQUIRE));
+const ALIGN = alignment(atomic_exchange(&head, null, memory_order.SEQ_CST));
+i64 main() { print(BYTES == size(usize)); print(ALIGN == alignment(usize)); return 0; }

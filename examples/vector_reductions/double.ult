@@ -1,0 +1,1 @@
+i64 main() { vector f64[2] a = {-3.5,2.5}; print(reduce_add(a)); print(reduce_min(a)); print(reduce_max(a)); print(dot(a,a)); return 0; }

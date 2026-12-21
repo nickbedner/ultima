@@ -1,0 +1,1 @@
+i32 f() { return 2; } thread_local i32 value = f(); i64 main() { return 0; }

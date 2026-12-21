@@ -1,0 +1,16 @@
+include "../../lib/thread.hult";
+
+i64 main() {
+  mutex lock = {0}; condition ready = {0};
+  if (mutex_init(&lock, MUTEX_PLAIN) != THREAD_OK || condition_init(&ready) != THREAD_OK) return 1;
+  if (mutex_lock(&lock) != THREAD_OK) return 2;
+  i32 status = condition_timed_wait(&ready, &lock, 10000000);
+  // Spurious wakeups are legal, even without an explicit signal.
+  while (status == THREAD_OK) status = condition_timed_wait(&ready, &lock, 10000000);
+  print(status);
+  // The wait must return with the lock reacquired.
+  print(mutex_unlock(&lock));
+  print(condition_destroy(&ready));
+  print(mutex_destroy(&lock));
+  return 0;
+}

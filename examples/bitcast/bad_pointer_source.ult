@@ -1,0 +1,1 @@
+i64 main() { u32 a = 0; u64 b = bitcast(u64,&a); return 0; }

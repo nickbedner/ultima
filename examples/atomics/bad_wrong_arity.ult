@@ -1,0 +1,5 @@
+i64 main() {
+  u32 value = 0;
+  atomic_add(&value, 1);
+  return 0;
+}

@@ -1,0 +1,3 @@
+@comptime if (enabled()) {}
+bool enabled() { return true; }
+i64 main() { return 0; }

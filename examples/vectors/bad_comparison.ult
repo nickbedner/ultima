@@ -1,0 +1,1 @@
+i64 main() { vector i32[4] a = {1, 2, 3, 4}; bool equal = a == a; return 0; }

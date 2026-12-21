@@ -1,0 +1,3 @@
+union value alias value { u32 integer; f32 real; u8[4] bytes; }
+const value V = {0};
+i64 main() { return 0; }

@@ -1,0 +1,8 @@
+include "separate.hult";
+i64 main() {
+  vector i32[4] a = {0,17,0,0};
+  vector i32[4] b = {0,0,25,0};
+  vector i32[2] c = extract(a,b);
+  print(c[0]+c[1]);
+  return 0;
+}

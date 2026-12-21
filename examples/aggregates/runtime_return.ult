@@ -1,0 +1,3 @@
+i32[3] generate(i32 n) { i32[3] a = {n,n+1,n+2}; return a; }
+i32[3] forward(i32 n) { return generate(n); }
+i64 main() { i32[3] a = forward(7); print(a[0]); print(a[2]); a = generate(10); print(a[1]); print(size(generate(0))); return 0; }

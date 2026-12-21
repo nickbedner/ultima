@@ -1,0 +1,2 @@
+thread_local i32 local_value = 20;
+i32 increment();

@@ -1,0 +1,6 @@
+struct Pair alias Pair { i32 x, y; }
+struct Nested alias Nested { Pair p; f32 v; }
+Pair increment(Pair p) { p.x = p.x + 1; return p; }
+Nested make(i32 x) { Pair p = {x, 0}; Pair q = increment(p); Nested n = {q, 1.5}; n.p.y = p.x; return n; }
+global Nested n = @comptime (make(10));
+i64 main() { print(n.p.x); print(n.p.y); print(n.v); return 0; }

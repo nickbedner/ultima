@@ -1,0 +1,1 @@
+enum cpu_feature : u8 { OTHER } i64 main() { return 0; }

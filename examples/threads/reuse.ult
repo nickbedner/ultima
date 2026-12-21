@@ -1,0 +1,20 @@
+include "../../lib/thread.hult";
+i32 worker(void* data) { return 259; }
+i64 main() {
+  thread_handle thread = {0, 0};
+  thread_start start = {worker, null};
+  thread_start invalid = {null, null};
+  print(thread_create(null, &start));
+  print(thread_create(&thread, null));
+  print(thread_create(&thread, &invalid));
+  print(thread_join(&thread, null));
+  print(thread_detach(&thread));
+  for (i32 i = 0; i < 3; i++) {
+    if (thread_create(&thread, &start) != THREAD_OK) return 1;
+    print(thread_create(&thread, &start));
+    i32 result = 0;
+    if (thread_join(&thread, &result) != THREAD_OK) return 2;
+    print(result);
+  }
+  return 0;
+}

@@ -1,0 +1,4 @@
+struct Data alias Data { f32 x; bool b; char c; i8 n; }
+Data make() { Data d = {1.5, true, 'Z', -4}; d.x = d.x * 2.0; return d; }
+global Data d = @comptime (make());
+i64 main() { print(d.x); print(d.b); print(d.c); print(d.n); return 0; }

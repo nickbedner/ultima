@@ -1,0 +1,2 @@
+i32 fma(i32 a, i32 b, i32 c) @expression { a+b+c; }
+i64 main() { print(fma(1,2,3)); const N = fma(1,2,3); print(N); return 0; }

@@ -1,0 +1,2 @@
+enum state : u32 { A }
+i64 main() { u32 a = bitcast(u32,state.A); return 0; }

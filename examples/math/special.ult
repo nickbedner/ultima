@@ -1,0 +1,1 @@
+i64 main() { f32 z = bitcast(f32,(u32)2147483648); f32 inf = bitcast(f32,(u32)2139095040); f32 n = sqrt((f32)-1.0); print(n!=n); print(sqrt(inf)==inf); print(bitcast(u32,sqrt(z))); print(bitcast(u32,abs(z))); print(bitcast(u32,ceil(z))); print(bitcast(u32,floor(z))); print(bitcast(u32,trunc(z))); print(bitcast(u32,round(z))); return 0; }

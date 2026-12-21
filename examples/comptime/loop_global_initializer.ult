@@ -1,4 +1,4 @@
 i32 compute(i32 n) { i32 r = 0; while (n > 0) { r += n; n--; } return r; }
-global i32 v = comptime(compute(5));
-i32 step() { persist i32 x = comptime(compute(3)); x++; return x; }
+global i32 v = @comptime (compute(5));
+i32 step() { persist i32 x = @comptime (compute(3)); x++; return x; }
 i64 main() { print(v); print(step()); print(step()); return 0; }

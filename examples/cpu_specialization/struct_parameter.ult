@@ -1,0 +1,1 @@
+struct s alias s { i32 x; } void f(s x) @cpu("+avx2") {} i64 main() { return 0; }

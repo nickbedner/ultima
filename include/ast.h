@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string.h>
 #include "type.h"
 #include "diagnostic.h"
 #include "ultima_base.h"
@@ -23,6 +24,28 @@ enum BinaryOp {
   BIN_BIT_XOR,
   BIN_SHIFT_LEFT,
   BIN_SHIFT_RIGHT
+};
+
+static inline b8 vector_binary_allowed(enum TypeKind type, enum BinaryOp op) {
+  if (type_is_mask(type)) return op == BIN_BIT_AND || op == BIN_BIT_OR || op == BIN_BIT_XOR;
+  if (op == BIN_ADD || op == BIN_SUB || op == BIN_MUL) return TRUE;
+  if (type_is_float(type_vector_element(type))) return op == BIN_DIV;
+  return op == BIN_BIT_AND || op == BIN_BIT_OR || op == BIN_BIT_XOR;
+}
+
+enum VectorReduction {
+  VECTOR_REDUCE_NONE,
+  VECTOR_REDUCE_ADD,
+  VECTOR_REDUCE_MIN,
+  VECTOR_REDUCE_MAX,
+  VECTOR_REDUCE_ANY,
+  VECTOR_REDUCE_ALL,
+  VECTOR_REDUCE_DOT
+};
+
+enum MathIntrinsic {
+  MATH_NONE, MATH_SQRT, MATH_ABS, MATH_FLOOR, MATH_CEIL,
+  MATH_TRUNC, MATH_ROUND, MATH_RECIPROCAL_APPROX, MATH_RSQRT_APPROX
 };
 
 enum UnaryOp {
@@ -64,6 +87,26 @@ static inline b8 assign_is_shift(enum AssignOp op) {
   return op == ASSIGN_SHIFT_LEFT || op == ASSIGN_SHIFT_RIGHT;
 }
 
+enum AtomicOp {
+  ATOMIC_NONE, ATOMIC_LOAD, ATOMIC_STORE, ATOMIC_EXCHANGE,
+  ATOMIC_ADD, ATOMIC_SUB, ATOMIC_AND, ATOMIC_OR, ATOMIC_XOR,
+  ATOMIC_COMPARE_EXCHANGE, ATOMIC_FENCE
+};
+
+enum MemoryOrder {
+  ORDER_RELAXED, ORDER_ACQUIRE, ORDER_RELEASE, ORDER_ACQ_REL, ORDER_SEQ_CST
+};
+
+static inline enum AtomicOp atomic_op(const char* name) {
+  if (!name) return ATOMIC_NONE;
+  static const char* names[] = {"", "atomic_load", "atomic_store", "atomic_exchange",
+    "atomic_add", "atomic_sub", "atomic_and", "atomic_or", "atomic_xor",
+    "atomic_compare_exchange", "atomic_fence"};
+  for (unsigned i = 1; i < sizeof(names) / sizeof(names[0]); i++)
+    if (strcmp(name, names[i]) == 0) return (enum AtomicOp)i;
+  return ATOMIC_NONE;
+}
+
 enum ASTKind {
   AST_INT,
   AST_FLOAT,
@@ -100,7 +143,16 @@ enum ASTKind {
   AST_CALLBACK_EQUAL,
   AST_COMPTIME,
   AST_COMPTIME_VALUE,
-  AST_CONST_DECL
+  AST_CONST_DECL,
+  AST_ARRAY_LITERAL,
+  AST_COMPTIME_IF
+};
+
+enum AggregateTag {
+  AGGREGATE_ALIAS = 0,
+  AGGREGATE_RESOLVED = 1,
+  AGGREGATE_STRUCT = 2,
+  AGGREGATE_UNION = 3
 };
 
 struct StructField {
@@ -110,6 +162,7 @@ struct StructField {
   char* struct_name;
   b8 struct_tagged;
   i64 is_pointer; // Number of pointer indirections (zero for a value).
+  i64 array_length; // Fixed-size union member, otherwise zero.
 };
 
 struct StructConstant {
@@ -127,6 +180,7 @@ struct StructDef {
   struct StructDef* next;
   struct StructConstant* constants;
   int constant_count;
+  b8 is_union;
 };
 
 // Positive lengths represent fixed array bounds. Nonpositive values encode
@@ -151,6 +205,21 @@ struct Parameter {
   struct SourceSpan span;
   char* struct_name;
   b8 struct_tagged;
+  struct Ast* length_expr;
+};
+
+struct EnumMember {
+  char* name;
+  u64 bits;
+};
+
+struct EnumDef {
+  char* name;
+  enum TypeKind type;
+  struct SourceSpan span;
+  struct EnumMember* members;
+  int member_count;
+  struct EnumDef* next;
 };
 
 struct CallbackType {
@@ -166,6 +235,7 @@ struct Ast {
   u32 explicit_alignment; // Storage minimum alignment, or zero.
   struct Ast* alignment_expr;
   b8 persistent_storage;
+  b8 thread_local_storage;
   struct Ast* storage_next; // File-scope declaration list.
 
   // AST_INT stores unsigned magnitude separately for full u64 literals.
@@ -269,6 +339,7 @@ struct Ast {
       i64 shape;
       struct Ast* length_expr;
       struct Ast* operand;
+      b8 reinterpret_bits; // Explicit bitcast rather than numeric conversion.
       b8 ambiguous_name; // Bare identifier or identifier[expression] in a query.
       b8 resolved; // Semantic analysis has recorded the queried layout.
       char* offset_field;
@@ -294,6 +365,11 @@ struct Ast {
       enum TypeKind type;
       char* name;
       struct Ast* value;
+      char* struct_name;
+      b8 tagged;
+      i64 length;
+      struct Ast* length_expr;
+      u64* constant_data;
     } var_decl;
 
     // AST_ASSIGN
@@ -312,6 +388,18 @@ struct Ast {
       struct Ast* indirect;
       struct Ast* signature;
       enum TypeKind callback_type;
+      enum AtomicOp atomic_op;
+      enum TypeKind atomic_type;
+      b8 atomic_pointer;
+      b8 vector_select;
+      u8 vector_shuffle_sources;
+      enum VectorReduction vector_reduction;
+      b8 fused_multiply_add;
+      b8 cpu_supports;
+      enum MathIntrinsic math_intrinsic;
+      enum TypeKind vector_memory_type;
+      unsigned vector_memory_alignment;
+      enum MemoryOrder atomic_order, atomic_failure_order;
     } call;
 
     // AST_RETURN
@@ -349,6 +437,8 @@ struct Ast {
       char* name;
       enum TypeKind return_type;
       i64 return_shape;
+      struct Ast* return_length_expr;
+      u8 signature_state;
       char* return_struct_name;
       b8 return_struct_tagged;
       struct Parameter* parameters;
@@ -359,7 +449,9 @@ struct Ast {
       b8 merged_declaration;
       struct Ast* globals;
       struct CallbackType* callbacks;
+      struct EnumDef* enums;
       b8 nodiscard;
+      char* cpu_features; // Optional definition-local ISA overrides.
       char* method_owner;
       char* method_name;
       struct Ast* next;

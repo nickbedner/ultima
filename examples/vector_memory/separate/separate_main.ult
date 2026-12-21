@@ -1,0 +1,2 @@
+include "separate.hult";
+i64 main() { i32[4] a = {0,1,2,41}; i32[4] b = 0; transfer(a,b); print(b[3]); return 0; }

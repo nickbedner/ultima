@@ -1,0 +1,3 @@
+f32 fused(f32 a, f32 b, f32 c) @expression { fma(a,b,c); }
+f32 unfused(f32 a, f32 b, f32 c) @expression { a*b+c; }
+i64 main() { u32 x = 1065353217; u32 y = 1065353214; f32 a = bitcast(f32,x); f32 b = bitcast(f32,y); f32 c = -1.0; print(bitcast(u32,fused(a,b,c))); print(bitcast(u32,unfused(a,b,c))); return 0; }

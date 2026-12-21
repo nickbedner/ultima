@@ -1,6 +1,17 @@
 #include "token.h"
 
 #include <stdlib.h>
+#include <limits.h>
+#include <errno.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
+#ifndef ULTIMA_LEXER_VERSION
+#define ULTIMA_LEXER_VERSION "unversioned"
+#endif
 
 void init_lexer(struct Lexer* l, const char* source) {
   l->source = source;
@@ -11,6 +22,8 @@ void init_lexer(struct Lexer* l, const char* source) {
   l->column = 1;
   l->token_line = 1;
   l->token_column = 1;
+  l->cache = NULL;
+  l->cache_index = 0;
 }
 
 static bool is_at_end(struct Lexer* l) {
@@ -128,12 +141,22 @@ static struct Token identifier(struct Lexer* l) {
     return make_token(l, TOK_CONTINUE);
   if (match_keyword(l->start, length, "return"))
     return make_token(l, TOK_RETURN);
+  if (match_keyword(l->start, length, "mask"))
+    return make_token(l, TOK_MASK);
+  if (match_keyword(l->start, length, "vector"))
+    return make_token(l, TOK_VECTOR);
+  if (match_keyword(l->start, length, "enum"))
+    return make_token(l, TOK_ENUM);
+  if (match_keyword(l->start, length, "union"))
+    return make_token(l, TOK_UNION);
   if (match_keyword(l->start, length, "struct"))
     return make_token(l, TOK_STRUCT);
   if (match_keyword(l->start, length, "global"))
     return make_token(l, TOK_GLOBAL);
   if (match_keyword(l->start, length, "internal"))
     return make_token(l, TOK_INTERNAL);
+  if (match_keyword(l->start, length, "thread_local"))
+    return make_token(l, TOK_THREAD_LOCAL);
   if (match_keyword(l->start, length, "persist"))
     return make_token(l, TOK_PERSIST);
   if (match_keyword(l->start, length, "const"))
@@ -174,7 +197,7 @@ static struct Token number(struct Lexer* l, bool leading_dot) {
   return make_token(l, floating ? TOK_FLOAT : TOK_INT);
 }
 
-struct Token next_token(struct Lexer* l) {
+static struct Token lex_token(struct Lexer* l) {
   skip_whitespace(l);
   l->start = l->current;
   l->token_line = l->line;
@@ -242,6 +265,8 @@ struct Token next_token(struct Lexer* l) {
     case '}': {
       return make_token(l, TOK_RBRACE);
     }
+
+    case ':': return make_token(l, TOK_COLON);
 
     case ';': {
       return make_token(l, TOK_SEMI);
@@ -378,4 +403,177 @@ struct Token next_token(struct Lexer* l) {
   diagnostic_error(lexer_span(l, 1),
                    "Unexpected character: %c", c);
   exit(1);
+}
+
+#define TOKEN_CACHE_MAX_SOURCE (16u * 1024u * 1024u)
+#define TOKEN_CACHE_MAX_TOKENS (2u * 1024u * 1024u)
+
+struct CachedToken {
+  uint32_t kind, offset, length, line, column;
+};
+
+struct TokenCache {
+  struct CachedToken* tokens;
+  size_t count, capacity, source_length;
+  char* path;
+  bool loaded, failed;
+  struct TokenCacheStats* stats;
+};
+
+static const char cache_magic[] = "ULTIMA-TOKENS-1:" ULTIMA_LEXER_VERSION;
+
+static uint64_t cache_hash(const void* data, size_t length) {
+  const unsigned char* bytes = data;
+  uint64_t hash = UINT64_C(14695981039346656037);
+  while (length >= sizeof(uint64_t)) {
+    uint64_t word;
+    memcpy(&word, bytes, sizeof(word));
+    hash ^= word;
+    hash *= UINT64_C(1099511628211);
+    bytes += sizeof(word);
+    length -= sizeof(word);
+  }
+  while (length--) {
+    hash ^= *bytes++;
+    hash *= UINT64_C(1099511628211);
+  }
+  return hash;
+}
+
+static bool cache_read(struct TokenCache* cache, const char* source) {
+  FILE* file = fopen(cache->path, "rb");
+  if (!file) return false;
+  char magic[sizeof(cache_magic)];
+  uint64_t source_length, count, checksum;
+  struct CachedToken* tokens = NULL;
+  bool ok = false;
+  if (fread(magic, sizeof(magic), 1, file) != 1 || memcmp(magic, cache_magic, sizeof(magic)) ||
+      fread(&source_length, sizeof(source_length), 1, file) != 1 || source_length != cache->source_length ||
+      fread(&count, sizeof(count), 1, file) != 1 || !count || count > TOKEN_CACHE_MAX_TOKENS || count > source_length + 1 ||
+      fread(&checksum, sizeof(checksum), 1, file) != 1) goto done;
+  char chunk[8192];
+  for (size_t offset = 0; offset < cache->source_length;) {
+    size_t n = cache->source_length - offset;
+    if (n > sizeof(chunk)) n = sizeof(chunk);
+    if (fread(chunk, 1, n, file) != n || memcmp(chunk, source + offset, n)) goto done;
+    offset += n;
+  }
+  tokens = malloc((size_t)count * sizeof(*tokens));
+  if (!tokens || fread(tokens, sizeof(*tokens), (size_t)count, file) != count ||
+      fgetc(file) != EOF || ferror(file) || cache_hash(tokens, (size_t)count * sizeof(*tokens)) != checksum) goto done;
+  uint32_t end = 0;
+  for (size_t i = 0; i < (size_t)count; i++) {
+    struct CachedToken t = tokens[i];
+    if (t.kind > TOK_EOF || t.offset < end || t.offset > source_length ||
+        t.length > source_length - t.offset || !t.line || !t.column ||
+        t.line > source_length + 1 || t.column > source_length + 1 ||
+        (i + 1 == count ? (t.kind != TOK_EOF || t.length || t.offset != source_length)
+                        : (t.kind == TOK_EOF || !t.length))) goto done;
+    end = t.offset + t.length;
+  }
+  cache->tokens = tokens;
+  cache->count = cache->capacity = (size_t)count;
+  cache->loaded = true;
+  tokens = NULL;
+  ok = true;
+done:
+  free(tokens);
+  fclose(file);
+  return ok;
+}
+
+void token_cache_begin(struct Lexer* l, const char* directory, size_t source_length,
+                       struct TokenCacheStats* stats) {
+  if (!*directory || source_length > TOKEN_CACHE_MAX_SOURCE ||
+      strcmp(ULTIMA_LEXER_VERSION, "unversioned") == 0) return;
+  struct TokenCache* cache = calloc(1, sizeof(*cache));
+  if (!cache) return;
+  size_t length = strlen(directory);
+  if (length > SIZE_MAX - 100) { free(cache); return; }
+  cache->path = malloc(length + 100);
+  if (!cache->path) { free(cache); return; }
+  snprintf(cache->path, length + 100, "%s/ultima-tokens-%.16s-%016llx.cache", directory,
+           ULTIMA_LEXER_VERSION, (unsigned long long)cache_hash(l->source, source_length));
+  cache->source_length = source_length;
+  cache->stats = stats;
+  if (cache_read(cache, l->source)) stats->hits++;
+  else stats->misses++;
+  l->cache = cache;
+}
+
+static bool cache_write(struct TokenCache* cache, const char* source) {
+  size_t length = strlen(cache->path);
+  char* temp = malloc(length + 64);
+  if (!temp) return false;
+#ifdef _WIN32
+  unsigned long pid = GetCurrentProcessId();
+#else
+  unsigned long pid = (unsigned long)getpid();
+#endif
+  FILE* file = NULL;
+  for (unsigned i = 0; i < 100; i++) {
+    snprintf(temp, length + 64, "%s.tmp.%lu.%u", cache->path, pid, i);
+    file = fopen(temp, "wbx");
+    if (file || errno != EEXIST) break;
+  }
+  if (!file) { free(temp); return false; }
+  uint64_t source_length = cache->source_length, count = cache->count;
+  uint64_t checksum = cache_hash(cache->tokens, cache->count * sizeof(*cache->tokens));
+  bool ok = fwrite(cache_magic, sizeof(cache_magic), 1, file) == 1 &&
+            fwrite(&source_length, sizeof(source_length), 1, file) == 1 &&
+            fwrite(&count, sizeof(count), 1, file) == 1 &&
+            fwrite(&checksum, sizeof(checksum), 1, file) == 1 &&
+            fwrite(source, 1, cache->source_length, file) == cache->source_length &&
+            fwrite(cache->tokens, sizeof(*cache->tokens), cache->count, file) == cache->count;
+  if (fclose(file)) ok = false;
+  if (ok) {
+#ifdef _WIN32
+    ok = MoveFileExA(temp, cache->path, MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+    ok = rename(temp, cache->path) == 0;
+#endif
+  }
+  if (!ok) remove(temp);
+  free(temp);
+  return ok;
+}
+
+void token_cache_end(struct Lexer* l) {
+  struct TokenCache* cache = l->cache;
+  if (!cache) return;
+  if (!cache->loaded && !cache->failed && cache->count &&
+      cache->tokens[cache->count - 1].kind == TOK_EOF && cache_write(cache, l->source))
+    cache->stats->writes++;
+  free(cache->tokens);
+  free(cache->path);
+  free(cache);
+  l->cache = NULL;
+}
+
+struct Token next_token(struct Lexer* l) {
+  struct TokenCache* cache = l->cache;
+  if (!cache || cache->failed) return lex_token(l);
+  if (l->cache_index < cache->count || (cache->count && cache->tokens[cache->count - 1].kind == TOK_EOF)) {
+    size_t index = l->cache_index < cache->count ? l->cache_index++ : cache->count - 1;
+    struct CachedToken t = cache->tokens[index];
+    l->start = l->source + t.offset;
+    l->current = l->start + t.length;
+    l->token_line = l->line = (int)t.line;
+    l->token_column = (int)t.column;
+    l->column = (int)(t.column + t.length);
+    return make_token(l, (enum TokenKind)t.kind);
+  }
+  struct Token token = lex_token(l);
+  if (cache->count == cache->capacity) {
+    size_t capacity = cache->capacity ? cache->capacity * 2 : 256;
+    if (capacity > TOKEN_CACHE_MAX_TOKENS) { cache->failed = true; return token; }
+    struct CachedToken* tokens = realloc(cache->tokens, capacity * sizeof(*tokens));
+    if (!tokens) { cache->failed = true; return token; }
+    cache->tokens = tokens;
+    cache->capacity = capacity;
+  }
+  cache->tokens[cache->count++] = (struct CachedToken){token.kind, (uint32_t)(token.start - l->source),
+    (uint32_t)token.length, (uint32_t)token.span.line, (uint32_t)token.span.column};
+  l->cache_index++;
+  return token;
 }

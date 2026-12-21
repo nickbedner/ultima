@@ -1,0 +1,2 @@
+i32 f(i32 n) { const USE = true; @comptime if (USE) { return n + 1; } else { return undefined; } }
+const VALUE = f(4); i64 main() { print(VALUE); print(f(8)); return 0; }

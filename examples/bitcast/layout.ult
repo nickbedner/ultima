@@ -1,0 +1,2 @@
+const WIDTH = size(bitcast(u32,(f32)1.0));
+i64 main() { print(WIDTH); print(size(bitcast(vector u8[16],(vector f32[4])0.0))); return 0; }

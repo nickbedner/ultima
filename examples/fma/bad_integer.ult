@@ -1,0 +1,1 @@
+i64 main() { print(fma(2,3,4)); return 0; }

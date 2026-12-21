@@ -1,0 +1,2 @@
+union data alias data { u8 first; u64 wide; u8[13] bytes; }
+data pass(data x);

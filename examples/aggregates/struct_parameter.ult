@@ -1,0 +1,4 @@
+struct Pair alias Pair { i32 x, y; const ONE = {1,1}; }
+i32 sum(Pair p) { return p.x + p.y; }
+const RESULT = sum(Pair.ONE);
+i64 main() { print(RESULT); return 0; }

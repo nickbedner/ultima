@@ -4,4 +4,4 @@ u64 factorial(u64 n) {
   return result;
 }
 const u64 RESULT = factorial(10);
-i64 main() { print(RESULT); print(factorial(10)); print(comptime(factorial(0))); return 0; }
+i64 main() { print(RESULT); print(factorial(10)); print(@comptime (factorial(0))); return 0; }

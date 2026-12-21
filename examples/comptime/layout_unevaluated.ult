@@ -1,0 +1,18 @@
+i32 change(i32* p) { *p = 99; print(999); return 0; }
+extern i32 not_linked(i32 value);
+const EXTERNAL_SIZE = size(not_linked(12));
+i64 main() {
+  i32 value = 7;
+  i32[2] data = 0;
+  i32 index = 999;
+  i32 divisor = 0;
+  i32* missing = null;
+  const A = size(change(&value));
+  const B = alignment(data[change(&value)]);
+  const C = size(data[index]);
+  const D = size(value / divisor);
+  const E = size(*missing);
+  print(A); print(B == alignment(i32)); print(C); print(D); print(E);
+  print(EXTERNAL_SIZE); print(value);
+  return 0;
+}

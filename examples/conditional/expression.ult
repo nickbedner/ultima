@@ -1,0 +1,2 @@
+i32 f(i32 n) @expression { @comptime if (true) { n += 1; } else { n = missing; } n * 2; }
+const V = f(4); i64 main() { print(V); print(f(5)); return 0; }

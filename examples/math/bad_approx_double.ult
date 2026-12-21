@@ -1,0 +1,1 @@
+i64 main() { f64 a = 4.0; print(rsqrt_approx(a)); return 0; }

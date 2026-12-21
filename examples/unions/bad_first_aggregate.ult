@@ -1,0 +1,2 @@
+struct pair alias pair { i32 a; } union data { pair p; i32 a; }
+i64 main() { return 0; }

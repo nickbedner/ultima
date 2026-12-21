@@ -1,0 +1,3 @@
+const N = 4;
+u64 boundary() @expression { size(i64)*2; }
+i64 main() { align(16) i32[4] a = {1,2,3,4}; vector i32[4] v = vector_load_aligned(a,N,boundary()); vector_store_aligned(a,v+v,boundary()); print(a[3]); return 0; }

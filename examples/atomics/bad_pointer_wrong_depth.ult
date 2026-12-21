@@ -1,0 +1,1 @@
+i64 main() { u32* p = null; u32** q = &p; atomic_exchange(&p, q, memory_order.RELAXED); return 0; }

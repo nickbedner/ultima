@@ -1,0 +1,3 @@
+const YES = true;
+thread_local mask[2] M = {YES, false};
+i64 main() { print(M[0]); print(M[1]); return 0; }

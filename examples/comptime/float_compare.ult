@@ -1,16 +1,16 @@
 f64 divide(f64 a, f64 b) @expression { a / b; }
 i64 main() {
-  print(comptime(1.5 < 2.0));
-  print(comptime(1.5 <= 1.5));
-  print(comptime(1.5 == 2.0));
-  print(comptime(1.5 != 2.0));
-  print(comptime(2.0 >= 2.0));
-  print(comptime(2.0 > 1.5));
-  f64 nan = comptime(divide(0.0, 0.0));
-  f64 infinity = comptime(divide(1.0, 0.0));
+  print(@comptime (1.5 < 2.0));
+  print(@comptime (1.5 <= 1.5));
+  print(@comptime (1.5 == 2.0));
+  print(@comptime (1.5 != 2.0));
+  print(@comptime (2.0 >= 2.0));
+  print(@comptime (2.0 > 1.5));
+  f64 nan = @comptime (divide(0.0, 0.0));
+  f64 infinity = @comptime (divide(1.0, 0.0));
   print(nan != nan);
-  print(comptime(divide(0.0, 0.0) != divide(0.0, 0.0)));
+  print(@comptime (divide(0.0, 0.0) != divide(0.0, 0.0)));
   print(infinity > 1.0);
-  print(comptime(divide(1.0, -0.0) < 0.0));
+  print(@comptime (divide(1.0, -0.0) < 0.0));
   return 0;
 }

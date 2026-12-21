@@ -1,0 +1,19 @@
+void baseline(f32* a, f32* b, f32* out) {
+  vector f32[8] x = vector_load_unaligned(a, 8);
+  vector f32[8] y = vector_load_unaligned(b, 8);
+  vector_store_unaligned(out, x + y);
+}
+void wide(f32* a, f32* b, f32* out) @cpu("+avx2") {
+  vector f32[8] x = vector_load_unaligned(a, 8);
+  vector f32[8] y = vector_load_unaligned(b, 8);
+  vector_store_unaligned(out, x + y);
+}
+i64 main() {
+  f32[8] a = 1.0;
+  f32[8] b = 2.0;
+  f32[8] out = 0.0;
+  if (cpu_supports(cpu_feature.AVX2)) wide(a,b,out);
+  else baseline(a,b,out);
+  print(out[7]);
+  return 0;
+}

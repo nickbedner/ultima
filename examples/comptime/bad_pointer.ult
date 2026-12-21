@@ -1,5 +1,5 @@
 i64 main() {
   i32 n = 1;
-  print(comptime(&n));
+  print(@comptime (&n));
   return 0;
 }

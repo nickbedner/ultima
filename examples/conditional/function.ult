@@ -1,0 +1,4 @@
+bool enabled(i32 n) { return n > 3; }
+const LEVEL = 5;
+@comptime if (enabled(LEVEL)) { i32 value() { return 7; } } else { i32 value() { return unknown; } }
+i64 main() { print(value()); return 0; }

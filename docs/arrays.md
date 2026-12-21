@@ -24,7 +24,7 @@ const COUNT = 4;
 i32[COUNT * 2] values = 0;
 ```
 
-Bounds are evaluated by the same interpreter as `const` and `comptime`,
+Bounds are evaluated by the same interpreter as `const` and `@comptime`,
 without runtime variables or parameters. Previously declared visible constants
 and eligible scalar function calls are allowed. The inferred expression type
 must be an integer (not `bool`, `char` or a floating-point type), and its
@@ -47,7 +47,7 @@ void iterate(i32* values, u64 count) {
 }
 ```
 
-Bounded parameter declarations currently still require literal bounds.
+Bounded parameter declarations accept positive compile-time integer expressions.
 All three receive an address, not an array copy. A bounded parameter
 exposes the specified number of elements. The caller must have a statically
 known bound at least as large as the parameter bound. Indexing a bounded

@@ -1,0 +1,13 @@
+enum mode : u32 { OFF, ON }
+void activate(mode* p) { p[0] = mode.ON; }
+mode first(mode[2] values) { return values[0]; }
+i64 main() {
+  mode[2] values = mode.OFF;
+  activate(&values[0]);
+  print(first(values));
+  mode* p = &values[1];
+  p[0] = mode.ON;
+  print(values[1]);
+  print(size(mode*) == size(void*));
+  return 0;
+}

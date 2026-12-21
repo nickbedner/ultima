@@ -1,0 +1,3 @@
+struct record alias record { u8 tag; u32 value; }
+const N = size(record);
+u8[N] generate();

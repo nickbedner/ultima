@@ -1,0 +1,5 @@
+struct point alias point { i32 x; i32 y; }
+const N = 2;
+point[N] build() { point[N] a = {{1,2},{3,4}}; return a; }
+i32 last(point[N] a) { return a[1].y; }
+i64 main() { point[N] a = @comptime (build()); print(last(a)); return 0; }

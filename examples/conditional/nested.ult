@@ -1,0 +1,6 @@
+const A = false;
+@comptime if (A) { include "absent.hult"; @comptime if (bad()) { const V = 0; } } else {
+  @comptime if (!A) { const V = 12; } else { const V = 0; }
+}
+@comptime if (V == 12) { const W = V*2; }
+i64 main() { print(W); return 0; }

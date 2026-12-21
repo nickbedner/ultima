@@ -1,0 +1,2 @@
+extern vector f32[4] func();
+i64 main() { return 0; }

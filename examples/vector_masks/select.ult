@@ -1,0 +1,9 @@
+vector f32[4] maximum(vector f32[4] a, vector f32[4] b) @expression { select(a > b, a, b); }
+i64 main() {
+ vector f32[4] a = {1.0, 5.0, 3.0, 8.0};
+ vector f32[4] b = {2.0, 4.0, 6.0, 7.0};
+ mask[4] m = a > b;
+ vector f32[4] c = maximum(a,b);
+ print(m[0]); print(m[1]); print(m[2]); print(m[3]);
+ print(c[0]); print(c[1]); print(c[2]); print(c[3]); return 0;
+}

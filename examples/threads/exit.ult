@@ -1,0 +1,15 @@
+include "../../lib/thread.hult";
+
+i32 worker(void* data) {
+  thread_exit(-2147483647 - 1);
+  return 123;
+}
+i64 main() {
+  thread_start start = {worker, null};
+  thread_handle thread = {0, 0};
+  if (thread_create(&thread, &start) != THREAD_OK) return 1;
+  i32 result = 0;
+  if (thread_join(&thread, &result) != THREAD_OK) return 2;
+  print(result);
+  return 0;
+}

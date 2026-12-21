@@ -1,0 +1,5 @@
+i64 main() {
+  u32 value = 0;
+  print(@comptime atomic_load(&value, memory_order.RELAXED));
+  return 0;
+}

@@ -1,0 +1,1 @@
+i32 product(vector i32[4] a, vector i32[4] b);

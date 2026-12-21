@@ -1,0 +1,5 @@
+i64 main() {
+  u32 value = 0;
+  atomic_load(&value, memory_order.ACQ_REL);
+  return 0;
+}

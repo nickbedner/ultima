@@ -1,0 +1,1 @@
+i64 main() { align(16) i32[6] a = {9,1,2,3,4,9}; vector i32[4] v = vector_load_unaligned(&a[1],4); vector_store_unaligned(&a[1],v+v); print(a[0]); print(a[1]); print(a[4]); print(a[5]); return 0; }

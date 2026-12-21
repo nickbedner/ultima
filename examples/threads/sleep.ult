@@ -1,0 +1,7 @@
+include "../../lib/thread.hult";
+i64 main() {
+  print(thread_sleep(0));
+  thread_yield();
+  print(thread_sleep(1000000));
+  return 0;
+}

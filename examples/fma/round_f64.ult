@@ -1,0 +1,3 @@
+f64 fused(f64 a, f64 b, f64 c) @expression { fma(a,b,c); }
+f64 unfused(f64 a, f64 b, f64 c) @expression { a*b+c; }
+i64 main() { u64 x = 4607182418800017409; u64 y = 4607182418800017406; f64 a = bitcast(f64,x); f64 b = bitcast(f64,y); f64 c = -1.0; print(bitcast(u64,fused(a,b,c))); print(bitcast(u64,unfused(a,b,c))); return 0; }

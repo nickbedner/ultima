@@ -1,0 +1,1 @@
+struct vec alias vec { i32 x; } const vec[2] A = {{1},{2}}; i64 main() { A[0].x = 2; return 0; }

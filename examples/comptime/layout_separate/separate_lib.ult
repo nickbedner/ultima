@@ -1,0 +1,2 @@
+include "layout.hult";
+u8[size(record)] generate() { return 42; }

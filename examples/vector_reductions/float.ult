@@ -1,0 +1,1 @@
+i64 main() { vector f32[4] a = {1.0,2.0,3.0,4.0}; vector f32[4] b = {2.0,3.0,4.0,5.0}; print(reduce_add(a)); print(reduce_min(b)); print(reduce_max(b)); print(dot(a,b)); return 0; }

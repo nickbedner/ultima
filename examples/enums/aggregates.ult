@@ -1,0 +1,21 @@
+enum state : u16 { NONE, LIVE, DEAD }
+struct entity alias entity { state kind; u64 id; const ZERO = {state.NONE, 0}; }
+const entity ZERO = entity.ZERO;
+state[3] generate() {
+  state[3] states = state.NONE;
+  states[1] = state.LIVE; states[2] = state.DEAD;
+  return states;
+}
+entity create() { entity e = ZERO; e.kind = state.LIVE; e.id = 5; return e; }
+const TABLE = generate();
+const ITEM = create();
+global state[3] global_table = TABLE;
+global entity global_item = ITEM;
+i64 main() {
+  state[3] a = generate();
+  print(a[2]); print(TABLE[1]); print(global_table[2]); print(global_item.kind);
+  print(size(state[3])); print(size(entity) == size(u64[2]));
+  print(offset(entity, id) == alignment(u64));
+  print(size(ITEM.kind));
+  return 0;
+}

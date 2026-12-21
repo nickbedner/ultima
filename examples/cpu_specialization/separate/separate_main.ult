@@ -1,0 +1,1 @@
+include "separate.hult"; i64 main() { print(optimized(41)); return 0; }

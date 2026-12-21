@@ -1,0 +1,2 @@
+enum kind : u16 { A, B = 500 };
+kind choose(bool flag);

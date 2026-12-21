@@ -1,19 +1,19 @@
 struct config alias config { i32 n; bool enabled; }
-global i32 count = comptime(6 * 7);
-global i64 negative = comptime(-7);
-global u64 mask = comptime((u64)1 << 63);
-global f64 real = comptime((i16)25);
-global i32[3] values = {comptime(2 + 3), comptime(3 * 4), comptime(1 << 5)};
-global config settings = {comptime(4 * 4), comptime(3 > 2)};
+global i32 count = @comptime (6 * 7);
+global i64 negative = @comptime (-7);
+global u64 bit_mask = @comptime ((u64)1 << 63);
+global f64 real = @comptime ((i16)25);
+global i32[3] values = {@comptime (2 + 3), @comptime (3 * 4), @comptime (1 << 5)};
+global config settings = {@comptime (4 * 4), @comptime (3 > 2)};
 i32 next() {
-  persist i32 counter = comptime(2 * 5);
+  persist i32 counter = @comptime (2 * 5);
   counter++;
   return counter;
 }
 i64 main() {
   print(count);
   print(negative);
-  print(mask);
+  print(bit_mask);
   print(real);
   print(values[1]);
   print(settings.n);

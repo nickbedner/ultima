@@ -1,0 +1,2 @@
+const i32[2] A = {1,2};
+i64 main() { const i32[3] B = A; return 0; }

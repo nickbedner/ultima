@@ -1,0 +1,3 @@
+bool f() { for (;;) {} return true; }
+@comptime if (f()) {}
+i64 main() { return 0; }

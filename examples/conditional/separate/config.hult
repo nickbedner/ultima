@@ -1,0 +1,2 @@
+@comptime if (target.os == OS_WINDOWS) { const N = 4; } else { const N = 2; }
+i32[N] make();

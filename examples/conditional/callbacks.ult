@@ -1,0 +1,3 @@
+@comptime if (true) { callback i32 operation(i32); struct thing alias thing { operation op; } }
+i32 add(i32 x) { return x + 1; }
+i64 main() { operation f = add; thing x = {f}; print(x.op(4)); return 0; }

@@ -1,0 +1,4 @@
+i32 value(); i32 value() { return 5; }
+@comptime if (value() == 5) { const N = 3; }
+@comptime if (N == 3) { i32 other() { return value()+1; } }
+i64 main() { print(other()); return 0; }

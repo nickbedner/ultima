@@ -1,0 +1,2 @@
+const i32[2] A = {1,2};
+i64 main() { i32* p = (i32*)A; return 0; }

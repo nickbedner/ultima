@@ -1,13 +1,13 @@
 i64 main() {
-  print(comptime(2 + 3 * 4));
-  print(comptime((2 + 3) * 4));
-  print(comptime(10 - 15));
-  print(comptime(-(2 + 3)));
-  print(comptime(-7 / 3));
-  print(comptime(7 / -3));
-  print(comptime(-7 % 3));
-  print(comptime(7 % -3));
-  print(comptime((u64)18446744073709551615 / 3));
-  print(comptime((u64)18446744073709551615 % 7));
+  print(@comptime (2 + 3 * 4));
+  print(@comptime ((2 + 3) * 4));
+  print(@comptime (10 - 15));
+  print(@comptime (-(2 + 3)));
+  print(@comptime (-7 / 3));
+  print(@comptime (7 / -3));
+  print(@comptime (-7 % 3));
+  print(@comptime (7 % -3));
+  print(@comptime ((u64)18446744073709551615 / 3));
+  print(@comptime ((u64)18446744073709551615 % 7));
   return 0;
 }

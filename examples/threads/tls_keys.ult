@@ -1,0 +1,30 @@
+include "../../lib/thread.hult";
+
+global tls_key key = {0,0};
+global tls_key other = {0,0};
+i32 worker(void* data) {
+  void* value = data;
+  if (tls_get(&key,&value) != THREAD_OK || value != null) return 1;
+  if (tls_set(&key,data) != THREAD_OK) return 2;
+  if (tls_get(&other,&value) != THREAD_OK || value != null) return 3;
+  if (thread_sleep(1000000) != THREAD_OK) return 4;
+  if (tls_get(&key,&value) != THREAD_OK || value != data) return 5;
+  if (tls_set(&key,null) != THREAD_OK || tls_get(&key,&value) != THREAD_OK || value != null) return 6;
+  return *(i32*)data;
+}
+i64 main() {
+  if (tls_create(&key) != THREAD_OK || tls_create(&other) != THREAD_OK) return 1;
+  i32 a = 42; i32 b = 43; i32 c = 44;
+  if (tls_set(&key,(void*)&c) != THREAD_OK) return 2;
+  thread_start sa = {worker,(void*)&a}; thread_start sb = {worker,(void*)&b};
+  thread_handle ta = {0,0}; thread_handle tb = {0,0};
+  if (thread_create(&ta,&sa) != THREAD_OK || thread_create(&tb,&sb) != THREAD_OK) return 3;
+  i32 ra = 0; i32 rb = 0;
+  if (thread_join(&ta,&ra) != THREAD_OK || thread_join(&tb,&rb) != THREAD_OK) return 4;
+  void* value = null;
+  if (tls_get(&key,&value) != THREAD_OK) return 5;
+  print(ra); print(rb); print(*(i32*)value);
+  print(tls_destroy(&key)); print(tls_destroy(&other));
+  print(tls_create(&key)); print(tls_get(&key,&value)); print(value == null); print(tls_destroy(&key));
+  return 0;
+}

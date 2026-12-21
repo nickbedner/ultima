@@ -1,11 +1,11 @@
 f32 rounded(f32 x) @expression { (x + 1.0) - x; }
 f64 wide(f64 x) @expression { (x + 1.0) - x; }
 i64 main() {
-  print(comptime(rounded(16777216.0)));
+  print(@comptime (rounded(16777216.0)));
   print(rounded(16777216.0));
-  print(comptime(wide(16777216.0)));
+  print(@comptime (wide(16777216.0)));
   print(wide(16777216.0));
-  f64 widened = comptime(rounded(16777216.0));
+  f64 widened = @comptime (rounded(16777216.0));
   print(widened);
   return 0;
 }

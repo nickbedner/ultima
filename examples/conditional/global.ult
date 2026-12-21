@@ -1,0 +1,3 @@
+global i32[2] x = {1,2};
+@comptime if (size(x) == 8) { const N = 42; }
+i64 main() { x[0] = 4; print(x[0]); print(N); return 0; }

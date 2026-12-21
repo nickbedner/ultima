@@ -1,0 +1,5 @@
+i64 main() {
+  u32 value = 0;
+  atomic_load(&value, 0);
+  return 0;
+}

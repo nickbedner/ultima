@@ -1,0 +1,1 @@
+struct A alias A { i32 x; } const N = offset(A, y); i64 main() { return 0; }

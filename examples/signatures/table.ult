@@ -1,0 +1,4 @@
+const N = 4;
+u32[N] make() { u32[N] a = 0; for (u32 i = 0; i < N; i++) a[i] = i*i; return a; }
+global u32[N] table = @comptime (make());
+i64 main() { u32[N] a = make(); print(a[3]); print(table[2]); return 0; }

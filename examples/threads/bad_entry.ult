@@ -1,0 +1,6 @@
+include "../../lib/thread.hult";
+u32 worker(void* data) { return 0; }
+i64 main() {
+  thread_start start = {worker, null};
+  return 0;
+}

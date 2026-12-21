@@ -1,0 +1,5 @@
+global i32[4] a = {1,2,3,4};
+global i32 calls = 0;
+i32* address() { calls = calls*10+1; return &a[0]; }
+vector i32[4] value() { calls = calls*10+2; return (vector i32[4])5; }
+i64 main() { vector i32[4] v = vector_load_unaligned(address(),4); print(calls); print(reduce_add(v)); vector_store_unaligned(address(),value()); print(calls); print(a[3]); return 0; }

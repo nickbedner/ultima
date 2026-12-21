@@ -1,4 +1,4 @@
 i64 main() {
-  print(comptime((u8)1 << (4 + 4)));
+  print(@comptime ((u8)1 << (4 + 4)));
   return 0;
 }

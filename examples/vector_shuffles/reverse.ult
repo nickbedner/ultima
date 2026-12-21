@@ -1,0 +1,2 @@
+vector f32[4] reverse(vector f32[4] a) @expression { shuffle(a,3,2,1,0); }
+i64 main() { vector f32[4] a = {1.0,2.0,3.0,4.0}; vector f32[4] b = reverse(a); print(b[0]); print(b[1]); print(b[2]); print(b[3]); return 0; }

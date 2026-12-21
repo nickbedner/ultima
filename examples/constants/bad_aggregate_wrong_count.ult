@@ -1,0 +1,1 @@
+const N = 3; const i32[N] A = {1,2}; i64 main() { return 0; }

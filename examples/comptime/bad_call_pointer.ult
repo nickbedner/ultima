@@ -1,2 +1,2 @@
 i32 read(i32* p) { return *p; }
-i64 main() { print(comptime(read(null))); return 0; }
+i64 main() { print(@comptime (read(null))); return 0; }

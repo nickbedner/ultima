@@ -1,0 +1,37 @@
+include "../../lib/thread.hult";
+
+struct state alias state { u32 value; u64 other; }
+thread_local align(64) u32 index = 7;
+thread_local u32[3] buffer = {1,2,3};
+thread_local state local_state = {9, 12};
+global u32 shared = 33;
+thread_local u32* pointer = &shared;
+u32 next() {
+  thread_local u32 count = 10;
+  count += 1;
+  return count;
+}
+i32 worker(void* data) {
+  if (index != 7 || buffer[1] != 2 || local_state.value != 9 || *pointer != 33) return 1;
+  if ((usize)&index % 64 != 0) return 2;
+  if (next() != 11 || next() != 12) return 3;
+  index = *(u32*)data;
+  buffer[1] = index;
+  local_state.value = index;
+  pointer = &index;
+  if (thread_sleep(1000000) != THREAD_OK) return 4;
+  if (*pointer != *(u32*)data || buffer[1] != index || local_state.value != index) return 5;
+  return (i32)index;
+}
+i64 main() {
+  index = 99; buffer[1] = 88; local_state.value = 77;
+  print(next());
+  u32 a = 21; u32 b = 22;
+  thread_start sa = {worker,(void*)&a}; thread_start sb = {worker,(void*)&b};
+  thread_handle ta = {0,0}; thread_handle tb = {0,0};
+  if (thread_create(&ta,&sa) != THREAD_OK || thread_create(&tb,&sb) != THREAD_OK) return 1;
+  i32 ra = 0; i32 rb = 0;
+  if (thread_join(&ta,&ra) != THREAD_OK || thread_join(&tb,&rb) != THREAD_OK) return 2;
+  print(ra); print(rb); print(index); print(buffer[1]); print(local_state.value); print(next()); print(*pointer);
+  return 0;
+}

@@ -1,2 +1,2 @@
 i32 missing(i32 x);
-i64 main() { print(comptime(missing(2))); return 0; }
+i64 main() { print(@comptime (missing(2))); return 0; }

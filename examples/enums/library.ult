@@ -1,0 +1,3 @@
+enum extra : u8 { X }
+include "shared.hult";
+kind choose(bool flag) { if (flag) return kind.B; return kind.A; }

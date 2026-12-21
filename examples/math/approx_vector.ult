@@ -1,0 +1,1 @@
+i64 main() { vector f32[4] a = {1.0,4.0,9.0,16.0}; vector f32[4] x = reciprocal_approx(a); vector f32[4] y = rsqrt_approx(a); print(all(abs(x*a-(vector f32[4])1.0)<(vector f32[4])0.0004)); print(all(abs(y*y*a-(vector f32[4])1.0)<(vector f32[4])0.0008)); return 0; }

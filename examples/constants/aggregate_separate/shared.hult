@@ -1,0 +1,2 @@
+const i32[4] TABLE = {2,4,8,16};
+i32 lookup(i32 i);

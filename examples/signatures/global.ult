@@ -1,0 +1,4 @@
+const N = 3;
+i32[N] make() { return 8; }
+global i32[N] a = @comptime (make());
+i64 main() { print(a[2]); return 0; }

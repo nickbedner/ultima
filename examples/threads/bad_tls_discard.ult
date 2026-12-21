@@ -1,0 +1,1 @@
+include "../../lib/thread.hult"; i64 main() { tls_key key = {0,0}; tls_create(&key); return 0; }

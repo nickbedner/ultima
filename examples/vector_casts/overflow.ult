@@ -1,0 +1,1 @@
+i64 main() { vector f64[4] a = {0.0, 1.0, 128.0, 2.0}; vector i8[4] b = (vector i8[4])a; print(b[0]); return 0; }

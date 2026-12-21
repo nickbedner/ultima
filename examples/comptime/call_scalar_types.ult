@@ -2,8 +2,8 @@ char letter(char c) { return c; }
 u8 wrap(u8 n) @expression { n + 1; }
 bool invert(bool flag) @expression { !flag; }
 i64 main() {
-  print(comptime(letter('Q')));
-  print(comptime(wrap(255)));
-  print(comptime(invert(false)));
+  print(@comptime (letter('Q')));
+  print(@comptime (wrap(255)));
+  print(@comptime (invert(false)));
   return 0;
 }

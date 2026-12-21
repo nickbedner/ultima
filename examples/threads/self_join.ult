@@ -1,0 +1,20 @@
+include "../../lib/thread.hult";
+global thread_handle thread = {0, 0};
+global u32 ready = 0;
+global u32 finished = 0;
+i32 worker(void* data) {
+  while (atomic_load(&ready, memory_order.ACQUIRE) == 0) thread_yield();
+  i32 status = thread_join(&thread, null);
+  atomic_store(&finished, 1, memory_order.RELEASE);
+  return status;
+}
+i64 main() {
+  thread_start start = {worker, null};
+  if (thread_create(&thread, &start) != THREAD_OK) return 1;
+  atomic_store(&ready, 1, memory_order.RELEASE);
+  while (atomic_load(&finished, memory_order.ACQUIRE) == 0) thread_yield();
+  i32 result = 0;
+  if (thread_join(&thread, &result) != THREAD_OK) return 2;
+  print(result);
+  return 0;
+}

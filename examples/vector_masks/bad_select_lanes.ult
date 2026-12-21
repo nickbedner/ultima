@@ -1,0 +1,1 @@
+i64 main() { vector i32[4] a = {1,2,3,4}; mask[4] m = a > a; mask[2] n = {true,false}; vector i32[4] b = select(n, a, a); return 0; }

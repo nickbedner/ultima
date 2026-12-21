@@ -1,0 +1,1 @@
+i64 main() { f32 x = -2.5; f64 y = 2.5; print(floor(x)); print(ceil(x)); print(trunc(x)); print(round(x)); print(floor(y)); print(ceil(y)); print(trunc(y)); print(round(y)); return 0; }

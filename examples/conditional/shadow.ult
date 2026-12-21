@@ -1,0 +1,3 @@
+const OS_LINUX = 123;
+struct info alias info { i32 os; }
+i64 main() { info target = {42}; print(target.os); print(OS_LINUX); { const OS_WINDOWS = 9; @comptime if (OS_WINDOWS == 9) { print(1); } } return 0; }

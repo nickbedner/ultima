@@ -1,10 +1,10 @@
 i64 main() {
-  print(comptime((i32)-3.75));
-  print(comptime((u8)-0.5));
-  print(comptime((i8)-128.75));
-  print(comptime((u8)255.9));
-  print(comptime((f32)(i16)-25));
-  print(comptime((f64)(u64)18446744073709551615) == (f64)(u64)18446744073709551615);
-  print(comptime((i64)-9223372036854775808.0));
+  print(@comptime ((i32)-3.75));
+  print(@comptime ((u8)-0.5));
+  print(@comptime ((i8)-128.75));
+  print(@comptime ((u8)255.9));
+  print(@comptime ((f32)(i16)-25));
+  print(@comptime ((f64)(u64)18446744073709551615) == (f64)(u64)18446744073709551615);
+  print(@comptime ((i64)-9223372036854775808.0));
   return 0;
 }

@@ -1,0 +1,11 @@
+file(MAKE_DIRECTORY "${WORK_DIR}")
+set(object "${WORK_DIR}/math.obj")
+execute_process(COMMAND "${ULTIMA_COMPILER}" -c "${SOURCE}" -o "${object}" --cpu x86-64
+  WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 60)
+if(NOT "${result}" STREQUAL "0")
+  message(FATAL_ERROR "Object build failed: ${out}\n${err}")
+endif()
+execute_process(COMMAND "${OBJDUMP}" -d "${object}" RESULT_VARIABLE result OUTPUT_VARIABLE code ERROR_VARIABLE err TIMEOUT 30)
+if(NOT "${result}" STREQUAL "0" OR NOT code MATCHES "sqrtps" OR NOT code MATCHES "rcpps" OR NOT code MATCHES "rsqrtps")
+  message(FATAL_ERROR "Expected packed square root and estimate instructions: ${code}\n${err}")
+endif()

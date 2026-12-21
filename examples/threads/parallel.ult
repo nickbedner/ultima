@@ -1,0 +1,24 @@
+include "../../lib/thread.hult";
+
+global align(64) u32 counter = 0;
+i32 worker(void* data) {
+  u32* count = (u32*)data;
+  for (u32 i = 0; i < 20000; i++)
+    atomic_add(count, 1, memory_order.RELAXED);
+  return 7;
+}
+
+i64 main() {
+  thread_start start = {worker, (void*)&counter};
+  thread_handle[4] threads = { {0, 0}, {0, 0}, {0, 0}, {0, 0} };
+  for (i32 i = 0; i < 4; i++) {
+    if (thread_create(&threads[i], &start) != THREAD_OK) return 1;
+  }
+  for (i32 i = 0; i < 4; i++) {
+    i32 result = 0;
+    if (thread_join(&threads[i], &result) != THREAD_OK) return 2;
+    if (result != 7) return 3;
+  }
+  print(atomic_load(&counter, memory_order.RELAXED));
+  return 0;
+}

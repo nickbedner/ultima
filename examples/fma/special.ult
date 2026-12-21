@@ -1,0 +1,1 @@
+i64 main() { u32 inf_bits = 2139095040; f32 inf = bitcast(f32,inf_bits); f32 zero = 0.0; f32 n = fma(inf,zero,1.0); print(n!=n); f32 p = fma(inf,2.0,1.0); print(p==inf); u32 negzero_bits = 2147483648; f32 negzero = bitcast(f32,negzero_bits); print(bitcast(u32,fma(negzero,1.0,negzero))); return 0; }

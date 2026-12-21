@@ -1,0 +1,1 @@
+callback i32 work() @cpu("+avx2"); i64 main() { return 0; }

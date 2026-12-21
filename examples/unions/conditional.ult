@@ -1,0 +1,3 @@
+union data alias data { u8 first; u64 wide; }
+@comptime if (size(data) == size(u64)) { const VALUE = offset(data, wide); } else { const VALUE = 99; }
+i64 main() { @comptime if (alignment(data) == alignment(u64)) { print(VALUE); } return 0; }

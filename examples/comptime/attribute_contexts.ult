@@ -1,0 +1,4 @@
+i32 extent() { return 4; }
+const N = @comptime extent();
+i32[@comptime extent()] make() { return 7; }
+i64 main() { align(@comptime (4 * 4)) i32[N] a = @comptime make(); print(size(a)); print(a[3]); return 0; }

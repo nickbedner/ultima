@@ -1,0 +1,5 @@
+i64 main() {
+  u32 value = 0;
+  atomic_fence(memory_order.RELAXED);
+  return 0;
+}

@@ -1,0 +1,10 @@
+void baseline(f32* a, f32* b, f32* out) {
+  vector_store_unaligned(out, vector_load_unaligned(a, 8) + vector_load_unaligned(b, 8));
+}
+void wide(f32* a, f32* b, f32* out) @cpu("+avx2") {
+  vector_store_unaligned(out, vector_load_unaligned(a, 8) + vector_load_unaligned(b, 8));
+}
+void narrow(f32* a, f32* b, f32* out) @cpu("-avx2,-avx") {
+  vector_store_unaligned(out, vector_load_unaligned(a, 8) + vector_load_unaligned(b, 8));
+}
+void fused(f32* a, f32* b, f32* c, f32* out) @cpu("+avx2") { vector_store_unaligned(out, fma(vector_load_unaligned(a,8),vector_load_unaligned(b,8),vector_load_unaligned(c,8))); }

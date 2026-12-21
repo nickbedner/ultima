@@ -1,0 +1,32 @@
+include "../../lib/thread.hult";
+
+global tls_key key = {0,0};
+global tls_key plain = {0,0};
+global tls_key other = {0,0};
+global i32 a = 0;
+global i32 b = 0;
+global i32 c = 0;
+global i32 d = 0;
+void cleanup(void* data) { *(i32*)data = 10; }
+void cleanup_other(void* data) { *(i32*)data = 20; }
+i32 worker(void* data) {
+  if (tls_set(&key,(void*)&a) != THREAD_OK) return 1;
+  if (tls_set(&key,(void*)&b) != THREAD_OK) return 2;
+  if (tls_set(&other,(void*)&c) != THREAD_OK) return 3;
+  if (tls_set(&other,null) != THREAD_OK) return 4;
+  if (tls_set(&plain,(void*)&d) != THREAD_OK) return 5;
+  return 0;
+}
+i64 main() {
+  if (tls_create_with_destructor(&key,cleanup) != THREAD_OK) return 1;
+  if (tls_create(&plain) != THREAD_OK) return 2;
+  if (tls_create_with_destructor(&other,cleanup_other) != THREAD_OK) return 3;
+  thread_start start = {worker,null};
+  thread_handle thread = {0,0};
+  if (thread_create(&thread,&start) != THREAD_OK) return 4;
+  i32 result = 0;
+  if (thread_join(&thread,&result) != THREAD_OK || result != 0) return 5;
+  print(a); print(b); print(c); print(d);
+  print(tls_destroy(&key)); print(tls_destroy(&other)); print(tls_destroy(&plain));
+  return 0;
+}

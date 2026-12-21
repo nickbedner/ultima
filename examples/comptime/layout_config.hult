@@ -1,0 +1,3 @@
+struct header_record alias header_record { u8 tag; u64 payload; }
+const HEADER_SIZE = size(header_record);
+const HEADER_OFFSET = offset(header_record, payload);

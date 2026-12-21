@@ -1,0 +1,5 @@
+i64 main() {
+  u32 value = 0;
+  atomic_compare_exchange(&value, 0, 1, memory_order.SEQ_CST, memory_order.RELEASE);
+  return 0;
+}

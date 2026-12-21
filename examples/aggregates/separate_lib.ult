@@ -1,0 +1,2 @@
+include "separate.hult";
+i32[N+0] make(i32 n) @nodiscard { i32[N] data = {n,n+1,n+2}; return data; }

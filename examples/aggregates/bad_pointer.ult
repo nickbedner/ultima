@@ -1,0 +1,4 @@
+struct P alias P { i32* ptr; }
+P f() { P p = {null}; return p; }
+global P p = @comptime (f());
+i64 main() { return 0; }

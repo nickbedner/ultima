@@ -1,0 +1,4 @@
+global i32[2] a = 1;
+i32 f() { return a[0]; }
+const X = f();
+i64 main() { return 0; }

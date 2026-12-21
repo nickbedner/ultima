@@ -1,0 +1,3 @@
+const FEATURE = cpu_feature.SSE2;
+bool available(cpu_feature f) @expression { cpu_supports(f); }
+i64 main() { print(available(FEATURE) == cpu_supports(cpu_feature.SSE2)); return 0; }

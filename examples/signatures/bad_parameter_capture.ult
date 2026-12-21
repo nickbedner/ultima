@@ -1,0 +1,2 @@
+void f(i32 n, i32[n] a) {}
+i64 main() { return 0; }

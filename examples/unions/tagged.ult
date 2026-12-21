@@ -1,0 +1,3 @@
+union data { u32 x; f32 f; }
+union data make() { union data a = {1065353216}; return a; }
+i64 main() { union data a = make(); print(a.f); print(size(union data)); return 0; }

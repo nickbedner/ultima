@@ -1,0 +1,3 @@
+include "shared.hult";
+include "./shared.hult";
+i64 main() { print(choose(true)); print(choose(false) == kind.A); return 0; }

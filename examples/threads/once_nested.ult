@@ -1,0 +1,20 @@
+include "../../lib/thread.hult";
+
+global once_flag outer = {0};
+global once_flag inner = {0};
+global u32 count = 0;
+global i32 status = THREAD_ERROR;
+void second() { count += 10; }
+void first() {
+  count += 1;
+  status = call_once(&inner, second);
+}
+void unused() { count += 100; }
+i64 main() {
+  print(size(once_flag)); print(alignment(once_flag));
+  print(call_once(&outer, first)); print(status);
+  print(call_once(&outer, unused)); print(call_once(&inner, unused)); print(count);
+  once_flag local = {0};
+  print(call_once(&local, second)); print(call_once(&local, first)); print(count);
+  return 0;
+}

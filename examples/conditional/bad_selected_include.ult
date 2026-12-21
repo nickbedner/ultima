@@ -1,0 +1,2 @@
+@comptime if (true) { include "missing.hult"; }
+i64 main() { return 0; }

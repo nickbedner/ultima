@@ -1,0 +1,3 @@
+const i32[4] DATA = 7;
+const i32[4] COPY = DATA;
+i64 main() { i32[4] a = COPY; a[2] = 42; print(a[2]); print(DATA[2]); return 0; }

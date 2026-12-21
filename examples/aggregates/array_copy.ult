@@ -1,0 +1,3 @@
+i32[4] f(i32 n) { i32[4] a = n; i32[4] b = a; a[0] = 42; b[1] = a[0]; b = b; return b; }
+global i32[4] a = @comptime (f(3));
+i64 main() { print(a[0]); print(a[1]); print(a[2]); return 0; }

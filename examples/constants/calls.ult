@@ -3,4 +3,4 @@ i32 twice(i32 x) @expression { const OFFSET = 1; x * FACTOR + OFFSET; }
 const RESULT = twice(20);
 i32 recursive(i32 n) { if (n <= 0) return RESULT; return recursive(n - 1) + 1; }
 const FINAL = recursive(3);
-i64 main() { print(RESULT); print(FINAL); print(twice(3)); print(comptime(twice(4))); return 0; }
+i64 main() { print(RESULT); print(FINAL); print(twice(3)); print(@comptime (twice(4))); return 0; }

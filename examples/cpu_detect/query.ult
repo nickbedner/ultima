@@ -1,0 +1,11 @@
+i64 main() {
+  cpu_feature feature = cpu_feature.AVX2;
+  bool avx2 = cpu_supports(feature);
+  print(!avx2 || cpu_supports(cpu_feature.AVX));
+  print(!cpu_supports(cpu_feature.FMA) || cpu_supports(cpu_feature.AVX));
+  print(!cpu_supports(cpu_feature.AVX512BW) || cpu_supports(cpu_feature.AVX512F));
+  print(!cpu_supports(cpu_feature.SVE2) || cpu_supports(cpu_feature.SVE));
+  print(!cpu_supports((cpu_feature)255));
+  print(size(cpu_feature));
+  return 0;
+}

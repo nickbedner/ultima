@@ -1,0 +1,21 @@
+include "../../lib/thread.hult";
+
+global usize worker_id = 0;
+i32 worker(void* data) {
+  worker_id = thread_current();
+  return 0;
+}
+i64 main() {
+  thread_handle thread = {0, 0};
+  thread_start start = {worker, null};
+  usize main_id = thread_current();
+  if (thread_create(&thread, &start) != THREAD_OK) return 1;
+  usize id = thread_id(&thread);
+  print(id != 0);
+  print(thread_equal(main_id, thread_current()));
+  print(thread_equal(main_id, id));
+  if (thread_join(&thread, null) != THREAD_OK) return 2;
+  // Compare recorded representations, not expired pthread IDs via pthread_equal.
+  print(id == worker_id);
+  return 0;
+}

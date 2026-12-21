@@ -1,0 +1,5 @@
+i64 main() {
+  u32 value = 0;
+  atomic_store(&value, 1, memory_order.ACQUIRE);
+  return 0;
+}

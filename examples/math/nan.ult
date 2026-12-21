@@ -1,0 +1,1 @@
+i64 main() { f32 n = bitcast(f32,(u32)2143289345); print(sqrt(n)!=sqrt(n)); print(floor(n)!=floor(n)); print(ceil(n)!=ceil(n)); print(trunc(n)!=trunc(n)); print(round(n)!=round(n)); print(abs(n)!=abs(n)); return 0; }

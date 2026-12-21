@@ -1,0 +1,2 @@
+include "shared.hult";
+i64 main() { print(increment() + local_value); return 0; }

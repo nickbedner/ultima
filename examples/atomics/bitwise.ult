@@ -1,0 +1,12 @@
+i64 main() {
+  u32 x = 15;
+  print(atomic_and(&x, 10, memory_order.RELAXED));
+  print(atomic_or(&x, 1, memory_order.RELEASE));
+  print(atomic_xor(&x, 3, memory_order.ACQUIRE));
+  print(atomic_sub(&x, 2, memory_order.ACQ_REL));
+  print(atomic_load(&x, memory_order.SEQ_CST));
+  atomic_fence(memory_order.ACQUIRE);
+  atomic_fence(memory_order.RELEASE);
+  atomic_fence(memory_order.ACQ_REL);
+  return 0;
+}

@@ -1,0 +1,12 @@
+struct item alias item { u32 counter; }
+u32 read(u32* p) { return atomic_load(p, memory_order.ACQUIRE); }
+i64 main() {
+  item x = {0};
+  u32[4] values = 0;
+  atomic_store(&x.counter, 99, memory_order.RELEASE);
+  atomic_store(&values[2], 42, memory_order.SEQ_CST);
+  print(read(&x.counter));
+  print(read(&values[2]));
+  print(size(atomic_load(&x.counter, memory_order.RELAXED)));
+  return 0;
+}

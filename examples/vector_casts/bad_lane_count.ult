@@ -1,0 +1,1 @@
+i64 main() { vector i32[4] a = {1, 2, 3, 4}; vector i32[2] b = (vector i32[2])a; return 0; }

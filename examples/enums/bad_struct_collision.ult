@@ -1,0 +1,2 @@
+struct E alias E { i32 x; } enum E : u8 { A }
+i64 main() { return 0; }

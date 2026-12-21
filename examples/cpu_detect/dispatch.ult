@@ -1,0 +1,7 @@
+i32 baseline() @expression { 42; }
+i32 specialized() @expression { 42; }
+i64 main() {
+  if (cpu_supports(cpu_feature.AVX2)) print(specialized());
+  else print(baseline());
+  return 0;
+}

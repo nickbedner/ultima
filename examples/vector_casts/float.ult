@@ -1,0 +1,10 @@
+i64 main() { vector f64[4] a = {1.25, -2.75, 3.5, 4.25};
+vector f32[4] b = (vector f32[4])a;
+vector f64[4] c = (vector f64[4])b;
+vector i32[4] d = (vector i32[4])c;
+vector f32[4] e = (vector f32[4])d;
+print(b[1]); print(c[2]); print(d[1]); print(e[3]);
+vector u32[4] f = {1, 2, 3, 4294967295};
+vector f64[4] g = (vector f64[4])f;
+vector u32[4] h = (vector u32[4])g;
+print(h[3]); return 0; }

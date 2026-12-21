@@ -1,0 +1,1 @@
+i64 main() { vector i32[4] a = @comptime (vector i32[4])1; return 0; }

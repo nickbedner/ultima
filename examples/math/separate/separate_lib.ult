@@ -1,0 +1,2 @@
+include "separate.hult";
+f32 root(f32 a) @expression { sqrt(a); }

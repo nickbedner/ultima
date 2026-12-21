@@ -1,2 +1,2 @@
 i32 wrong(i32 x) { return true; }
-i64 main() { print(comptime(wrong(4))); return 0; }
+i64 main() { print(@comptime (wrong(4))); return 0; }

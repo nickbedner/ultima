@@ -1,0 +1,1 @@
+struct vec alias vec { i32 x; void set() { x = 9; } } const vec A = {1}; i64 main() { A.set(); return 0; }

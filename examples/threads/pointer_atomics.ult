@@ -1,0 +1,35 @@
+include "../../lib/thread.hult";
+struct node alias node { u32 value; node* next; }
+global node* head = null;
+i32 worker(void* data) {
+  node* n = (node*)data;
+  node* previous = atomic_load(&head, memory_order.ACQUIRE);
+  while (true) {
+    n->next = previous;
+    node* observed = atomic_compare_exchange(&head, previous, n, memory_order.ACQ_REL, memory_order.ACQUIRE);
+    if (observed == previous) return 0;
+    previous = observed;
+  }
+  return 1;
+}
+i64 main() {
+  node[4] nodes = {{1,null},{2,null},{4,null},{8,null}};
+  thread_start[4] starts = {{worker,null},{worker,null},{worker,null},{worker,null}};
+  thread_handle[4] threads = {{0,0},{0,0},{0,0},{0,0}};
+  for (u32 i = 0; i < 4; i++) {
+    starts[i].data = (void*)&nodes[i];
+    if (thread_create(&threads[i], &starts[i]) != THREAD_OK) return 1;
+  }
+  for (u32 i = 0; i < 4; i++) {
+    i32 result = 0;
+    if (thread_join(&threads[i], &result) != THREAD_OK || result != 0) return 2;
+  }
+  node* n = atomic_exchange(&head, null, memory_order.ACQ_REL);
+  u32 sum = 0; u32 count = 0;
+  while (n != null && count < 4) {
+    sum += n->value; count++; n = n->next;
+  }
+  if (n != null) return 3;
+  print(count); print(sum); print(atomic_load(&head, memory_order.RELAXED) == null);
+  return 0;
+}

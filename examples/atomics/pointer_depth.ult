@@ -1,0 +1,14 @@
+i64 main() {
+  u32 a = 42; u32* p = &a; u32** pp = null;
+  atomic_store(&pp, &p, memory_order.RELEASE);
+  u32** got = atomic_load(&pp, memory_order.ACQUIRE);
+  print(**got);
+  void* opaque = null;
+  atomic_store(&opaque, (void*)&a, memory_order.RELEASE);
+  void* old = atomic_exchange(&opaque, null, memory_order.ACQ_REL);
+  print(*(u32*)old);
+  print(atomic_load(&opaque, memory_order.RELAXED) == null);
+  print(size(atomic_load(&p, memory_order.RELAXED)) == size(usize));
+  print(alignment(atomic_load(&pp, memory_order.RELAXED)) == alignment(usize));
+  return 0;
+}

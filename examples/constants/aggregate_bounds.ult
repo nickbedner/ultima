@@ -1,0 +1,6 @@
+const i32[3] DIMS = {2,4,8};
+const N = DIMS[1];
+global align(DIMS[2]) u8[DIMS[1]] data = 0;
+i32[DIMS[0]] generate() { return 5; }
+const A = @comptime generate();
+i64 main() { print(size(data)); print((u64)&data[0] % 8 == 0); print(A[1]); print(N); return 0; }

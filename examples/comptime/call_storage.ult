@@ -1,10 +1,10 @@
 struct config alias config { f32 number; bool enabled; }
 f32 twice(f32 x) @expression { x * 2.0; }
 bool yes(i32 x) @expression { x > 0; }
-global config settings = {comptime(twice(1.5)), comptime(yes(3))};
-global f32[2] values = {comptime(twice(2.0)), comptime(twice(3.0))};
-global f64 wide = comptime(twice(2.5));
-f32 get() { persist f32 value = comptime(twice(4.0)); return value; }
+global config settings = {@comptime (twice(1.5)), @comptime (yes(3))};
+global f32[2] values = {@comptime (twice(2.0)), @comptime (twice(3.0))};
+global f64 wide = @comptime (twice(2.5));
+f32 get() { persist f32 value = @comptime (twice(4.0)); return value; }
 i64 main() {
   print(settings.number);
   print(settings.enabled);

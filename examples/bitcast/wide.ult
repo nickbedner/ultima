@@ -1,0 +1,1 @@
+i64 main() { vector u8[64] a = (vector u8[64])255; vector u64[8] b = bitcast(vector u64[8],a); print(b[7]); vector u8[64] c = bitcast(vector u8[64],b); print(all(a==c)); return 0; }

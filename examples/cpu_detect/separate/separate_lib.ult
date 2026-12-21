@@ -1,0 +1,2 @@
+include "separate.hult";
+bool available(cpu_feature feature) @expression { cpu_supports(feature); }

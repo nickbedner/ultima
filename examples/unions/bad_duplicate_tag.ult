@@ -1,0 +1,2 @@
+union data { i32 a; } struct data { i32 a; }
+i64 main() { return 0; }

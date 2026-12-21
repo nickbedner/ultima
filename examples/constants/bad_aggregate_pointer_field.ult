@@ -1,0 +1,1 @@
+struct S alias S { i32* p; } const S A = {null}; i64 main() { return 0; }

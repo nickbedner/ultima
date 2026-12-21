@@ -1,0 +1,3 @@
+const N = 4;
+void f(i32[N] a) {}
+i64 main() { i32[3] a = 0; f(a); return 0; }

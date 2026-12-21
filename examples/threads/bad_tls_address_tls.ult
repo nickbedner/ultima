@@ -1,0 +1,1 @@
+thread_local i32 value = 0; thread_local i32* ptr = &value; i64 main() { return 0; }

@@ -74,8 +74,13 @@ An owned array retains its full extent; borrowed bounded and unbounded
 array parameters report the size and alignment of a native pointer, not
 the referenced storage. A bare name or `name[integer]` resolves to a local
 variable first, then to a struct alias; use `struct Tag` to disambiguate.
-Array type lengths still require positive decimal integer literals. Bare
+Array type lengths accept positive compile-time integer expressions. Bare
 `null` and calls returning `void` have no complete object type.
+
+All three layout queries (`size`, `alignment`, `offset`) may be evaluated
+inside `const` declarations, `@comptime` expressions and compile-time functions.
+They use the same native target ABI information as normal code generation.
+See [Compile-time expressions](compile-time.md) for details.
 
 ## Explicit casts
 

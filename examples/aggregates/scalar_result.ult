@@ -1,0 +1,3 @@
+i32 f(i32 n) { i32[4] a = {1,2,3,4}; a[n] = 9; return a[n] + a[0]; }
+const RESULT = f(2);
+i64 main() { print(RESULT); print(f(2)); return 0; }

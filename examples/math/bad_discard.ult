@@ -1,0 +1,1 @@
+i64 main() { sqrt(4.0); return 0; }

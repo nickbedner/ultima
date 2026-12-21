@@ -1,0 +1,14 @@
+include "../../lib/thread.hult";
+
+i64 main() {
+  mutex lock = {0};
+  if (mutex_init(&lock, MUTEX_RECURSIVE) != THREAD_OK) return 1;
+  print(mutex_lock(&lock));
+  print(mutex_try_lock(&lock));
+  print(mutex_timed_lock(&lock, 0));
+  print(mutex_unlock(&lock));
+  print(mutex_unlock(&lock));
+  print(mutex_unlock(&lock));
+  print(mutex_destroy(&lock));
+  return 0;
+}

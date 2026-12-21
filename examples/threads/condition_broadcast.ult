@@ -1,0 +1,40 @@
+include "../../lib/thread.hult";
+
+global mutex lock = {0};
+global condition ready = {0};
+global condition started = {0};
+global u32 waiting = 0;
+global u32 finished = 0;
+global bool go = false;
+i32 worker(void* data) {
+  if (mutex_lock(&lock) != THREAD_OK) return 1;
+  waiting += 1;
+  if (condition_signal(&started) != THREAD_OK) return 2;
+  while (!go) {
+    if (condition_timed_wait(&ready, &lock, 3000000000) != THREAD_OK) return 3;
+  }
+  finished += 1;
+  if (mutex_unlock(&lock) != THREAD_OK) return 4;
+  return 0;
+}
+i64 main() {
+  if (mutex_init(&lock, MUTEX_RECURSIVE) != THREAD_OK) return 1;
+  if (condition_init(&ready) != THREAD_OK || condition_init(&started) != THREAD_OK) return 2;
+  if (mutex_lock(&lock) != THREAD_OK) return 3;
+  thread_start start = {worker, null}; thread_handle[4] threads = {{0,0},{0,0},{0,0},{0,0}};
+  for (i32 i = 0; i < 4; i++) {
+    if (thread_create(&threads[i], &start) != THREAD_OK) return 4;
+  }
+  while (waiting != 4) {
+    if (condition_wait(&started, &lock) != THREAD_OK) return 5;
+  }
+  go = true;
+  if (condition_broadcast(&ready) != THREAD_OK || mutex_unlock(&lock) != THREAD_OK) return 6;
+  for (i32 i = 0; i < 4; i++) {
+    i32 result = 0;
+    if (thread_join(&threads[i], &result) != THREAD_OK || result != 0) return 7;
+  }
+  print(finished);
+  if (condition_destroy(&ready) != THREAD_OK || condition_destroy(&started) != THREAD_OK || mutex_destroy(&lock) != THREAD_OK) return 8;
+  return 0;
+}

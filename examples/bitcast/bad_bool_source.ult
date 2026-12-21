@@ -1,0 +1,1 @@
+i64 main() { u8 a = bitcast(u8,true); return 0; }

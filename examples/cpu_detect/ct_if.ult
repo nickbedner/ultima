@@ -1,0 +1,1 @@
+@comptime if (cpu_supports(cpu_feature.AVX2)) { const N = 1; } i64 main() { return 0; }

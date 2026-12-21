@@ -1,0 +1,1 @@
+i64 main() { vector u8[64] a = (vector u8[64])3; a[63] = 4; mask[64] m = a == (vector u8[64])3; print(reduce_add(a)); print(reduce_max(a)); print(reduce_min(a)); print(any(m)); print(all(m)); return 0; }

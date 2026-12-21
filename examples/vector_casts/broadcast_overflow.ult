@@ -1,0 +1,1 @@
+i64 main() { vector i8[4] a = (vector i8[4])128.0; print(a[0]); return 0; }

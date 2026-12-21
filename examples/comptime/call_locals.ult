@@ -9,8 +9,8 @@ i32 calculate(i32 x, i32 y) {
 }
 i64 main() {
   i32 x = 99;
-  print(comptime(calculate(4, 4)));
-  print(comptime(calculate(2, 3)));
+  print(@comptime (calculate(4, 4)));
+  print(@comptime (calculate(2, 3)));
   print(x);
   print(calculate(2, 3));
   return 0;

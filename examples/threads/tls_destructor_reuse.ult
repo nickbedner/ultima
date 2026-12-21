@@ -1,0 +1,25 @@
+include "../../lib/thread.hult";
+
+void cleanup(void* data) { *(i32*)data = 42; }
+i64 main() {
+  tls_key key = {0,0};
+  i32 value = 7;
+  void* ptr = null;
+  print(tls_create_with_destructor(null,cleanup));
+  print(tls_create_with_destructor(&key,null));
+  print(tls_create_with_destructor(&key,cleanup));
+  print(tls_create(&key));
+  print(tls_create_with_destructor(&key,cleanup));
+  print(tls_get(&key,&ptr)); print(ptr == null);
+  print(tls_set(&key,(void*)&value));
+  print(tls_destroy(&key));
+  print(tls_get(&key,&ptr)); print(ptr == (void*)&value);
+  print(tls_set(&key,null)); print(tls_destroy(&key));
+  print(value);
+  print(tls_create(&key)); print(tls_get(&key,&ptr)); print(ptr == null);
+  print(tls_destroy(&key));
+  print(tls_create_with_destructor(&key,cleanup));
+  print(tls_get(&key,&ptr)); print(ptr == null); print(tls_destroy(&key));
+  print(tls_destroy(&key));
+  return 0;
+}

@@ -1,0 +1,1 @@
+extern i32 f() @cpu("+avx2"); i64 main() { return 0; }

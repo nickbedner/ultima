@@ -1,0 +1,1 @@
+i64 main() { mask[4] a = {true,false,true,false}; print(reduce_min(a)); return 0; }

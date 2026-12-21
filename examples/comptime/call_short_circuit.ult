@@ -4,8 +4,8 @@ i32 choose(bool yes) {
   return fail(0);
 }
 i64 main() {
-  print(comptime(false && fail(0) == 1));
-  print(comptime(true || fail(0) == 1));
-  print(comptime(choose(true)));
+  print(@comptime (false && fail(0) == 1));
+  print(@comptime (true || fail(0) == 1));
+  print(@comptime (choose(true)));
   return 0;
 }

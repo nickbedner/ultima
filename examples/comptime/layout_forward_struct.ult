@@ -1,0 +1,5 @@
+struct A alias A { struct B nested; u8 tail; }
+struct B alias B { u64 n; }
+const N = size(A);
+const X = offset(A, tail);
+i64 main() { print(N == size(A)); print(X == size(B)); return 0; }

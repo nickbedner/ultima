@@ -1,0 +1,1 @@
+i64 main() { vector f32[4] a = {1.0,4.0,9.0,16.0}; vector f32[4] b = sqrt(a); print(b[0]); print(b[1]); print(b[2]); print(b[3]); return 0; }

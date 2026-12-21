@@ -1,2 +1,2 @@
-i32 invalid(i32 x) { return comptime(x); }
-i64 main() { print(comptime(invalid(4))); return 0; }
+i32 invalid(i32 x) { return @comptime (x); }
+i64 main() { print(@comptime (invalid(4))); return 0; }

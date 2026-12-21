@@ -1,0 +1,3 @@
+vector f32[4] root_vec(vector f32[4] a) @expression { sqrt(a); }
+vector f32[4] estimate_rcp(vector f32[4] a) @expression { reciprocal_approx(a); }
+vector f32[4] estimate_rsqrt(vector f32[4] a) @expression { rsqrt_approx(a); }

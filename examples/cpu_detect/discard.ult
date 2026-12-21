@@ -1,0 +1,1 @@
+i64 main() { cpu_supports(cpu_feature.AVX); return 0; }

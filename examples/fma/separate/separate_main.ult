@@ -1,0 +1,2 @@
+include "separate.hult";
+i64 main() { print(product(6.0,6.0,6.0)); return 0; }

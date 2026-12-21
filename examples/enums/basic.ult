@@ -1,0 +1,12 @@
+enum entity_type : u8 { NONE, PLAYER, ENEMY = 10, PROJECTILE, }
+i64 main() {
+  entity_type kind = entity_type.PLAYER;
+  print(kind);
+  print(kind == entity_type.PLAYER);
+  print(kind != entity_type.ENEMY);
+  kind = entity_type.PROJECTILE;
+  print(kind);
+  print(entity_type.NONE);
+  print(entity_type.ENEMY);
+  return 0;
+}

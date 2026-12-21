@@ -1,0 +1,1 @@
+i64 main() { u32* p = null; i32 v = 0; atomic_store(&p, &v, memory_order.RELEASE); return 0; }

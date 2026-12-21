@@ -11,8 +11,8 @@ bool odd(i32 n) {
   return even(n - 1);
 }
 i64 main() {
-  print(comptime(factorial(6)));
-  print(comptime(even(8)));
-  print(comptime(odd(8)));
+  print(@comptime (factorial(6)));
+  print(@comptime (even(8)));
+  print(@comptime (odd(8)));
   return 0;
 }

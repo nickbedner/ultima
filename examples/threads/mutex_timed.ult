@@ -1,0 +1,23 @@
+include "../../lib/thread.hult";
+
+global mutex lock = {0};
+i32 worker(void* data) {
+  if (mutex_try_lock(&lock) != THREAD_BUSY) return 1;
+  if (mutex_timed_lock(&lock, 0) != THREAD_TIMEOUT) return 2;
+  if (mutex_timed_lock(&lock, 20000000) != THREAD_TIMEOUT) return 3;
+  return 0;
+}
+i64 main() {
+  if (mutex_init(&lock, MUTEX_PLAIN) != THREAD_OK) return 1;
+  if (mutex_lock(&lock) != THREAD_OK) return 2;
+  thread_start start = {worker, null};
+  thread_handle thread = {0,0};
+  if (thread_create(&thread, &start) != THREAD_OK) return 3;
+  i32 result = 0;
+  if (thread_join(&thread, &result) != THREAD_OK || result != 0) return 4;
+  if (mutex_unlock(&lock) != THREAD_OK) return 5;
+  print(mutex_timed_lock(&lock, 0));
+  if (mutex_unlock(&lock) != THREAD_OK) return 6;
+  if (mutex_destroy(&lock) != THREAD_OK) return 7;
+  return 0;
+}

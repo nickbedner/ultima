@@ -1,0 +1,2 @@
+@comptime if (1) { const A = 1; }
+i64 main() { return 0; }

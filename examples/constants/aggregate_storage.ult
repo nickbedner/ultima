@@ -1,0 +1,6 @@
+struct pair alias pair { i32 x,y; }
+const pair[2] P = {{1,2},{3,4}};
+global i32 VALUE = P[1].x;
+global pair OBJECT = P[1];
+i32 stored() { persist i32 value = P[0].y; return value; }
+i64 main() { print(VALUE); print(OBJECT.y); print(stored()); return 0; }

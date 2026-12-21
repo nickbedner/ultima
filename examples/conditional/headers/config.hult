@@ -1,0 +1,2 @@
+const USE = true;
+@comptime if (USE) { include "selected.hult"; } else { include "absent.hult"; }

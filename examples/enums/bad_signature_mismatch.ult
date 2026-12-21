@@ -1,0 +1,4 @@
+enum state : u8 { A, B }
+enum other : u8 { A, B }
+state choose(); other choose() { return other.A; }
+i64 main() { return 0; }

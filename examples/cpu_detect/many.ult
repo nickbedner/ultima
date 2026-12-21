@@ -1,0 +1,1 @@
+i64 main() { bool b = cpu_supports(cpu_feature.AVX, cpu_feature.FMA); return 0; }

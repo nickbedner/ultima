@@ -1,0 +1,4 @@
+u32 extent() { u32 v = 1; while(v < 7) v <<= 1; return v; }
+i32[extent()] make() { i32[8] a = 5; return a; }
+i32 last(i32[extent()] a) { return a[7]; }
+i64 main() { i32[8] a = make(); print(last(a)); return 0; }

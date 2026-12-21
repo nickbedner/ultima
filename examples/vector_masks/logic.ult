@@ -1,0 +1,4 @@
+i64 main() { mask[4] a = {true, false, true, false}; mask[4] b = {true, true, false, false};
+mask[4] c = a & b; print(c[0]); print(c[1]); c = a | b; print(c[2]); print(c[3]);
+c = a ^ b; print(c[0]); print(c[1]); c = !a; print(c[0]); print(c[1]);
+c = select(a, b, !b); print(c[0]); print(c[1]); print(c[2]); print(c[3]); return 0; }

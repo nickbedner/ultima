@@ -1,0 +1,7 @@
+const NATURAL = alignment(i32);
+i64 main() {
+  align(64) i32 value = 1;
+  const A = alignment(value);
+  print(A == NATURAL); print((u64)&value % 64 == 0);
+  return 0;
+}

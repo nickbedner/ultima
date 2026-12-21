@@ -1,0 +1,5 @@
+i64 main() {
+  u32 value = 0;
+  print(atomic_store(&value, 0, memory_order.RELAXED));
+  return 0;
+}

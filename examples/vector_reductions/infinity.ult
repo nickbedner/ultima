@@ -1,0 +1,1 @@
+i64 main() { vector f64[4] a = {1.0,-1.0,2.0,3.0}; vector f64[4] b = {0.0,0.0,1.0,1.0}; vector f64[4] c = a / b; print(reduce_min(c) < -100.0); print(reduce_max(c) > 100.0); return 0; }

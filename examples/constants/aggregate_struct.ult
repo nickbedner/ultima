@@ -1,0 +1,9 @@
+struct vec alias vec { f32 x,y; }
+struct pair alias pair { vec a,b; }
+const vec UP = {0.0,1.0};
+const pair P = {UP,{2.0,3.0}};
+const V = P.b;
+const f32 Y = V.y;
+global pair value = P;
+f32 get(pair x) { x.a.y = 9.0; return x.a.y; }
+i64 main() { print(P.a.y); print(Y); print(get(P)); print(P.a.y); print(value.b.x); return 0; }

@@ -1,0 +1,8 @@
+global mask[4] M = {true, false, true, false};
+struct packet alias packet { mask[4] lanes; }
+mask[4] invert(mask[4] a) @expression { !a; }
+i64 main() { packet p = {{false, true, false, true}};
+  mask[4]* ptr = &p.lanes; ptr[0][2] = true; print(p.lanes[2]);
+  mask[4][2] masks = {{true, false, false, true}, {false, true, true, false}};
+  masks[1][3] = true; print(masks[1][3]);
+  M[0] = false; mask[4] n = invert(M); print(n[0]); print(n[2]); print(size(mask[4])); print(size(packet)); return 0; }

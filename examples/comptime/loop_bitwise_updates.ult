@@ -1,6 +1,6 @@
-u8 mask(u8 x) {
+u8 bit_mask(u8 x) {
   x &= 15; x |= 16; x ^= 3; x <<= 1; x >>= 2;
   return x;
 }
 i8 shift(i8 x, i64 n) { x >>= n; return x; }
-i64 main() { print(comptime(mask(255))); print(mask(255)); print(comptime(shift(-128, 2))); print(shift(-128, 2)); return 0; }
+i64 main() { print(@comptime (bit_mask(255))); print(bit_mask(255)); print(@comptime (shift(-128, 2))); print(shift(-128, 2)); return 0; }

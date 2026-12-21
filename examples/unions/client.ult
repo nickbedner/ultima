@@ -1,0 +1,3 @@
+include "shared.hult";
+include "./shared.hult";
+i64 main() { data x = {7}; data y = pass(x); print(y.first); print(y.bytes[12]); return 0; }

@@ -1,0 +1,1 @@
+i64 main() { print(reduce_add(5)); return 0; }

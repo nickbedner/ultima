@@ -1,0 +1,11 @@
+struct pair alias pair { i32 a,b; }
+u64 measure(i32 n) {
+  i32[3] data = n;
+  pair p = {n,n};
+  const LOCAL_SIZE = size(data);
+  u64 total = 0;
+  for (i32 i = 0; i < 2; i++) total += size(p.b) + alignment(n);
+  return LOCAL_SIZE + total + size(p);
+}
+const MEASURE = measure(7);
+i64 main() { print(MEASURE == measure(8)); print(MEASURE == 36); return 0; }

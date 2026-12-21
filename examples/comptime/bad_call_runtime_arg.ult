@@ -1,2 +1,2 @@
 i32 twice(i32 x) @expression { x * 2; }
-i64 main() { i32 n = 4; print(comptime(twice(n))); return 0; }
+i64 main() { i32 n = 4; print(@comptime (twice(n))); return 0; }

@@ -1,0 +1,2 @@
+void[2] f() { return 0; }
+i64 main() { return 0; }

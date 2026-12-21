@@ -1,0 +1,3 @@
+i32 dot(i32 a, i32 b) @expression { a+b; }
+bool any(bool b) @expression { b; }
+i64 main() { print(dot(1,2)); print(any(true)); return 0; }

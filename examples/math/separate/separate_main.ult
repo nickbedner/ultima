@@ -1,0 +1,2 @@
+include "separate.hult";
+i64 main() { print(root(1764.0)); return 0; }

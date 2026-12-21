@@ -6,4 +6,4 @@ i32 iterate(i32 n) {
   for (i = 0; i < 2; i++) total += 10;
   return total;
 }
-i64 main() { print(comptime(iterate(3))); print(iterate(3)); return 0; }
+i64 main() { print(@comptime (iterate(3))); print(iterate(3)); return 0; }

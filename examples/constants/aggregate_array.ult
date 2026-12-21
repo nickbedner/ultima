@@ -1,0 +1,7 @@
+const N = 4;
+const u32[N] VALUES = {1,4,9,16};
+const COPY = VALUES;
+const NINE = COPY[2];
+const LEN = size(VALUES);
+global u32[N] data = COPY;
+i64 main() { i32 i = 3; print(VALUES[i]); print(NINE); print(LEN); data[0] = 55; print(data[0]); print(VALUES[0]); return 0; }

@@ -1,0 +1,1 @@
+const ENABLE = cpu_supports(cpu_feature.AVX2); i64 main() { return 0; }

@@ -1,0 +1,34 @@
+include "../../lib/thread.hult";
+
+global tls_key key = {0,0};
+global u32 count = 0;
+void cleanup(void* data) {
+  i32* value = (i32*)data;
+  *value = *value + 100;
+  atomic_add(&count, 1, memory_order.RELAXED);
+}
+i32 worker(void* data) {
+  void* value = data;
+  if (tls_get(&key,&value) != THREAD_OK || value != null) return 1;
+  if (tls_set(&key,data) != THREAD_OK) return 2;
+  if (tls_get(&key,&value) != THREAD_OK || value != data) return 3;
+  return -42;
+}
+i64 main() {
+  if (tls_create_with_destructor(&key,cleanup) != THREAD_OK) return 1;
+  i32[4] values = {1,2,3,4};
+  thread_start[4] starts = {{worker,null},{worker,null},{worker,null},{worker,null}};
+  thread_handle[4] threads = {{0,0},{0,0},{0,0},{0,0}};
+  for (u32 i = 0; i < 4; i++) {
+    starts[i].data = (void*)&values[i];
+    if (thread_create(&threads[i],&starts[i]) != THREAD_OK) return 2;
+  }
+  for (u32 i = 0; i < 4; i++) {
+    i32 result = 0;
+    if (thread_join(&threads[i],&result) != THREAD_OK || result != -42) return 3;
+    print(values[i]);
+  }
+  print(atomic_load(&count,memory_order.RELAXED));
+  print(tls_destroy(&key));
+  return 0;
+}

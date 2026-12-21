@@ -1,0 +1,3 @@
+global i32 calls = 0;
+f32 make() { calls++; return 4.0; }
+i64 main() { print(sqrt(make())); print(calls); f32 a = reciprocal_approx(make()); print(calls); print(a>0.0); return 0; }

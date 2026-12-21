@@ -1,0 +1,3 @@
+i32[2] generate() { i32[2] values = {20,22}; return values; }
+i32 f() @cpu("+sse2") { const values = generate(); return values[0] + values[1]; }
+i64 main() { print(f()); return 0; }

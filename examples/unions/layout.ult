@@ -1,0 +1,14 @@
+union data alias data { u8 first; u64 wide; u8[13] bytes; }
+struct holder alias holder { u8 tag; data payload; u8 end; }
+const STRIDE = size(data);
+const ALIGN = alignment(data);
+const OFF = offset(holder, payload);
+global align(ALIGN) data[3] values = {{0},{0},{0}};
+i64 main() {
+  print(STRIDE); print(ALIGN); print(OFF); print(size(holder)); print(offset(holder,end));
+  print((usize)&values[1] - (usize)&values[0]);
+  print(values[2].bytes[12]);
+  values[2].bytes[12] = 99;
+  print(values[2].bytes[12]); print(values[1].bytes[12]);
+  return 0;
+}

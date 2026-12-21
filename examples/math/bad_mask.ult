@@ -1,0 +1,1 @@
+i64 main() { mask[4] a = {true,false,true,false}; mask[4] b = abs(a); return 0; }

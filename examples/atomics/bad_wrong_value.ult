@@ -1,0 +1,5 @@
+i64 main() {
+  u32 value = 0;
+  i32 x = 1; atomic_add(&value, x, memory_order.RELAXED);
+  return 0;
+}

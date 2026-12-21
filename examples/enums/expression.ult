@@ -1,0 +1,4 @@
+enum mode : u8 { A, B }
+mode choose() @expression { mode.B; }
+bool test(mode m) @expression { m == mode.B; }
+i64 main() { print(test(choose())); return 0; }

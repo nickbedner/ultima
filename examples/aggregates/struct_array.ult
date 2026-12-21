@@ -1,0 +1,4 @@
+struct Pair alias Pair { i32 x, y; }
+Pair[3] generate() { Pair[3] p = {{1,2},{3,4},{5,6}}; p[2].x = 10; p[0] = p[2]; return p; }
+global Pair[3] a = @comptime (generate());
+i64 main() { print(a[0].x); print(a[1].y); print(a[2].x); Pair[3] b = generate(); print(b[0].x); return 0; }

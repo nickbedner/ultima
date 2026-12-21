@@ -1,0 +1,1 @@
+i64 main() { mask[4] a = {true,true,true,true}; mask[4] b = fma(a,a,a); return 0; }

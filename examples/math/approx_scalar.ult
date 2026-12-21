@@ -1,0 +1,1 @@
+i64 main() { f32 x = 4.0; f32 a = reciprocal_approx(x); f32 b = rsqrt_approx(x); print(abs(a-0.25)<0.0001); print(abs(b-0.5)<0.0002); return 0; }

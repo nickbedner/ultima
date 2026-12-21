@@ -1,0 +1,4 @@
+@comptime if (false) { include "headers/selected.hult"; }
+@comptime if (true) { include "headers/config.hult"; }
+include "headers/selected.hult";
+i64 main() { print(VALUE); return 0; }

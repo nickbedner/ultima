@@ -1,0 +1,2 @@
+include "shared.hult";
+data pass(data x) { x.bytes[12] = 99; return x; }

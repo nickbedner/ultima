@@ -1,0 +1,2 @@
+@comptime if (true) { include "headers/bad_close.hult"; }
+i64 main() { return 0; }

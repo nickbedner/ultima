@@ -1,0 +1,14 @@
+i32 square(i32 x) @expression { x * x; }
+global i32 value = @comptime square(4);
+i32 add(i32 x) @expression { @comptime square(5) + x; }
+i64 main() {
+  i32 x = 3;
+  print(value);
+  print(@comptime square(5) + x);
+  print(x * @comptime square(2));
+  print(@comptime (square(5) + 3));
+  print(@comptime -square(3));
+  print(@comptime @comptime square(2));
+  print(add(7));
+  return 0;
+}

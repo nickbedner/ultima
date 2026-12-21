@@ -19,11 +19,47 @@ enum TypeKind {
   TYPE_CHAR,
   TYPE_STR,
   TYPE_STRUCT,
-  TYPE_CALLBACK_BASE = 256
+  TYPE_CALLBACK_BASE = 256,
+  TYPE_ENUM_BASE = 512,
+  TYPE_MEMORY_ORDER = TYPE_ENUM_BASE + 128 * 32 + TYPE_U8,
+  TYPE_CPU_FEATURE = TYPE_ENUM_BASE + 129 * 32 + TYPE_U8,
+  TYPE_VECTOR_BASE = 8192
 };
 
 static inline b8 type_is_callback(enum TypeKind type) {
-  return type >= TYPE_CALLBACK_BASE;
+  return type >= TYPE_CALLBACK_BASE && type < TYPE_ENUM_BASE;
+}
+
+static inline b8 type_is_enum(enum TypeKind type) {
+  return type >= TYPE_ENUM_BASE && type < TYPE_VECTOR_BASE;
+}
+
+static inline b8 type_is_vector(enum TypeKind type) {
+  return type >= TYPE_VECTOR_BASE;
+}
+
+static inline enum TypeKind type_vector_element(enum TypeKind type) {
+  return (enum TypeKind)((type - TYPE_VECTOR_BASE) % 32);
+}
+
+static inline unsigned type_vector_lanes(enum TypeKind type) {
+  return (unsigned)(type - TYPE_VECTOR_BASE) / 32;
+}
+
+static inline enum TypeKind type_vector(enum TypeKind element, unsigned lanes) {
+  return (enum TypeKind)(TYPE_VECTOR_BASE + lanes * 32 + element);
+}
+
+static inline b8 type_is_mask(enum TypeKind type) {
+  return type_is_vector(type) && type_vector_element(type) == TYPE_BOOL;
+}
+
+static inline enum TypeKind type_mask(unsigned lanes) {
+  return type_vector(TYPE_BOOL, lanes);
+}
+
+static inline enum TypeKind type_representation(enum TypeKind type) {
+  return type_is_enum(type) ? (enum TypeKind)((type - TYPE_ENUM_BASE) % 32) : type;
 }
 
 // The compiler currently emits native-target code only.
@@ -60,7 +96,7 @@ static inline b8 type_is_integer(enum TypeKind type) {
 }
 
 static inline int type_width(enum TypeKind type) {
-  switch (type) {
+  switch (type_representation(type)) {
     case TYPE_I8:  case TYPE_U8:  return 8;
     case TYPE_I16: case TYPE_U16: return 16;
     case TYPE_I32: case TYPE_U32: return 32;
@@ -71,6 +107,9 @@ static inline int type_width(enum TypeKind type) {
 
 static inline const char* type_name(enum TypeKind type) {
   if (type_is_callback(type)) return "callback";
+  if (type_is_enum(type)) return "enum";
+  if (type_is_mask(type)) return "mask";
+  if (type_is_vector(type)) return "vector";
   switch (type) {
     case TYPE_I8: return "i8";
     case TYPE_I16: return "i16";

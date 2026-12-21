@@ -1,0 +1,15 @@
+include "../../lib/thread.hult";
+
+i64 main() {
+  print(size(mutex)); print(size(condition));
+  print(alignment(mutex) == alignment(u64));
+  print(alignment(condition) == alignment(u64));
+  mutex[2] locks = {{0},{0}};
+  condition[2] signals = {{0},{0}};
+  for (i32 i = 0; i < 2; i++) {
+    if (mutex_init(&locks[i], MUTEX_PLAIN) != THREAD_OK || condition_init(&signals[i]) != THREAD_OK) return 1;
+    if (mutex_lock(&locks[i]) != THREAD_OK || mutex_unlock(&locks[i]) != THREAD_OK) return 2;
+    if (condition_destroy(&signals[i]) != THREAD_OK || mutex_destroy(&locks[i]) != THREAD_OK) return 3;
+  }
+  return 0;
+}

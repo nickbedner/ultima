@@ -1,0 +1,1 @@
+f32 product(f32 a, f32 b, f32 c);

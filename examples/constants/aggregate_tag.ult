@@ -1,0 +1,4 @@
+struct item { i32 value; }
+const struct item A = {42};
+const B = A;
+i64 main() { print(B.value); return 0; }

@@ -1,0 +1,21 @@
+include "../../lib/thread.hult";
+
+i64 main() {
+  mutex lock = {0}; condition ready = {0};
+  print(mutex_init(null, MUTEX_PLAIN));
+  print(mutex_init(&lock, 0));
+  print(mutex_lock(&lock));
+  print(condition_signal(&ready));
+  for (i32 i = 0; i < 2; i++) {
+    print(mutex_init(&lock, MUTEX_PLAIN));
+    print(condition_init(&ready));
+    print(mutex_init(&lock, MUTEX_RECURSIVE));
+    print(condition_init(&ready));
+    print(condition_wait(&ready, null));
+    print(condition_destroy(&ready));
+    print(mutex_destroy(&lock));
+    print(condition_destroy(&ready));
+    print(mutex_destroy(&lock));
+  }
+  return 0;
+}

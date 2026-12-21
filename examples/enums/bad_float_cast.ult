@@ -1,0 +1,3 @@
+enum state : u8 { A, B }
+enum other : u8 { A, B }
+i64 main() { f32 x = (f32)state.A; return 0; }

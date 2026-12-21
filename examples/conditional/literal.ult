@@ -1,0 +1,3 @@
+@comptime if (true) { const N = 42; } else { const N = undefined; }
+@comptime if (false) { include "not_present.hult"; invalid syntax in skipped declaration; }
+i64 main() { print(N); return 0; }

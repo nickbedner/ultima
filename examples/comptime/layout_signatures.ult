@@ -1,0 +1,6 @@
+const LENGTH = size(i32[2]);
+u8[size(i32[2])] build() { return 7; }
+u8[LENGTH] build();
+u64 inspect(u8[size(i32[2])] data) { return size(data[0]); }
+const RETURN_BYTES = size(build());
+i64 main() { u8[RETURN_BYTES] data = build(); print(RETURN_BYTES); print(data[7]); print(inspect(data)); return 0; }

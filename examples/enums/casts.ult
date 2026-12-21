@@ -1,0 +1,14 @@
+enum signed_kind : i8 { NEG = -1 }
+enum unsigned_kind : u8 { MAX = 255 }
+const i64 CT = (i64)signed_kind.NEG;
+const signed_kind WRAP = (signed_kind)255;
+const unsigned_kind U = (unsigned_kind)-1;
+i64 main() {
+  signed_kind a = (signed_kind)255;
+  unsigned_kind b = (unsigned_kind)-1;
+  print((i64)a); print((u64)a); print((i64)b); print(CT); print(WRAP); print(U);
+  print(@comptime ((signed_kind)255 == signed_kind.NEG));
+  print((unsigned_kind)4);
+  print((unsigned_kind)b);
+  return 0;
+}

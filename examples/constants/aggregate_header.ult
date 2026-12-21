@@ -1,0 +1,3 @@
+include "aggregate_shared.hult";
+include "./aggregate_shared.hult";
+i64 main() { print(SHARED[2]); print(SHARED_VALUE); return 0; }

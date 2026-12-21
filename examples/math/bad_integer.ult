@@ -1,0 +1,1 @@
+i64 main() { print(sqrt(4)); return 0; }

@@ -1,0 +1,2 @@
+include "separate.hult";
+i64 main() { if (available(cpu_feature.AVX2) == cpu_supports(cpu_feature.AVX2)) print(42); return 0; }

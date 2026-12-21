@@ -1,0 +1,2 @@
+include "../../lib/thread.hult";
+i64 main() { mutex lock = {0}; mutex_init(&lock, MUTEX_PLAIN); return 0; }

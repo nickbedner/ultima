@@ -1,0 +1,2 @@
+union data alias data { u32 bits; u8[4] bytes; }
+i64 main() { data d = {0}; i32 index = 4; d.bytes[index] = 1; return 0; }

@@ -1,0 +1,2 @@
+@comptime if (false) {} else { const N = absent; }
+i64 main() { return 0; }

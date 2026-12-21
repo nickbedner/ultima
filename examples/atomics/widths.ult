@@ -1,0 +1,22 @@
+i64 main() {
+  u8 a = 255; i8 b = 127; u16 c = 65535; i16 d = -32768;
+  u32 e = 4294967295; i32 f = 2147483647;
+  u64 g = 18446744073709551615; i64 h = -9223372036854775808;
+  atomic_add(&a, 1, memory_order.RELAXED);
+  atomic_add(&b, 1, memory_order.RELAXED);
+  atomic_add(&c, 1, memory_order.RELAXED);
+  atomic_sub(&d, 1, memory_order.RELAXED);
+  atomic_add(&e, 1, memory_order.RELAXED);
+  atomic_add(&f, 1, memory_order.RELAXED);
+  atomic_add(&g, 1, memory_order.RELAXED);
+  atomic_sub(&h, 1, memory_order.RELAXED);
+  print(atomic_load(&a, memory_order.RELAXED));
+  print(atomic_load(&b, memory_order.RELAXED));
+  print(atomic_load(&c, memory_order.RELAXED));
+  print(atomic_load(&d, memory_order.RELAXED));
+  print(atomic_load(&e, memory_order.RELAXED));
+  print(atomic_load(&f, memory_order.RELAXED));
+  print(atomic_load(&g, memory_order.RELAXED));
+  print(atomic_load(&h, memory_order.RELAXED));
+  return 0;
+}

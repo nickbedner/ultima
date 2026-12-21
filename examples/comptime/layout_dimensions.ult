@@ -1,0 +1,21 @@
+struct entity alias entity { u8 tag; u64 id; f32 x, y; const ZERO = {0,0,0.0,0.0}; }
+const PAGE_SIZE = 4096;
+const ENTITY_SIZE = size(entity);
+const ENTITY_ALIGNMENT = alignment(entity);
+const POSITION_OFFSET = offset(entity, x);
+const CAPACITY = (u64)PAGE_SIZE / ENTITY_SIZE;
+global align(ENTITY_ALIGNMENT) entity[CAPACITY] entities = entity.ZERO;
+global u8[size(entity[2])] buffer = 0;
+u64 bytes(u64 n) { return size(entity) * n; }
+const BYTES = bytes(3);
+i64 main() {
+  print(ENTITY_SIZE == size(entity)); print(POSITION_OFFSET == offset(entity, x));
+  print(size(entities) == CAPACITY * ENTITY_SIZE);
+  print(size(entities) <= (u64)PAGE_SIZE);
+  print((u64)&entities[0] % ENTITY_ALIGNMENT == 0);
+  print(size(buffer) == ENTITY_SIZE * 2);
+  print(BYTES == size(entity[3]));
+  align(alignment(entity) * 2) u8[size(entity)] local = 0;
+  print((u64)&local[0] % (ENTITY_ALIGNMENT * 2) == 0);
+  return 0;
+}

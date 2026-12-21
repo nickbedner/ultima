@@ -1,0 +1,5 @@
+i64 main() {
+  u32 value = 0;
+  atomic_load(&value, @comptime (memory_order)99);
+  return 0;
+}

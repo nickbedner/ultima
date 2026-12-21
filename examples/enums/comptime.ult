@@ -1,0 +1,16 @@
+enum state : u8 { IDLE, RUNNING, DONE }
+state choose(bool run) { if (run) return state.RUNNING; return state.IDLE; }
+state advance(state s) {
+  if (s == state.IDLE) s = state.RUNNING;
+  if (s == state.RUNNING) s = state.DONE;
+  return s;
+}
+const PICK = advance(choose(true));
+const bool DONE = PICK == state.DONE;
+@comptime if (DONE) { const NUMBER = 42; } else { const NUMBER = 0; }
+i64 main() {
+  print(PICK); print(DONE); print(NUMBER);
+  print(advance(choose(false)));
+  @comptime if (false) { print(state.UNKNOWN); } else { print(state.RUNNING); }
+  return 0;
+}

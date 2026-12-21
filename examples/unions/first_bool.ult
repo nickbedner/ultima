@@ -1,0 +1,3 @@
+union data alias data { bool flag; u8 bits; u64 wide; }
+global data g = {true};
+i64 main() { print(g.bits); data a = {false}; a.bits = 255; data b = a; print(b.bits); return 0; }

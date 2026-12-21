@@ -1,0 +1,1 @@
+struct a alias a { u32 v; } struct b alias b { u32 v; } i64 main() { a* p = null; b v = {0}; atomic_store(&p, &v, memory_order.RELEASE); return 0; }

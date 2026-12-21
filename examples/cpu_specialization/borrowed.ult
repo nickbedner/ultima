@@ -1,0 +1,2 @@
+i32 f(i32[2] values) @cpu("+sse2") @expression { values[0] + values[1]; }
+i64 main() { i32[2] a = {20,22}; print(f(a)); return 0; }

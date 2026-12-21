@@ -1,0 +1,2 @@
+i32 f() @comptime { return 1; }
+i64 main() { return 0; }

@@ -1,0 +1,3 @@
+global i32 calls = 0;
+cpu_feature choose() { calls++; return cpu_feature.AVX; }
+i64 main() { bool result = cpu_supports(choose()); print(calls); print(result == cpu_supports(cpu_feature.AVX)); return 0; }

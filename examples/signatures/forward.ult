@@ -1,0 +1,3 @@
+i32[N] make() { return 7; }
+const N = 4;
+i64 main() { i32[N] a = make(); print(a[3]); return 0; }

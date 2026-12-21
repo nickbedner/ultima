@@ -1,0 +1,1 @@
+i64 main() { bool b = cpu_supports(1); return 0; }

@@ -1,0 +1,2 @@
+const i32[2] A = {1,2};
+i32 f() { A[0] = 3; return 0; } const X = f(); i64 main() { return 0; }

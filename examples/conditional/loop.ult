@@ -1,0 +1,2 @@
+i32 f() { i32 total = 0; for (i32 i = 0; i < 5; i++) { @comptime if (true) { if (i == 1) continue; if (i == 4) break; } total += i; } return total; }
+const V = f(); i64 main() { print(V); print(f()); return 0; }

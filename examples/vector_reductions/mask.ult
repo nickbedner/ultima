@@ -1,0 +1,1 @@
+i64 main() { mask[4] a = {true,false,true,false}; mask[4] b = {false,false,false,false}; mask[4] c = {true,true,true,true}; print(any(a)); print(all(a)); print(any(b)); print(all(b)); print(any(c)); print(all(c)); return 0; }

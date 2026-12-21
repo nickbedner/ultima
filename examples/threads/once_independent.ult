@@ -1,0 +1,23 @@
+include "../../lib/thread.hult";
+
+global once_flag[2] flags = {{0}, {0}};
+global u32 ready = 0;
+global u32 done = 0;
+void initialize() {
+  atomic_add(&ready, 1, memory_order.RELAXED);
+  while (atomic_load(&ready, memory_order.RELAXED) != 2) thread_yield();
+  atomic_add(&done, 1, memory_order.RELAXED);
+}
+i32 worker(void* data) {
+  return call_once(&flags[*(u32*)data], initialize);
+}
+i64 main() {
+  u32 a = 0; u32 b = 1;
+  thread_start sa = {worker, (void*)&a}; thread_start sb = {worker, (void*)&b};
+  thread_handle ta = {0,0}; thread_handle tb = {0,0};
+  if (thread_create(&ta,&sa) != THREAD_OK || thread_create(&tb,&sb) != THREAD_OK) return 1;
+  i32 ra = 0; i32 rb = 0;
+  if (thread_join(&ta,&ra) != THREAD_OK || thread_join(&tb,&rb) != THREAD_OK) return 2;
+  print(ra); print(rb); print(done);
+  return 0;
+}

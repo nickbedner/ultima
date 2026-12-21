@@ -1,0 +1,1 @@
+i64 main() { i32* a = null; i32** p = &a; print(size(vector_load_unaligned(p,4))); return 0; }

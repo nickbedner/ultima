@@ -1,0 +1,3 @@
+bool cpu_supports(i32 x) @expression { x == 7; }
+const RESULT = cpu_supports(7);
+i64 main() { print(RESULT); print(cpu_supports(1)); return 0; }

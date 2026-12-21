@@ -1,0 +1,7 @@
+const N = 3;
+i32[N] make() { i32[N] a = {1,2,3}; return a; }
+struct pair alias pair { i32 x,y; }
+pair build() { pair p = {4,5}; return p; }
+global i32[N] data = @comptime make();
+global pair point = @comptime build();
+i64 main() { i32[N] a = @comptime make(); print(a[2]); print(data[1]); print(point.y); return 0; }

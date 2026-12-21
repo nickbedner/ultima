@@ -1,0 +1,2 @@
+include "separate.hult";
+vector u32[4] reinterpret(vector f32[4] a) @expression { bitcast(vector u32[4],a); }

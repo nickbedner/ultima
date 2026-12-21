@@ -1,0 +1,5 @@
+const N = 3;
+i32[N] data() { return 8; }
+i32 extent() { i32[N] a = data(); return a[0]; }
+i32[extent()] bigger() { return 2; }
+i64 main() { i32[8] a = bigger(); print(a[7]); return 0; }

@@ -1,0 +1,1 @@
+struct A alias A { i32 x; } struct B alias B { i32 x; } const A X = {1}; const B Y = X; i64 main() { return 0; }

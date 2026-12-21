@@ -1,0 +1,4 @@
+struct flags alias flags { bool b; char c; i8 n; f64 r; }
+const flags F = {true,'X',-5,2.5};
+const A = F.n;
+i64 main() { print(F.b); print(F.c); print(A); print(F.r); print(@comptime F.n); return 0; }

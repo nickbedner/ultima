@@ -1,0 +1,1 @@
+i64 main() { @comptime if (true) { i32 n = 1; } print(n); return 0; }

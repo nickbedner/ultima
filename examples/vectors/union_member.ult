@@ -1,0 +1,13 @@
+union overlay alias overlay {
+  u64 first;
+  vector u32[4] lanes;
+}
+i64 main() {
+  overlay data = {0};
+  vector u32[4] v = {1, 2, 3, 4};
+  data.lanes = v;
+  print(data.lanes[3]);
+  print(size(overlay));
+  print(offset(overlay, lanes));
+  return 0;
+}

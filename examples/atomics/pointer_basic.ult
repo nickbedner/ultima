@@ -1,0 +1,17 @@
+global i32 a = 17;
+global i32 b = 42;
+global align(64) i32* head = null;
+i32* read() { return atomic_load(&head, memory_order.ACQUIRE); }
+i64 main() {
+  print(read() == null);
+  atomic_store(&head, &a, memory_order.RELEASE);
+  print(*read());
+  i32* old = atomic_exchange(&head, &b, memory_order.ACQ_REL);
+  print(*old); print(*read());
+  old = atomic_compare_exchange(&head, &a, null, memory_order.ACQ_REL, memory_order.ACQUIRE);
+  print(*old); print(*read());
+  old = atomic_compare_exchange(&head, &b, null, memory_order.SEQ_CST, memory_order.SEQ_CST);
+  print(*old); print(read() == null);
+  print(atomic_exchange(&head, &a, memory_order.RELAXED) == null);
+  return 0;
+}

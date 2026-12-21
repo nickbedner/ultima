@@ -1,0 +1,5 @@
+struct padded alias padded { u8 tag; u64 number; }
+@comptime if (size(padded) >= 9 && offset(padded, number) >= 1) { const VALID = true; }
+struct later alias later { i32 a,b,c; }
+const LATER = size(later);
+i64 main() { print(VALID); print(LATER); return 0; }

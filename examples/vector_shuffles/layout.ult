@@ -1,0 +1,1 @@
+i64 main() { vector i32[4] a = {1,2,3,4}; print(size(shuffle(a,0,1))); print(size(shuffle(a,a,0,1,2,3,4,5,6,7))); return 0; }

@@ -1,0 +1,8 @@
+void inspect(i32[] a, i32[4] b) {
+  const A = size(a); const B = size(b);
+  const C = alignment(a); const D = alignment(b);
+  print(A == size(i32*)); print(B == size(i32*));
+  print(C == alignment(i32*)); print(D == alignment(i32*));
+  print(@comptime size(a[0])); print(@comptime size(b[0]));
+}
+i64 main() { i32[8] data = 0; inspect(data, data); return 0; }

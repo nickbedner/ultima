@@ -1,0 +1,1 @@
+i32 f() { thread_local i32 value = 1; return value; } const N = f(); i64 main() { return 0; }

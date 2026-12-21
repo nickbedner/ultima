@@ -1,0 +1,3 @@
+enum state : u8 { A, B }
+enum other : u8 { A, B }
+i64 main() { state x = (state)other.A; return 0; }

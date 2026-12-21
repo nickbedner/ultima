@@ -1,0 +1,2 @@
+i32 sum(i32[] a) @expression { reduce_add(vector_load_unaligned(a,4)); }
+i64 main() { i32[4] a = {1,2,3,4}; print(sum(a)); return 0; }

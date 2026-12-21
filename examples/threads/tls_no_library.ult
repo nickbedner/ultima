@@ -1,0 +1,14 @@
+const N = 4;
+thread_local i32 value = @comptime (3 + 4);
+thread_local i32[N] values = 5;
+i32 increment() {
+  align(32) thread_local i32 counter = 10;
+  counter++;
+  return counter;
+}
+i64 main() {
+  print(value); print(values[3]); print(increment()); print(increment());
+  { thread_local i32 value = 9; print(value); }
+  print(value); print(size(values));
+  return 0;
+}

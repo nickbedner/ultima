@@ -1,0 +1,10 @@
+memory_order choose() { return memory_order.ACQUIRE; }
+const memory_order READ_ORDER = choose();
+i64 main() {
+  u64 x = 7;
+  print(atomic_load(&x, READ_ORDER));
+  print(atomic_compare_exchange(&x, 7, 10, memory_order.RELEASE, memory_order.RELAXED));
+  print(atomic_compare_exchange(&x, 10, 20, memory_order.ACQUIRE, memory_order.ACQUIRE));
+  print(atomic_load(&x, @comptime choose()));
+  return 0;
+}

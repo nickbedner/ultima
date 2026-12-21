@@ -3,7 +3,7 @@
 Attributes may follow the parameter list of a function declaration, including
 an `extern` declaration. Prefix attributes remain accepted for compatibility.
 Attribute names are identifiers after `@`. Unknown or duplicate attributes
-(including across both positions) are errors. `@nodiscard` and `@expression` are supported.
+(including across both positions) are errors. `@nodiscard`, `@expression`, and `@cpu("+feature,-feature")` are supported.
 
 ```ult
 i32 initialize() @nodiscard {
@@ -56,3 +56,8 @@ to an ordinary return; it is evaluated once whenever execution reaches it.
 This is not a purity, inlining, or compile-time evaluation guarantee.
 Plain `void` functions and external declarations cannot use `@expression`.
 The attribute can be combined with `@nodiscard` in either order.
+
+## CPU specialization
+
+`@cpu` applies to function definitions only and overrides inherited native
+target features for that function. See [per-function CPU specialization](vectors.md#per-function-cpu-specialization) for the ABI restrictions and explicit dispatch contract.

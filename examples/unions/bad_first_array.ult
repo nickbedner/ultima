@@ -1,0 +1,2 @@
+union data { u8[4] a; i32 b; }
+i64 main() { return 0; }

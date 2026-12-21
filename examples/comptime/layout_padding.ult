@@ -1,0 +1,20 @@
+struct inner alias inner { u8 tag; u64 id; }
+struct outer alias outer { u8 kind; inner value; outer* next; u16 end; }
+const A = size(inner);
+const B = size(outer);
+const C = alignment(outer);
+const D = offset(inner, id);
+const E = offset(outer, value);
+const F = offset(outer, next);
+const G = offset(outer, end);
+i64 main() {
+  print(A == size(inner)); print(B == size(outer)); print(C == alignment(outer));
+  print(D == offset(inner, id)); print(E == offset(outer, value));
+  print(F == offset(outer, next)); print(G == offset(outer, end));
+  print(D >= size(u8)); print(B >= G + size(u16));
+  outer object = {0, {0, 0}, null, 0};
+  print(E == (u64)((u8*)&object.value - (u8*)&object));
+  print(F == (u64)((u8*)&object.next - (u8*)&object));
+  print(G == (u64)((u8*)&object.end - (u8*)&object));
+  return 0;
+}

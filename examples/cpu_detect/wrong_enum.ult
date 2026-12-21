@@ -1,0 +1,1 @@
+i64 main() { bool b = cpu_supports(memory_order.RELAXED); return 0; }

@@ -1,0 +1,489 @@
+# Native vectors
+
+A vector is a fixed-width numeric value, distinct from a fixed-size array and
+from a structure. Its element type and lane count are part of its type.
+
+```ultima
+vector f32[4] add(vector f32[4] a, vector f32[4] b) {
+  return a + b;
+}
+
+i64 main() {
+  vector f32[4] a = {1.0, 2.0, 3.0, 4.0};
+  vector f32[4] b = {2.0, 3.0, 4.0, 5.0};
+  vector f32[4] c = add(a, b);
+  print(c[2]);
+  c[0] = 10.0;
+  return 0;
+}
+```
+
+## Types and operations
+
+Elements may be signed or unsigned integer types (including native-sized
+integers), or `f32`/`f64` (`r32`/`r64`). Lane counts are integer literals,
+powers of two, at least two; total vector width may not exceed 512 bits.
+Boolean, character, pointer, enum, structure and vector elements are excluded.
+A braced initializer must provide exactly one scalar expression per lane.
+Each expression follows ordinary implicit scalar conversion rules.
+
+Binary operands must have identical vector types. Addition, subtraction and
+multiplication operate independently on all lanes. Floating-point vectors
+also support division. Integer vectors support bitwise AND, OR and XOR.
+Integer arithmetic wraps independently per lane at the element width.
+There is no implicit broadcasting or vector conversion.
+
+## Explicit broadcasts and conversions
+
+```ultima
+vector f32[4] factor = (vector f32[4])2.0;
+vector i16[4] counts = {1, 2, 3, 4};
+vector f32[4] values = (vector f32[4])counts;
+vector f32[4] scaled = factor * values;
+vector i32[4] truncated = (vector i32[4])scaled;
+```
+
+A cast from a numeric scalar converts the scalar to the vector element type
+and replicates it into every lane. The scalar expression executes only once.
+A cast between numeric vectors converts corresponding lanes independently;
+the lane counts must match, but element widths and signedness may differ.
+These are numeric conversions, not bit reinterpretations. Integer casts
+truncate or extend exactly like scalar casts. Float-to-integer conversions
+truncate toward zero and check every lane before conversion; NaN, infinity,
+and out-of-range results cause the existing arithmetic runtime error.
+To convert a vector to a scalar, select a lane explicitly. Casts cannot
+change the number of lanes or broadcast pointers, booleans or enums.
+Use braced constant initializers for global, persistent and thread-local
+vectors for now; vector casts and broadcasts are not compile-time values.
+
+
+Assigning one vector to another copies the value. Native Ultima functions
+can accept and return vectors by value, including across separately compiled
+units. By-value vector types in external C functions or callback signatures
+are not currently supported.
+
+## Storage and layout
+
+Vectors may be local, global, persistent, thread-local, structure members,
+non-first union members, array elements, or pointer targets. For example:
+
+```ultima
+global align(64) vector f32[4] origin = {0.0, 0.0, 0.0, 0.0};
+vector f32[4][2] values = {{1.0, 2.0, 3.0, 4.0}, {5.0, 6.0, 7.0, 8.0}};
+```
+
+A vector stored in an addressable place supports scalar lane reads and
+assignments using zero-based indexing. Lane indices are checked like array
+indices. Literal out-of-range indices are compilation errors; dynamic
+out-of-range indices cause a runtime bounds error. A lane address may be
+obtained with `&`; the ordinary pointer lifetime and alignment rules apply.
+A vector returned as a temporary must first be stored before indexing it.
+
+`size` and `alignment` use the native LLVM target layout. For example,
+`size(vector f32[4])` is 16 bytes. Alignment may depend on the target.
+Vectors are lowered to LLVM fixed-vector types; the target may use one
+SIMD instruction, several instructions, or scalar instructions. Vector width
+does not request a particular processor feature (such as AVX or AVX-512).
+
+## Comparison masks and selection
+
+```ultima
+vector f32[4] a = {1.0, 5.0, 3.0, 8.0};
+vector f32[4] b = {2.0, 4.0, 6.0, 7.0};
+mask[4] greater = a > b;
+vector f32[4] maximum = select(greater, a, b);
+```
+
+Numeric vectors of identical types support `==`, `!=`, `<`, `<=`, `>` and
+`>=`. Each comparison produces one boolean lane per input lane. Signed
+and unsigned integers compare according to their element type. Floating
+comparisons follow scalar IEEE behavior: comparisons with NaN are false
+except for `!=`, which is true. Positive and negative zero compare equal.
+
+Masks are distinct from numeric vectors and scalar booleans. Lane counts
+are literal powers of two from 2 to 64. Each lane occupies one byte (0 or
+1), and layout queries use the native LLVM target layout. A mask can be
+initialized with a braced list of booleans, copied, stored in aggregates,
+and passed to and returned from native functions. Lanes can be read and
+assigned using checked indexing. A mask lane cannot be addressed as a
+`bool*`, but a whole mask can be addressed. Use `&`, `|`, `^` and `!` for
+lane-wise AND, OR, XOR and negation. Scalar `&&`, `||` and conditions do
+not accept a mask; select a lane explicitly for a scalar boolean.
+
+`select(m, a, b)` chooses a lane from `a` when the mask lane is true and
+from `b` otherwise. Both value operands must have identical numeric vector
+or mask types, with the same lane count as `m`. All three arguments are
+evaluated once, left to right, including both value operands. It is not
+short-circuit control flow. The result must be used. A user-defined function
+or local with the name `select` shadows the intrinsic. The word `mask` is
+now reserved as a type keyword; rename old identifiers with that spelling.
+LLVM receives vector comparisons and vector selection; actual machine
+instructions depend on the target. Mask arithmetic and numeric casts to
+or from masks are not supported; `select` can explicitly map true and
+false lanes to numeric values.
+
+## Shuffling and swizzling
+
+```ultima
+vector f32[4] a = {1.0, 2.0, 3.0, 4.0};
+vector f32[4] b = {5.0, 6.0, 7.0, 8.0};
+vector f32[4] reversed = shuffle(a, 3, 2, 1, 0);
+vector f32[4] mixed = shuffle(a, b, 0, 4, 1, 5);
+vector f32[2] pair = shuffle(a, 2, 3);
+```
+
+`shuffle(a, indices...)` selects lanes from one vector. `shuffle(a, b,
+indices...)` selects lanes from the conceptual concatenation of two identical
+vector or mask types: indices `0..N-1` select the first source and `N..2*N-1`
+select the second. Indices must be nonnegative compile-time integers and may
+repeat. The count determines the result width, subject to existing vector
+and mask limits. Source expressions execute once, left to right. Indices
+never execute at runtime. The result must be used. A user-defined function
+or local named `shuffle` shadows the intrinsic. Shuffles lower to LLVM's
+native shuffle-vector operation; vector values remain runtime-only.
+
+## Horizontal reductions and dot products
+
+```ultima
+vector f32[4] a = {1.0, 2.0, 3.0, 4.0};
+vector f32[4] b = {2.0, 3.0, 4.0, 5.0};
+f32 sum = reduce_add(a);        // 10
+f32 minimum = reduce_min(a);    // 1
+f32 maximum = reduce_max(a);    // 4
+f32 product = dot(a, b);       // 40
+bool any_large = any(a > (vector f32[4])3.0);
+bool all_positive = all(a > (vector f32[4])0.0);
+```
+
+`reduce_add`, `reduce_min`, and `reduce_max` accept a numeric vector and
+return its element type. `dot` accepts two identical numeric vectors,
+multiplies corresponding lanes, and reduces the products by addition.
+Integer addition and multiplication wrap at the element width; no implicit
+widening occurs within a reduction. Signed and unsigned min/max compare
+according to the element type. Use an explicit wider vector cast first
+when a wider integer accumulator is required.
+
+Addition uses an adjacent-pair tree: four lanes reduce as
+`(a[0] + a[1]) + (a[2] + a[3])`, with the same recursive grouping for
+larger widths. Floating-point operations retain the element precision and
+are not reassociated or fused into multiply-add. Min/max propagate NaN
+(NaN payload and signaling behavior are not specified); of equal zeroes,
+min chooses negative zero if present and max chooses positive zero if
+present. Infinities compare normally.
+
+`any` and `all` accept a mask and return a scalar bool. `any` is true if
+at least one lane is true; `all` is true only if every lane is true.
+Arguments are evaluated once, left to right. Results must be used.
+User-defined functions or locals with these names shadow the intrinsics.
+Reductions use native LLVM shuffle and vector operations, with no required
+runtime library. These intrinsics are not available in the compile-time
+interpreter yet.
+
+## Current scope
+
+Vector values cannot yet execute in the compile-time evaluator or be
+`const` declarations. Mask comparisons and selection are likewise runtime-only. Layout queries on vector types and static literal
+initializers remain available. Vector integer division,
+shifts, numeric unary operators, compound assignments,
+dedicated memory-load/store
+intrinsics are not yet implemented. Existing arrays retain their original
+semantics; ordinary `vec3` and `vec4` structures are not vector types.
+
+## Explicit vector memory access
+
+```c
+align(16) f32[4] source = {1.0, 2.0, 3.0, 4.0};
+f32[4] destination = 0.0;
+vector f32[4] a = vector_load_aligned(source, 4, 16);
+vector_store_unaligned(destination, a);
+```
+
+- `vector_load_unaligned(address, lanes)`
+- `vector_load_aligned(address, lanes, alignment)`
+- `vector_store_unaligned(address, value)`
+- `vector_store_aligned(address, value, alignment)`
+
+The load result's numeric element type comes from the scalar pointer or
+array, and its width from the compile-time lane count. A store requires
+an exactly matching numeric vector, and infers the lane count from it.
+Known array bounds are checked against the full vector width. For raw
+pointers or unsized borrowed arrays the caller must guarantee accessible
+storage for all lanes; taking the address of one array element does not
+carry the remaining array bounds. Constant arrays cannot be borrowed.
+Masks and arrays of vectors are not accepted by these intrinsics.
+
+Unaligned operations use LLVM alignment 1 and permit any byte alignment.
+Aligned operations require a compile-time positive power-of-two alignment
+in bytes, at most 2^29. The specified alignment is a caller guarantee,
+not a runtime check: violating it is undefined behavior. The pointer must
+refer to valid readable or writable memory covering all lanes. These are
+ordinary, non-atomic accesses. Address and store value expressions execute
+once, in that order. No heap allocation or intermediate array is required.
+A user declaration with the same name shadows the intrinsic. Vector memory
+operations cannot execute at compile time.
+
+## Bit reinterpretation
+
+```c
+vector f32[4] a = {1.0, 2.0, 3.0, 4.0};
+vector u32[4] bits = bitcast(vector u32[4], a);
+vector u8[16] bytes = bitcast(vector u8[16], a);
+vector f32[4] roundtrip = bitcast(vector f32[4], bytes);
+u32 scalar_bits = bitcast(u32, (f32)1.0);
+```
+
+`bitcast(type, value)` reinterprets the bits of a numeric scalar or vector
+as another numeric scalar or vector of exactly the same total bit width.
+Unlike numeric casts, it performs no arithmetic conversion, rounding,
+range checks or broadcasting. Lane counts may differ. The operand is
+inferred using ordinary expression rules and evaluated once. A bare
+floating-point literal has type f64; explicitly cast it to f32 first
+when a 32-bit representation is required. Reshaping lanes follows the
+native target's endianness. The compiler uses LLVM bitcast directly.
+
+Masks, enums, pointers, arrays, structs, unions and callbacks are not
+valid bitcast operands or targets. The call spelling `bitcast(...)` is
+contextual syntax like `size(...)`, not an overloadable function call.
+Bitcasts are runtime expressions for now; compile-time evaluation and
+static storage initializers do not support them. Unevaluated layout
+queries can inspect their result type.
+
+## CPU and instruction-set selection
+
+The default target machine is unchanged: LLVM chooses the generic baseline
+for the compiler's native architecture and operating system. Wider vectors
+can be lowered to several smaller instructions when necessary. Explicit CPU
+options let the programmer select a higher instruction-set baseline:
+
+```powershell
+Ultima.exe main.ult --cpu generic
+Ultima.exe main.ult --cpu native
+Ultima.exe main.ult --cpu x86-64
+Ultima.exe main.ult --cpu x86-64-v3
+Ultima.exe main.ult --cpu x86-64 --features +avx2,+fma
+Ultima.exe main.ult --cpu native --features -avx512f
+```
+
+`generic` is equivalent to omitting `--cpu`. `native` asks LLVM for the host
+CPU name and detected feature set. The explicitly named x86-64 profiles are
+available only on x86-64 targets: `x86-64` (baseline SSE2), `x86-64-v2`
+(SSE4.2-class baseline), `x86-64-v3` (AVX2/FMA-class baseline), and
+`x86-64-v4` (core AVX-512 baseline). These profiles also require the other
+features of their respective x86-64 ISA levels, not just the examples shown.
+Arbitrary CPU model names are deliberately not accepted.
+
+`--features` accepts a comma-separated list without spaces; each name must
+start with `+` (enable) or `-` (disable). It can be used without `--cpu`.
+Explicit flags are passed after the host feature set for `native`. LLVM
+resolves feature dependencies in list order; disabling a prerequisite may
+also disable dependent features. The supported explicit feature names are:
+
+- x86-64: `sse`, `sse2`, `sse3`, `ssse3`, `sse4.1`, `sse4.2`, `avx`,
+  `avx2`, `fma`, `f16c`, `avx512f`, `avx512cd`, `avx512bw`, `avx512dq`,
+  `avx512vl`, `avx512ifma`, `avx512vbmi`, `avx512vbmi2`, `avx512vnni`,
+  `avx512bitalg`, `avx512vpopcntdq`, `avx512bf16`, `avx512fp16`.
+- AArch64: `neon`, `dotprod`, `fullfp16`, `fp16fml`, `bf16`, `i8mm`,
+  `sve`, `sve2` (fixed-width Ultima vectors; no scalable vector types).
+
+Disabling baseline SSE/SSE2 on x86-64 or NEON on AArch64 is rejected.
+Other native architectures currently support only `generic` and `native`.
+Unknown profiles, unknown feature names, malformed lists and duplicate
+options fail with a command-line diagnostic. These are deliberately limited
+lists, not all LLVM target-specific tuning switches.
+
+The selected options apply to the same target machine used for compile-time
+layout queries, file-scope conditional evaluation, and object emission.
+`--check` accepts them without emitting code. `-c`, `--depfile`, and
+`--header-cache` continue to work. Token caching remains independent of CPU
+selection. The target triple and operating system are not changed. No
+cross-compilation or runtime dispatch is introduced.
+
+**Compatibility:** Explicit CPU profiles and feature flags are promises about
+the deployment CPU and OS, not runtime hardware checks. A generated program
+can fail with an illegal instruction on an incompatible machine. Use the
+same CPU/feature options for all separately compiled Ultima objects that
+share functions or data, particularly vector-valued arguments and returns;
+vector calling conventions may differ between ISA levels. Rebuild objects
+when the options change. The C runtime and external C sources are still
+compiled using the existing linker-driver options. Enabling FMA permits
+its instruction set but does not introduce implicit fused operations or
+fast-math semantics. No automatic per-function target selection is included.
+
+## Explicit fused multiply-add
+
+`fma(a, b, c)` computes `a*b+c` with one rounding, independently for each
+lane of a floating-point vector. It also accepts scalar `f32` and `f64`:
+
+```c
+f32 fused(f32 a, f32 b, f32 c) @expression {
+  fma(a, b, c);
+}
+
+vector f32[4] fused_vector(vector f32[4] a, vector f32[4] b,
+                          vector f32[4] c) @expression {
+  fma(a, b, c);
+}
+```
+
+Typed operands must have identical floating-point types. Decimal literals
+in a scalar call adopt the precision of its typed operands; a call with
+only decimal literals has type `f64`. No implicit scalar broadcasting or
+mixed-precision conversion occurs. Explicit casts can be used to match
+operands. The arguments execute once each, left to right. The result must
+be used. A user-defined function or callable named `fma` shadows the
+intrinsic, just as with the existing vector intrinsics.
+
+The compiler emits `llvm.fma`, not `llvm.fmuladd`, so fusion is required
+rather than optional. Ordinary `a*b+c` and dot products retain their
+existing non-fused semantics, even when the target supports FMA. NaN,
+infinity, and signed-zero behavior follow the floating-point operation;
+NaN payload selection is not guaranteed. This intrinsic does not enable
+fast math, reassociation, or runtime CPU dispatch.
+
+On compatible targets, LLVM can emit native fused instructions. On a
+baseline CPU without hardware FMA, LLVM can lower the operation to scalar
+math-library calls instead. Ultima's executable linker includes `-lm` on
+POSIX; when linking compile-only Ultima objects with an external driver,
+include `-lm` where required. Windows relies on the platform C runtime.
+Hardware-specific object files must only run on compatible CPUs.
+
+FMA is currently a runtime intrinsic; compile-time evaluation and static
+initializers do not execute it. Unevaluated layout queries may inspect
+its result type.
+
+## Mathematical intrinsics
+
+The following operations preserve their operand type and apply independently to
+all lanes. They also accept scalar operands:
+
+| Intrinsic | Operation | Types |
+| --- | --- | --- |
+| `sqrt(x)` | Square root | `f32`, `f64` |
+| `abs(x)` | Absolute value | All numeric types |
+| `floor(x)` | Round toward negative infinity | `f32`, `f64` |
+| `ceil(x)` | Round toward positive infinity | `f32`, `f64` |
+| `trunc(x)` | Round toward zero | `f32`, `f64` |
+| `round(x)` | Round to nearest, ties away from zero | `f32`, `f64` |
+| `reciprocal_approx(x)` | Estimate `1/x` | `f32` only |
+| `rsqrt_approx(x)` | Estimate `1/sqrt(x)` | `f32` only |
+
+```c
+vector f32[4] a = {1.0, 4.0, 9.0, 16.0};
+vector f32[4] roots = sqrt(a);
+vector f32[4] inverse_roots = rsqrt_approx(a);
+f32 length = sqrt(dot(a, a));
+```
+
+The precise operations lower to the corresponding LLVM math intrinsics (integer
+absolute value uses compare/select with wrapping negation). Rounding functions
+return floating-point values, not integers. Floating-point `abs` clears the sign
+bit; signed integer `abs` wraps at the original width, so the minimum signed
+integer remains unchanged. Unsigned integer `abs` returns its operand. No
+fast-math flags are introduced. Decimal literals have their normal inferred
+precision (`f64`); use `sqrt((f32)4.0)` or a typed variable for `f32`.
+
+The approximate operations deliberately have a different contract. On x86-64,
+SSE reciprocal and reciprocal-square-root estimate instructions are used, in
+128-bit chunks for wider vectors. For normal finite inputs with normal results
+(the reciprocal square root also requires a positive input), the SSE estimates
+have a relative error of at most 1.5 * 2^-12. Subnormal inputs and outputs may
+be treated as zero by the hardware. Do not rely on matching exact division or
+square-root results, particular NaN payloads, or bitwise-identical results on
+different targets. On other native architectures the current fallback uses
+ordinary floating-point division, preceded by square root for `rsqrt_approx`.
+This fallback is not a hardware estimate and has not been tested on AArch64.
+Use ordinary division and `sqrt` for portable, non-approximate arithmetic.
+
+All intrinsics evaluate their operand exactly once and are `@nodiscard`.
+User-defined callables of the same names take precedence. These are runtime
+intrinsics; compile-time evaluation is not yet supported. The existing system
+math-library fallback linking applies where LLVM needs scalar math calls.
+
+## Runtime CPU feature detection
+
+`cpu_supports(feature)` returns `bool` for a `cpu_feature` value. The enum
+is built in, with an underlying `u8` representation. No header is needed.
+It is a runtime query, not a compile-time query and not a query of `--cpu`
+or `--features`. An ordinary function with the same name shadows the
+intrinsic. Unknown enum values return false. The argument is evaluated once.
+
+```c
+if (cpu_supports(cpu_feature.AVX2) && cpu_supports(cpu_feature.FMA)) {
+  // Choose a compatible implementation.
+} else {
+  // Choose a baseline implementation.
+}
+```
+
+The x86-64 implementation checks CPUID leaf availability and XGETBV only
+when XSAVE and OSXSAVE are advertised. AVX, AVX2, FMA and F16C require OS
+support for XMM and YMM state; AVX-512 additionally requires opmask and
+ZMM state and AVX512F. The feature names are `SSE`, `SSE2`, `SSE3`, `SSSE3`,
+`SSE41`, `SSE42`, `AVX`, `AVX2`, `FMA`, `F16C`, `AVX512F`, `AVX512CD`,
+`AVX512BW`, `AVX512DQ`, `AVX512VL`, `AVX512IFMA`, `AVX512VBMI`,
+`AVX512VBMI2`, `AVX512VNNI`, `AVX512BITALG`, `AVX512VPOPCNTDQ`,
+`AVX512BF16`, and `AVX512FP16`.
+
+AArch64 Linux checks OS-provided HWCAP/HWCAP2 for `NEON`, `DOTPROD`,
+`FULLFP16`, `FP16FML`, `BF16`, `I8MM`, `SVE`, and `SVE2`, when the
+platform headers expose those flags. AArch64 Windows and macOS report
+baseline NEON only; other features conservatively return false. Other
+architectures return false. x86 and ARM features are not interchangeable.
+
+The query uses the existing runtime C source; it needs no additional
+library. External hosts linking object files which use the intrinsic must
+provide `rt_cpu_supports` from the runtime. There is no mutable cache or
+initialization requirement. Because CPUID is expensive, query once during
+initialization or outside hot loops, rather than once per SIMD operation.
+On heterogeneous x86 systems, results describe the executing logical CPU;
+callers must ensure their chosen features are available on every CPU where
+specialized code may execute (or control affinity).
+
+A positive query for one feature is not a guarantee of an entire compiler
+CPU profile or its other features. Check every required feature, and keep
+the dispatch code and baseline implementation compiled for the baseline ISA.
+Compiling the whole executable with `--cpu native` or `+avx2` may introduce
+unsupported instructions before the query runs. Cross-profile objects must
+not exchange vector values by value if their ABIs differ.
+
+## Per-function CPU specialization
+
+Use `@cpu("+avx2,+fma")` on a function definition to override the compilation
+unit's feature flags for that function only. The CPU profile and global feature
+flags are inherited; the attribute's flags are appended as overrides. The
+same native feature allowlist and baseline restrictions as `--features`
+apply. For a portable executable, keep the unit at its portable default.
+
+```ult
+void add_baseline(f32* a, f32* b, f32* out) {
+  vector_store_unaligned(out, vector_load_unaligned(a, 8) +
+                             vector_load_unaligned(b, 8));
+}
+
+void add_avx2(f32* a, f32* b, f32* out) @cpu("+avx2") {
+  vector_store_unaligned(out, vector_load_unaligned(a, 8) +
+                             vector_load_unaligned(b, 8));
+}
+
+void add(f32* a, f32* b, f32* out) {
+  if (cpu_supports(cpu_feature.AVX2)) add_avx2(a, b, out);
+  else add_baseline(a, b, out);
+}
+```
+
+There is no implicit runtime feature check or automatic dispatch. The caller
+must ensure all effective feature requirements (including inherited features)
+are available. The attribute is not a CPU affinity guarantee. LLVM receives
+function-level target attributes and `noinline` to preserve dispatch boundaries.
+
+Specialized functions accept and return scalar or pointer values only; borrowed
+array parameters are pointers. Calls from a specialized function likewise cannot
+pass or return vectors, masks, or aggregates by value. This conservative rule
+avoids CPU-dependent calling conventions. Local vector values, intrinsics, and
+pointer-based access are allowed. Header prototypes omit `@cpu`; only definitions
+carry the attribute. `main`, extern declarations and callback type declarations
+cannot be annotated. Specialized functions cannot execute at compile time.
+
+Disabling a feature with `@cpu("-avx2,-avx")` can narrow a function's ISA, but
+cannot make a globally specialized executable portable: other functions still
+inherit the global profile. Feature dependencies are resolved by LLVM.

@@ -1,0 +1,2 @@
+const A = fma(1.0,2.0,3.0);
+i64 main() {  return 0; }

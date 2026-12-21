@@ -1,0 +1,5 @@
+union value alias value { u32 integer; f32 real; u8[4] bytes; }
+void set(u8[4] a) { a[3] = 99; }
+i64 main() { union value v = {0}; union value* p = &v;
+  p->real = 1.0; print(v.integer); set(p->bytes); print(v.bytes[3]);
+  u32* q = &p->integer; q[0] = 1073741824; print(v.real); return 0; }

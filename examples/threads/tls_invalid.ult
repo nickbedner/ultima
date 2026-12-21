@@ -1,0 +1,9 @@
+include "../../lib/thread.hult";
+
+i64 main() {
+  tls_key key = {0,0}; void* value = null;
+  print(tls_create(null)); print(tls_get(&key,&value)); print(tls_set(&key,null)); print(tls_destroy(&key));
+  print(tls_create(&key)); print(tls_create(&key)); print(tls_get(&key,null));
+  print(tls_destroy(&key)); print(tls_destroy(&key));
+  return 0;
+}

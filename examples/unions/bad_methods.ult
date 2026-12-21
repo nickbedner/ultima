@@ -1,0 +1,2 @@
+union data alias data { i32 a; i32 get() { return a; } }
+i64 main() { return 0; }

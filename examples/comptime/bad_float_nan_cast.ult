@@ -1,2 +1,2 @@
 f64 divide(f64 a, f64 b) @expression { a / b; }
-i64 main() { print(comptime((i32)divide(0.0, 0.0))); return 0; }
+i64 main() { print(@comptime ((i32)divide(0.0, 0.0))); return 0; }

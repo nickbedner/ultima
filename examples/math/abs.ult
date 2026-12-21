@@ -1,0 +1,1 @@
+i64 main() { f32 x = -2.5; i32 i = -7; u32 u = 8; print(abs(x)); print(abs(i)); print(abs(u)); vector i32[4] a = {-1,2,-3,4}; vector i32[4] b = abs(a); print(reduce_add(b)); return 0; }

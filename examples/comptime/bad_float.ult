@@ -1,1 +1,1 @@
-i64 main() { print(comptime((i8)128.0)); return 0; }
+i64 main() { print(@comptime ((i8)128.0)); return 0; }

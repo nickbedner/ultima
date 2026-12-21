@@ -1,0 +1,5 @@
+struct point alias point { i32 x,y; }
+const point[2] P = {{1,2},{3,4}};
+@comptime if (P[1].y == 4) { const N = P[0].x; }
+@comptime if (N == 1) { global point data = P[1]; }
+i64 main() { print(data.x); print(P[0].y); return 0; }

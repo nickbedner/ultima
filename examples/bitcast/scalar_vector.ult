@@ -1,0 +1,1 @@
+i64 main() { u64 a = 4294967297; vector u32[2] b = bitcast(vector u32[2],a); print(b[0]); print(b[1]); print(bitcast(u64,b)); return 0; }

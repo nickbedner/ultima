@@ -1,4 +1,4 @@
 i64 main() {
-  bool wrong = comptime(1 + 2);
+  bool wrong = @comptime (1 + 2);
   return 0;
 }
