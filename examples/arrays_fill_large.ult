@@ -1,0 +1,8 @@
+i64 main() {
+  i32[100000] values = 50;
+  print(values[99999]);
+  values = -7;
+  print(values[0]);
+  print(values[99999]);
+  return 0;
+}

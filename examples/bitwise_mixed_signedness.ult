@@ -1,0 +1,1 @@
+i64 main() { i64 a = -1; u64 b = 1; print(a & b); return 0; }

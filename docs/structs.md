@@ -1,50 +1,99 @@
 # Structs
 
 Struct tags and aliases are different namespaces. A declaration without an alias
-must use `struct S`. An optional alias enables a bare name:
+must use `struct S`. An optional alias enables a bare type name:
 
 ```c
-struct Player alias Player {
-  i32 health;
-  str name;
+struct vec3 alias vec3 {
+  r32 x;
+  r32 y;
+  r32 z;
 };
+
+struct Player alias Player {
+  str name;
+  vec3 position;
+};
+
+Player hero = {"Hero", {1.0, 2.0, 3.0}};
 ```
 
-## Values
+## Nested structs
 
-Structs are nominal value types. Copying, passing and returning a struct copies its
-fields; mutating the copy does not change the original.
+A struct can contain another named struct. Fields use the same tag/alias rules
+as variables. Nested values can be initialized with nested ordered braces,
+or by copying another value of the exact nominal type. Forward definitions work:
 
 ```c
-Player heal(Player p) {
-  p.health = p.health + 25;
-  return p;
-}
+struct Player { struct Position position; };
+struct Position { i32 x; i32 y; };
+```
 
-i64 main() {
-  Player original = {75, "Hero"};
-  Player updated = heal(original);
-  print(original.health); // 75
-  print(updated.health);  // 100
-  return 0;
+Read and write members with chained access, e.g. `player.position.x`.
+Structs may not directly or indirectly contain themselves **by value**.
+That would require an infinitely large memory layout. A pointer field, however,
+can refer to its own type or another type declared later.
+
+## Arrays of structs
+
+Array sizes remain part of the type, not the variable name:
+
+```c
+vec3[2] positions = {{1.0, 2.0, 3.0}, {4.0, 5.0, 6.0}};
+positions[0].x = 10.0;
+vec3 copy = positions[0];
+positions[1] = copy;
+```
+
+Without an alias, write `struct vec3[2] positions = { ... };`.
+Owned arrays are local and fixed-size. Braced initializer lists must contain
+exactly the declared number of elements. Bounded arrays check dynamic indices.
+Arrays of structs support whole-array copies, scalar fills with a struct value, and borrowed function parameters; see [Arrays and pointers](arrays.md).
+
+## Value semantics
+
+Structs are nominal value types. Copying, passing, and returning a struct copies
+all of its fields. Struct members of other structs are copied by value too.
+Immutable `str` fields copy references to static UTF-8 text.
+
+Structs cannot be printed directly or used in numeric arithmetic. Print
+individual fields instead. Field compound assignments (`p.health += 1`),
+array fields inside structs, arbitrary aggregate equality, and member-access
+chaining on function call results are not implemented yet.
+
+## Pointer fields and recursive structs
+
+```c
+struct Node alias Node {
+  i32 value;
+  Node* next;
+};
+
+Node tail = {20, null};
+Node head = {10, &tail};
+Node* current = &head;
+while (current != null) {
+  print(current->value);
+  current = current->next;
 }
 ```
 
-Without an alias, use `struct Player` in variables, parameters and returns.
-An alias can differ from the tag (`struct Private alias Public { ... };`);
-`struct Private` and `Public` name the *same* type.
+A pointer field can be initialized or assigned from a compatible raw pointer,
+array, address, or `null`. Use `.` for a struct value and `->` for a raw
+pointer to a struct. Member chains can mix both operators, as in
+`head.next->value`. Pointers to primitive types also work as fields.
+Only value-containment cycles are invalid; pointer links do not recursively
+embed their target. The compiler checks nominal pointee types and the usual
+struct tag/alias rules.
 
-Structs initialize with ordered braces (`Player p = {75, "Hero"};`) or another
-struct value of the same nominal type (`Player copy = p;`). Whole-struct
-assignment is supported (`copy = updated;`). Parameters are passed by value,
-and struct-returning functions may be nested in calls.
+Copying a struct copies each pointer address, not the pointed-to object. The
+copies can therefore refer to the same object. Reassigning a pointer field in
+one copy does not reassign the field in the other copy.
 
-Struct values cannot be printed directly or used in arithmetic. Field access
-uses `variable.field`; field assignment uses `variable.field = expression;`.
-
-## Current limitations
-
-Nested struct fields, array fields, and arrays of structs are not implemented.
-Struct equality and ordering, member-access chaining on call results, and
-compound field assignments (`p.health += 1`) are not implemented. Arrays still
-have their separate fixed-size, local-only semantics.
+Raw pointers can compare for equality or inequality with a compatible raw
+pointer or `null`. Dereferences and pointer arithmetic are unchecked. Null,
+dangling, and out-of-range accesses are not valid. Do not use a pointer after
+its target's lifetime ends. There is no automatic allocation or lifetime
+tracking. Pointer fields can have multiple levels of indirection, and
+functions can return pointers. Compound field updates and heap allocation
+remain unsupported. See [Arrays and pointers](arrays.md).

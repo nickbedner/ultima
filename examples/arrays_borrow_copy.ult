@@ -1,0 +1,11 @@
+void copy(i32[3] dest, i32[3] src) { dest = src; }
+i64 main() {
+  i32[4] a = 1;
+  i32[4] b = 9;
+  copy(a, b);
+  copy(a, a);
+  print(a[0]);
+  print(a[2]);
+  print(a[3]);
+  return 0;
+}

@@ -1,0 +1,20 @@
+struct vec3 alias vec3 {
+  r32 x;
+  r32 y;
+  r32 z;
+};
+struct Player alias Player {
+  str name;
+  vec3 position;
+  i32 health;
+};
+i64 main() {
+  Player original = {"Hero", {1.5, 2.5, 3.5}, 100};
+  Player copy = original;
+  copy.position.x = 10.25;
+  print(original.position.x);
+  print(copy.position.x);
+  print(copy.position.z);
+  print(copy.health);
+  return 0;
+}

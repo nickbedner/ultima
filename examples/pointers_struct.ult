@@ -1,0 +1,9 @@
+struct P alias P { i32 x; };
+void change(P* p) { p++; p[0].x = 55; }
+i64 main() {
+  P[2] a = {{1}, {2}};
+  change(a);
+  print(a[0].x);
+  print(a[1].x);
+  return 0;
+}

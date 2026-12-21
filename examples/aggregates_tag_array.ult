@@ -1,0 +1,2 @@
+struct vec3 { i32 x; i32 y; };
+i64 main(){ struct vec3[2] a={{1,2},{3,4}}; print(a[0].y); print(a[1].x); return 0; }

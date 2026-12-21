@@ -1,0 +1,1 @@
+void* identity(void* p) { return p; } i64 main() { i32 value = 8; void* raw = identity((void*)&value); i32* typed = (i32*)raw; *typed = 42; print(value); print(raw == (void*)typed); return 0; }

@@ -1,0 +1,2 @@
+extern i32 f(i32[4] x);
+i64 main() { i32[3] x = 0; print(f(x)); return 0; }

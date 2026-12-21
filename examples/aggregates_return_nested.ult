@@ -1,0 +1,13 @@
+struct Position alias Position { i32 x; i32 y; };
+struct Entity alias Entity { Position position; };
+Position get_position(Entity e) { return e.position; }
+Entity make(i32 x) { Entity e = {{x, 12}}; return e; }
+i64 main() {
+  Entity e = make(7);
+  Position p = get_position(e);
+  p.x = 100;
+  print(e.position.x);
+  print(p.x);
+  print(e.position.y);
+  return 0;
+}

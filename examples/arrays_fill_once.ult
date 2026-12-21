@@ -1,0 +1,8 @@
+i32 sample() { print(99); return 7; }
+i64 main() {
+  i32[3] a = sample();
+  print(a[2]);
+  a = sample();
+  print(a[0]);
+  return 0;
+}

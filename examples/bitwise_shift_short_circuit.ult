@@ -1,0 +1,1 @@
+i64 main() { i32 count = 32; bool result = false && ((1 << count) == 0); print(result); return 0; }

@@ -1,0 +1,3 @@
+struct Owner alias Owner { Body child; };
+i64 main(){ Owner a={{7}}; print(a.child.value); return 0; }
+struct Underlying alias Body { i32 value; };

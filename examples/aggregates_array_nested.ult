@@ -1,0 +1,3 @@
+struct Coords alias Coords { i32 x; i32 y; };
+struct Entity alias Entity { Coords position; str name; };
+i64 main(){ Entity[2] entities={{{1,2},"a"},{{3,4},"b"}}; print(entities[0].position.x); print(entities[1].position.y); entities[0].position.x=50; print(entities[0].position.x); print(entities[1].name); return 0; }

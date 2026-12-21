@@ -1,0 +1,10 @@
+struct A { struct B* b; i32 x; };
+struct B { struct A* a; i32 y; };
+i64 main() {
+  struct A a = {null, 7};
+  struct B b = {&a, 8};
+  a.b = &b;
+  print(a.b->a->x);
+  print(b.a->b->y);
+  return 0;
+}

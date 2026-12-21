@@ -1,0 +1,14 @@
+void set(i32* p) { *p = 7; }
+void set_index(i32[] p) { p[0] = 9; }
+i64 main() {
+  i32 x = 0;
+  set(&x);
+  print(x);
+  i32[3] a = 0;
+  i32* p = &a[1];
+  set(p);
+  set_index(p + 1);
+  print(a[1]);
+  print(a[2]);
+  return 0;
+}

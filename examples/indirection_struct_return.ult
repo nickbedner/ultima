@@ -1,0 +1,1 @@
+struct Node alias Node { i32 value; Node* next; }; Node* identity(Node* p) { return p; } i64 main() { Node n = {5,null}; Node* p = identity(&n); identity(p)->value = 12; print(identity(p)->value); return 0; }

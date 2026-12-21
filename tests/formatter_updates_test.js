@@ -31,6 +31,11 @@ const cases = [
   ['bool b=!true;', 'bool b = !true;'],
   ['bool b=!!ready;', 'bool b = !!ready;'],
   ['a!=b', 'a != b'],
+  ['usize n=1<<3;', 'usize n = 1 << 3;'],
+  ['n>>=2;', 'n >>= 2;'],
+  ['n|=4;', 'n |= 4;'],
+  ['n^=1;', 'n ^= 1;'],
+  ['n&=3;', 'n &= 3;'],
   ['if(!ready||done)', 'if(!ready || done)']
 ];
 for (const [input, expected] of cases) {

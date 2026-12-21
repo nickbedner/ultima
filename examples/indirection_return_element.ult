@@ -1,0 +1,1 @@
+i32* get_element(i32[] values, i32 index) { return &values[index]; } i64 main() { i32[4] values = {10,20,30,40}; i32* p = get_element(values, 2); *p = 99; print(values[2]); print(*get_element(values, 1)); get_element(values, 0)[3] = 55; print(get_element(values, 0)[3]); return 0; }

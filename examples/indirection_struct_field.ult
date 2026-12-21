@@ -1,0 +1,1 @@
+struct Ref alias Ref { i32** p; }; i64 main() { i32 n = 6; i32* p = &n; Ref r = {&p}; print(**r.p); r.p = null; print(r.p == null); return 0; }

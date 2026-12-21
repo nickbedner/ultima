@@ -40,5 +40,6 @@ Comparisons use IEEE-754 behavior: comparisons involving NaN are false, except
 unlike the existing checked integer division semantics. Floating-point overflow
 checks for arithmetic operations are not yet implemented.
 
-Explicit casts, `r32`/`r64` suffixes, floating remainder and bitwise
-floating-point operations are not implemented yet.
+Explicit numeric casts are available; see [Memory primitives](memory-primitives.md).
+`r32`/`r64` suffixes, floating remainder and bitwise floating-point operations
+are not implemented yet.

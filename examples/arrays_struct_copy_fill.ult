@@ -1,0 +1,12 @@
+struct Point alias Point { i32 x; i32 y; };
+i64 main() {
+  Point p = {3, 4};
+  Point[3] points = p;
+  Point[3] copy = points;
+  points[0].x = 8;
+  copy = points;
+  points = p;
+  print(copy[0].x);
+  print(points[0].x);
+  return 0;
+}

@@ -1,0 +1,1 @@
+void rebind(void** target, void* source) { *target = source; } i64 main() { i32 n = 7; void* p = null; void** pp = &p; rebind(pp, (void*)&n); print(*(i32*)*pp); pp++; pp--; print(*pp == p); return 0; }

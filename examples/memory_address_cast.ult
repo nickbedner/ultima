@@ -1,0 +1,1 @@
+i64 main() { i32[3] a = {11,22,33}; u64 address = (u64)a; i32* p = (i32*)(address + sizeof(i32)); print(*p); void* raw = (void*)a; print(((i32*)raw)[2]); return 0; }

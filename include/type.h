@@ -21,6 +21,17 @@ enum TypeKind {
   TYPE_STRUCT
 };
 
+// The compiler currently emits native-target code only.
+#if UINTPTR_MAX == UINT64_MAX
+#define TYPE_USIZE TYPE_U64
+#define TYPE_ISIZE TYPE_I64
+#elif UINTPTR_MAX == UINT32_MAX
+#define TYPE_USIZE TYPE_U32
+#define TYPE_ISIZE TYPE_I32
+#else
+#error Unsupported native pointer width
+#endif
+
 static inline b8 type_is_signed(enum TypeKind type) {
   return type == TYPE_I8 || type == TYPE_I16 ||
          type == TYPE_I32 || type == TYPE_I64;

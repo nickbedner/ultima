@@ -42,8 +42,12 @@ void rt_print_bool(i32 value) {
 void rt_arithmetic_error(i32 reason) {
   if (reason == 1)
     fputs("runtime error: division by zero\n", stderr);
-  else
+  else if (reason == 2)
     fputs("runtime error: signed division overflow\n", stderr);
+  else if (reason == 4)
+    fputs("runtime error: shift count out of range\n", stderr);
+  else
+    fputs("runtime error: floating-point cast out of range\n", stderr);
   exit(1);
 }
 

@@ -1,0 +1,10 @@
+struct Node alias Node { i32 value; Node* next; };
+i64 main() {
+  Node a = {1, null}; Node b = {2, null};
+  Node* p = &a; Node* q = &a;
+  print(p == q); print(p != &b);
+  print(null != p); print(null == a.next);
+  q = null; print(p != q); print(q == null);
+  print(p == &a && q == null);
+  return 0;
+}

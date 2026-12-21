@@ -1,0 +1,2 @@
+struct S alias S { i32 x; };
+i64 main(){ S[3] values={{10},{20},{30}}; for(i32 i=0;i<3;i++) print(values[i].x); return 0; }

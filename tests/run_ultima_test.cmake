@@ -10,8 +10,16 @@ endforeach()
 file(MAKE_DIRECTORY "${WORK_DIR}")
 set(program "${WORK_DIR}/program${EXE_SUFFIX}")
 
+set(link_args)
+if(DEFINED LINK_FILE)
+  list(APPEND link_args --link "${LINK_FILE}")
+endif()
+if(DEFINED LINK_LIBRARY)
+  list(APPEND link_args --library "${LINK_LIBRARY}")
+endif()
+
 execute_process(
-  COMMAND "${ULTIMA_COMPILER}" "${ULTIMA_SOURCE}" -o "${program}"
+  COMMAND "${ULTIMA_COMPILER}" "${ULTIMA_SOURCE}" -o "${program}" ${link_args}
   WORKING_DIRECTORY "${WORK_DIR}"
   RESULT_VARIABLE compile_result
   OUTPUT_VARIABLE compile_output

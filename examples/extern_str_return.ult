@@ -1,0 +1,2 @@
+extern str f();
+i64 main() { return 0; }

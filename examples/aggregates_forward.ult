@@ -1,0 +1,3 @@
+struct Outer alias Outer { struct Inner nested; };
+struct Inner alias Inner { i32 x; };
+i64 main(){ Outer o={{42}}; print(o.nested.x); o.nested.x=99; print(o.nested.x); return 0; }

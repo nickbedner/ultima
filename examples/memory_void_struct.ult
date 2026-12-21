@@ -1,0 +1,1 @@
+struct Node alias Node { i32 n; void* p; }; i64 main() { i32 value = 7; Node n = {5, (void*)&value}; void* raw = (void*)&n; Node* ptr = (Node*)raw; print(ptr->n); print(*(i32*)ptr->p); struct Node* other = (struct Node*)raw; print(other == ptr); return 0; }

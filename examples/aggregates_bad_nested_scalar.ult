@@ -1,0 +1,1 @@
+struct Inner alias Inner { i32 a; }; struct Outer alias Outer { Inner item; }; i64 main(){ Outer o={true}; return 0; }

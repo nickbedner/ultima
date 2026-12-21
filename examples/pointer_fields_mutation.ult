@@ -1,0 +1,12 @@
+struct Node alias Node { i32 value; Node* next; };
+void set_next(Node* node, Node* next) { node->next = next; }
+i64 main() {
+  Node a = {1, null};
+  Node b = {2, null};
+  set_next(&a, &b);
+  a.next->value = 9;
+  print(b.value);
+  a.next = null;
+  print(a.next == null);
+  return 0;
+}

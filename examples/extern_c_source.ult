@@ -1,0 +1,23 @@
+struct Pair alias Pair { i32 x; i32 y; };
+extern i32 ffi_sum(i32[3] values);
+extern void ffi_set(Pair* p, i32 x);
+extern i32* ffi_second(i32[] values);
+extern void ffi_rebind(i32** p, i32* value);
+extern r64 ffi_mixed(r32 a, r64 b, u64 c);
+extern u64 ffi_wide(u64 value);
+i64 main() {
+  i32[4] values = {1, 2, 3, 4};
+  print(ffi_sum(values));
+  Pair p = {10, 20};
+  ffi_set(&p, 90);
+  print(p.x);
+  i32* q = ffi_second(values);
+  *q = 80;
+  print(values[1]);
+  ffi_rebind(&q, &values[3]);
+  *q = 70;
+  print(values[3]);
+  print(ffi_mixed(1.5, 2.5, 3));
+  print(ffi_wide(18446744073709551615));
+  return 0;
+}

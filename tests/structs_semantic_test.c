@@ -22,6 +22,9 @@ int main(void) {
   assert(valid("struct S alias S { i32 x; }; S copy(S s){ return s; } i64 main(){ S a={1}; S b=copy(a); a=b; return 0; }"));
   assert(valid("struct S { i32 x; }; struct S copy(struct S s){ return s; } i64 main(){ struct S a={1}; struct S b=copy(a); return 0; }"));
   assert(!valid("struct S alias S { i32 x; }; struct T alias T { i32 x; }; i64 main(){ S s={1}; T t={2}; s=t; return 0; }"));
+  assert(valid("struct P alias P { i32 x; }; struct H alias H { P p; }; i64 main(){ H h={{1}}; h.p.x=3; print(h.p.x); return 0; }"));
+  assert(valid("struct P alias P { i32 x; }; i64 main(){ P[2] a={{1},{2}}; print(a[1].x); return 0; }"));
+  assert(!valid("struct P alias P { P p; }; i64 main(){ return 0; }"));
   puts("Struct semantic tests passed");
   return 0;
 }

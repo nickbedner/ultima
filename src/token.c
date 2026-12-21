@@ -83,6 +83,10 @@ static struct Token identifier(struct Lexer* l) {
     return make_token(l, TOK_U32);
   if (match_keyword(l->start, length, "u64"))
     return make_token(l, TOK_U64);
+  if (match_keyword(l->start, length, "usize"))
+    return make_token(l, TOK_USIZE);
+  if (match_keyword(l->start, length, "isize"))
+    return make_token(l, TOK_ISIZE);
   if (match_keyword(l->start, length, "r32"))
     return make_token(l, TOK_R32);
   if (match_keyword(l->start, length, "r64"))
@@ -97,10 +101,16 @@ static struct Token identifier(struct Lexer* l) {
     return make_token(l, TOK_STR);
   if (match_keyword(l->start, length, "bool"))
     return make_token(l, TOK_BOOL);
+  if (match_keyword(l->start, length, "sizeof"))
+    return make_token(l, TOK_SIZEOF);
+  if (match_keyword(l->start, length, "alignof"))
+    return make_token(l, TOK_ALIGNOF);
   if (match_keyword(l->start, length, "void"))
     return make_token(l, TOK_VOID);
   if (match_keyword(l->start, length, "true"))
     return make_token(l, TOK_TRUE);
+  if (match_keyword(l->start, length, "null"))
+    return make_token(l, TOK_NULL);
   if (match_keyword(l->start, length, "false"))
     return make_token(l, TOK_FALSE);
   if (match_keyword(l->start, length, "if"))
@@ -119,6 +129,8 @@ static struct Token identifier(struct Lexer* l) {
     return make_token(l, TOK_RETURN);
   if (match_keyword(l->start, length, "struct"))
     return make_token(l, TOK_STRUCT);
+  if (match_keyword(l->start, length, "extern"))
+    return make_token(l, TOK_EXTERN);
   if (match_keyword(l->start, length, "alias"))
     return make_token(l, TOK_ALIAS);
 
@@ -256,7 +268,8 @@ struct Token next_token(struct Lexer* l) {
         advance(l);
         return make_token(l, TOK_AND_AND);
       }
-      break;
+      if (peek(l) == '=') { advance(l); return make_token(l, TOK_AND_EQUAL); }
+      return make_token(l, TOK_AMPERSAND);
     }
 
     case '|': {
@@ -264,10 +277,23 @@ struct Token next_token(struct Lexer* l) {
         advance(l);
         return make_token(l, TOK_OR_OR);
       }
-      break;
+      if (peek(l) == '=') { advance(l); return make_token(l, TOK_OR_EQUAL); }
+      return make_token(l, TOK_PIPE);
     }
 
+    case '^': {
+      if (peek(l) == '=') { advance(l); return make_token(l, TOK_XOR_EQUAL); }
+      return make_token(l, TOK_CARET);
+    }
+
+    case '~': return make_token(l, TOK_TILDE);
+
     case '<': {
+      if (peek(l) == '<') {
+        advance(l);
+        if (peek(l) == '=') { advance(l); return make_token(l, TOK_SHIFT_LEFT_EQUAL); }
+        return make_token(l, TOK_SHIFT_LEFT);
+      }
       if (peek(l) == '=') {
         advance(l);
         return make_token(l, TOK_LESS_EQUAL);
@@ -276,6 +302,11 @@ struct Token next_token(struct Lexer* l) {
     }
 
     case '>': {
+      if (peek(l) == '>') {
+        advance(l);
+        if (peek(l) == '=') { advance(l); return make_token(l, TOK_SHIFT_RIGHT_EQUAL); }
+        return make_token(l, TOK_SHIFT_RIGHT);
+      }
       if (peek(l) == '=') {
         advance(l);
         return make_token(l, TOK_GREATER_EQUAL);
@@ -296,6 +327,10 @@ struct Token next_token(struct Lexer* l) {
     }
 
     case '-': {
+      if (peek(l) == '>') {
+        advance(l);
+        return make_token(l, TOK_ARROW);
+      }
       if (peek(l) == '-') {
         advance(l);
         return make_token(l, TOK_MINUS_MINUS);

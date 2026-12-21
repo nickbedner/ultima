@@ -1,0 +1,7 @@
+extern i32 abs(i32 value);
+extern usize strlen(str text);
+i64 main() {
+  print(abs(-42));
+  print(strlen("hello"));
+  return 0;
+}

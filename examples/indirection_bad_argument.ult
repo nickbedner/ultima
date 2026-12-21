@@ -1,0 +1,1 @@
+void f(i32** p) {} i64 main() { i32* p = null; f(p); return 0; }

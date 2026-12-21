@@ -1,0 +1,1 @@
+void f(i32[2] a) {} void g(i32* a) { f(a); } i64 main(){ return 0; }

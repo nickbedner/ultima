@@ -17,12 +17,19 @@ enum BinaryOp {
   BIN_LESS,
   BIN_LESS_EQUAL,
   BIN_GREATER,
-  BIN_GREATER_EQUAL
+  BIN_GREATER_EQUAL,
+  BIN_BIT_AND,
+  BIN_BIT_OR,
+  BIN_BIT_XOR,
+  BIN_SHIFT_LEFT,
+  BIN_SHIFT_RIGHT
 };
 
 enum UnaryOp {
   UN_NEGATE,
-  UN_LOGICAL_NOT
+  UN_LOGICAL_NOT,
+  UN_ADDRESS_OF,
+  UN_BIT_NOT
 };
 
 enum AssignOp {
@@ -33,8 +40,29 @@ enum AssignOp {
   ASSIGN_DIV,
   ASSIGN_MOD,
   ASSIGN_INC,
-  ASSIGN_DEC
+  ASSIGN_DEC,
+  ASSIGN_BIT_AND,
+  ASSIGN_BIT_OR,
+  ASSIGN_BIT_XOR,
+  ASSIGN_SHIFT_LEFT,
+  ASSIGN_SHIFT_RIGHT
 };
+
+static inline b8 binary_is_bitwise(enum BinaryOp op) {
+  return op >= BIN_BIT_AND && op <= BIN_SHIFT_RIGHT;
+}
+
+static inline b8 binary_is_shift(enum BinaryOp op) {
+  return op == BIN_SHIFT_LEFT || op == BIN_SHIFT_RIGHT;
+}
+
+static inline b8 assign_is_bitwise(enum AssignOp op) {
+  return op >= ASSIGN_BIT_AND && op <= ASSIGN_SHIFT_RIGHT;
+}
+
+static inline b8 assign_is_shift(enum AssignOp op) {
+  return op == ASSIGN_SHIFT_LEFT || op == ASSIGN_SHIFT_RIGHT;
+}
 
 enum ASTKind {
   AST_INT,
@@ -42,6 +70,7 @@ enum ASTKind {
   AST_BOOL,
   AST_CHAR,
   AST_STRING,
+  AST_NULL,
   AST_IDENT,
   AST_INDEX,
   AST_UNARY,
@@ -50,6 +79,7 @@ enum ASTKind {
   AST_ARRAY_DECL,
   AST_INDEX_ASSIGN,
   AST_STRUCT_VAR_DECL,
+  AST_STRUCT_LITERAL,
   AST_FIELD,
   AST_FIELD_ASSIGN,
   AST_ASSIGN,
@@ -61,13 +91,19 @@ enum ASTKind {
   AST_BREAK,
   AST_CONTINUE,
   AST_BLOCK,
-  AST_FUNCTION
+  AST_FUNCTION,
+  AST_SIZEOF,
+  AST_ALIGNOF,
+  AST_CAST
 };
 
 struct StructField {
   char* name;
   enum TypeKind type;
   struct SourceSpan span;
+  char* struct_name;
+  b8 struct_tagged;
+  i64 is_pointer; // Number of pointer indirections (zero for a value).
 };
 
 struct StructDef {
@@ -79,7 +115,23 @@ struct StructDef {
   struct StructDef* next;
 };
 
+// Positive lengths represent fixed array bounds. Nonpositive values encode
+// scalar and borrowed pointer shapes.
+enum ArrayShape {
+  ARRAY_SCALAR = 0,
+  ARRAY_UNSIZED = -1,
+  ARRAY_RAW_POINTER = -2
+};
+
+// Raw pointer shapes encode depth as -(depth + 1).
+static inline b8 shape_is_pointer(i64 shape) { return shape <= ARRAY_RAW_POINTER; }
+static inline i64 shape_deref(i64 shape) {
+  return shape < ARRAY_RAW_POINTER ? shape + 1 : ARRAY_SCALAR;
+}
+static inline i64 shape_pointer(i64 depth) { return depth ? -depth - 1 : ARRAY_SCALAR; }
+
 struct Parameter {
+  i64 array_length;
   enum TypeKind type;
   char* name;
   struct SourceSpan span;
@@ -118,16 +170,21 @@ struct Ast {
     // AST_INDEX
     struct {
       char* name;
+      struct Ast* base;
       struct Ast* offset;
+      b8 arrow_deref;
     } index;
 
     // AST_ARRAY_DECL
     struct {
       enum TypeKind type;
       char* name;
-      int length;
+      i64 length;
+      struct Ast* initializer; // Scalar fill, array copy, or raw pointer initializer
       struct Ast** values;
       int value_count;
+      char* struct_name;
+      b8 tagged;
     } array_decl;
 
     // Named struct declaration with ordered field initializer values.
@@ -140,25 +197,40 @@ struct Ast {
       struct Ast* value;
     } struct_var;
 
-    // Field access: local.field
+    // Field access is recursive: player.position.x or players[i].position.x.
     struct {
-      char* object;
+      struct Ast* base;
       char* field;
     } field;
 
-    // Field assignment: local.field = expression
     struct {
-      char* object;
+      struct Ast* base;
       char* field;
       struct Ast* value;
     } field_assign;
 
+    // Ordered aggregate literal; checked against its declared struct type.
+    struct {
+      struct Ast** values;
+      int count;
+    } struct_literal;
+
     // AST_INDEX_ASSIGN
     struct {
       char* name;
+      struct Ast* base;
       struct Ast* offset;
       struct Ast* value;
     } index_assign;
+
+    // Type queries and explicit casts.
+    struct {
+      enum TypeKind type;
+      char* struct_name;
+      b8 tagged;
+      i64 shape;
+      struct Ast* operand;
+    } type_expr;
 
     // AST_UNARY
     struct {
@@ -228,11 +300,13 @@ struct Ast {
     struct {
       char* name;
       enum TypeKind return_type;
+      i64 return_shape;
       char* return_struct_name;
       b8 return_struct_tagged;
       struct Parameter* parameters;
       int parameter_count;
       struct Ast* body;
+      b8 is_external;
       struct Ast* next;
       struct StructDef* struct_defs;
     } function;

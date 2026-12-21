@@ -1,0 +1,10 @@
+void fill(i32[3] a) { a = 8; }
+void forward(i32[4] a) { fill(a); }
+i64 main() {
+  i32[5] a = 0;
+  forward(a);
+  print(a[2]);
+  print(a[3]);
+  print(a[4]);
+  return 0;
+}

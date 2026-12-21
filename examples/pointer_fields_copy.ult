@@ -1,0 +1,12 @@
+struct Node alias Node { i32 value; Node* next; };
+Node identity(Node value) { return value; }
+i64 main() {
+  Node b = {2, null};
+  Node a = {1, &b};
+  Node copy = identity(a);
+  copy.next->value = 5;
+  copy.next = null;
+  print(a.next->value);
+  print(copy.next == null);
+  return 0;
+}

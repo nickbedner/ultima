@@ -1,0 +1,1 @@
+i64 main() { i32 n = -1; print(1 << n); return 0; }

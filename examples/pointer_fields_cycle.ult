@@ -1,0 +1,1 @@
+struct A { struct B b; }; struct B { struct A a; }; i64 main() { return 0; }

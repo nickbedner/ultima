@@ -1,0 +1,1 @@
+i64 main() { i32* p = null; i32** pp = &p; p = pp; return 0; }

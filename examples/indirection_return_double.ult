@@ -1,0 +1,1 @@
+i32** identity(i32** p) { return p; } i64 main() { i32 n = 1; i32* p = &n; i32** pp = identity(&p); **pp = 8; print(n); print(identity(pp) == pp); return 0; }

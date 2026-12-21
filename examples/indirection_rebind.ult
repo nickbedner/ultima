@@ -1,0 +1,1 @@
+void rebind(i32** dest, i32* source) { *dest = source; } i64 main() { i32 a = 1; i32 b = 2; i32* p = &a; rebind(&p, &b); *p = 3; print(a); print(b); return 0; }

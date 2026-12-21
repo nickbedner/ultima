@@ -1,0 +1,2 @@
+extern i32 ultima_test_missing_symbol_abcdef();
+i64 main() { print(ultima_test_missing_symbol_abcdef()); return 0; }

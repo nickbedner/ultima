@@ -78,10 +78,11 @@ function format_operators(line) {
       }
     }
 
+    const three = line.slice(i, i + 3);
     const two = line.slice(i, i + 2);
-    const op = ['==', '!=', '<=', '>=', '++', '--', '+=', '-=', '*=', '/=', '%=', '&&', '||'].includes(two)
+    const op = ['<<=', '>>='].includes(three) ? three : ['==', '!=', '<=', '>=', '++', '--', '+=', '-=', '*=', '/=', '%=', '&&', '||', '<<', '>>', '&=', '|=', '^='].includes(two)
       ? two
-      : '=!+*<>-/%'.includes(c) ? c : null;
+      : '=!+*<>-/%|^'.includes(c) ? c : null;
 
     if (op === null) {
       result += c;

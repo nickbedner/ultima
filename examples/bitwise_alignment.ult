@@ -1,0 +1,1 @@
+usize align_up(usize address, usize alignment) { return (address + alignment - 1) & ~(alignment - 1); } i64 main() { print(align_up(4097,4096)); print(align_up(8192,4096)); print(align_up(17,8)); return 0; }

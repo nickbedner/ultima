@@ -1,0 +1,2 @@
+extern u8 f();
+i64 main() { return 0; }

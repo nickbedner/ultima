@@ -1,0 +1,3 @@
+struct Node alias Node { i32 value; Node* next; };
+bool empty(Node* p) { return p == null; }
+i64 main() { print(empty(null)); return 0; }

@@ -26,7 +26,7 @@ Implicit widening is allowed only when every source value fits the destination:
 
 An integer literal is checked against its destination separately, so `u8 x = 255;`
 is valid. Implicit narrowing, even for constant variables, is rejected.
-There are no explicit casts in Ultima yet.
+Explicit numeric casts are available; see [Memory primitives](memory-primitives.md).
 
 ## Expressions
 
@@ -45,7 +45,7 @@ and rejected at compile time for literal zero. Signed MIN / -1 also causes a
 runtime error instead of undefined LLVM division behavior.
 
 Arithmetic uses fixed-width LLVM integers; this iteration does not add checked
-addition/subtraction/multiplication overflow, casting, or literal suffixes.
+addition/subtraction/multiplication overflow or literal suffixes.
 
 ## Example
 

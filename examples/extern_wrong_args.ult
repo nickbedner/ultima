@@ -1,0 +1,2 @@
+extern i32 abs(i32 x);
+i64 main() { print(abs()); return 0; }

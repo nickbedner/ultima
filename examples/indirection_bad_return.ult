@@ -1,0 +1,1 @@
+i32* f(i32** p) { return p; } i64 main() { return 0; }

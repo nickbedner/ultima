@@ -1,0 +1,15 @@
+i64 main() {
+  str[2] names = "こんにちは";
+  str[2] copy = names;
+  names = "other";
+  print(copy[1]);
+  r32[3] f = 1.5;
+  f = 2.25;
+  print(f[2]);
+  bool[2] flags = false;
+  flags = true;
+  print(flags[1]);
+  char[2] chars = 'A';
+  print(chars[1]);
+  return 0;
+}

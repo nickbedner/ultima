@@ -1,0 +1,1 @@
+i64 main() { r64 x = -12.75; print((i32)x); print((i32)12.75); print((u8)-0.5); print((i8)-128.9); print((r32)3.5); print((r64)(i64)100); return 0; }

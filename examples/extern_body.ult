@@ -1,0 +1,2 @@
+extern i32 abs(i32 x) { return x; }
+i64 main() { return 0; }

@@ -1,0 +1,15 @@
+i64 main() {
+  i32[4] a = {1, 2, 3, 4};
+  i32* p = a;
+  p += 2;
+  print(*p);
+  p--;
+  print(p[0]);
+  i32* q = p + 2;
+  print(*q);
+  *(q - 1) = 9;
+  p = q - 3;
+  print(*p);
+  print(a[2]);
+  return 0;
+}

@@ -1,0 +1,3 @@
+struct Outer alias Outer { struct Inner inner; };
+struct Inner { struct Outer* parent; };
+i64 main() { Outer x = {{null}}; x.inner.parent = &x; print(x.inner.parent == &x); return 0; }

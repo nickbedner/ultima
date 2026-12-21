@@ -1,0 +1,7 @@
+struct Item alias Item { i32 value; };
+i64 main() {
+  Item[2] items = {{10}, {20}};
+  i32 index = -1;
+  items[index].value = 5;
+  return 0;
+}

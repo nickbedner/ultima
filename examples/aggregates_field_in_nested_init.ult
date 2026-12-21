@@ -1,0 +1,2 @@
+struct P alias P { i32 x; }; struct W alias W { P p; };
+i64 main(){ P source={17}; W w={source}; print(w.p.x); source.x=100; print(w.p.x); return 0; }

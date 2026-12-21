@@ -1,0 +1,5 @@
+extern r64 cos(r64 angle);
+i64 main() {
+  print(cos(0.0));
+  return 0;
+}

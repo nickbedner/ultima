@@ -1,0 +1,1 @@
+i32* empty() { return null; } i32** empty2() { return null; } i64 main() { print(empty() == null); print(empty2() == null); return 0; }

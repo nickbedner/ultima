@@ -27,15 +27,15 @@
     },
     {
       "name": "storage.type.ultima",
-      "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64|r32|r64|char|str|bool|void)\\b"
+      "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64|usize|isize|r32|r64|char|str|bool|void)\\b"
     },
     {
       "name": "keyword.control.ultima",
-      "match": "\\b(return|if|else|while|for|break|continue|struct|alias)\\b"
+      "match": "\\b(return|if|else|while|for|break|continue|struct|alias|extern)\\b"
     },
     {
       "name": "support.function.ultima",
-      "match": "\\bprint(?=\\s*\\()"
+      "match": "\\b(print|sizeof|alignof)(?=\\s*\\()"
     },
     {
       "name": "entity.name.function.ultima",
@@ -43,7 +43,7 @@
     },
     {
       "name": "constant.language.boolean.ultima",
-      "match": "\\b(true|false)\\b"
+      "match": "\\b(true|false|null)\\b"
     },
     {
       "name": "constant.numeric.ultima",
@@ -51,7 +51,7 @@
     },
     {
       "name": "keyword.operator.ultima",
-      "match": "\\&\\&|\\|\\||\\+\\+|--|\\+=|-=|\\*=|/=|%=|==|!=|<=|>=|[=!+*/%<>-]"
+      "match": "\\&\\&|\\|\\||\\+\\+|--|->|\\+=|-=|\\*=|/=|%=|==|!=|<=|>=|<<=|>>=|<<|>>|[&|^~]=|[&|^~=!+*/%<>-]"
     }
   ]
 }

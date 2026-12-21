@@ -1,0 +1,1 @@
+i64 main() { print(sizeof(i8)); print(sizeof(i16)); print(sizeof(i32)); print(sizeof(i64)); print(sizeof(r32)); print(sizeof(r64)); print(sizeof(bool)); print(sizeof(char)); print(alignof(i32)); print(alignof(r64)); return 0; }

@@ -1,0 +1,2 @@
+struct Small alias Small { u8 x; };
+i64 main(){ Small[2] a={{10},{20}}; i16 promoted=a[1].x; print(promoted); return 0; }

@@ -1,0 +1,1 @@
+struct A alias A { i32 x; }; i64 main(){ A arr[1]={{1}}; return 0; }

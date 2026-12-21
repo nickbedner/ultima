@@ -1,0 +1,1 @@
+i64 main() { u8 a = 128; i64 n = 3; print(a >> n); n = 0; a <<= n; print(a); return 0; }

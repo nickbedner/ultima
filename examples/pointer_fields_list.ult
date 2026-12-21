@@ -1,0 +1,12 @@
+struct Node alias Node { i32 value; Node* next; };
+i64 main() {
+  Node tail = {30, null};
+  Node middle = {20, &tail};
+  Node head = {10, &middle};
+  Node* current = &head;
+  while (current != null) {
+    print(current->value);
+    current = current->next;
+  }
+  return 0;
+}

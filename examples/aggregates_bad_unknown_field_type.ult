@@ -1,0 +1,1 @@
+struct Holder { Missing thing; }; i64 main(){ return 0; }

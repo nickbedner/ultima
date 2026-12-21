@@ -1,0 +1,1 @@
+struct Ptr alias Ptr { void* p; }; i64 main() { print(sizeof(void*) == sizeof(i32*)); print(sizeof(void**) == sizeof(void*)); print(sizeof(str) == sizeof(void*)); print(sizeof(Ptr) == sizeof(void*)); print(alignof(Ptr) == alignof(void*)); return 0; }

@@ -1,0 +1,2 @@
+struct S alias S { i32 x; };
+i64 main(){ S[2] a={{1},{2}}; { S[1] a={{42}}; print(a[0].x); } print(a[1].x); return 0; }

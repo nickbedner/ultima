@@ -1,0 +1,1 @@
+i64 main() { print(~true); return 0; }

@@ -1,0 +1,3 @@
+struct P alias P { i32 x; i32 y; };
+struct A alias A { P position; };
+i64 main(){ P p={7,8}; A a={{1,2}}; a.position=p; print(a.position.x); a.position.y=42; print(a.position.y); print(p.y); return 0; }

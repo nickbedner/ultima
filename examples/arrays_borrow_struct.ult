@@ -1,0 +1,8 @@
+struct Point alias P { i32 x; };
+void set(struct Point[2] a) { a[1].x = 42; }
+i64 main() {
+  P[3] a = {{1}, {2}, {3}};
+  set(a);
+  print(a[1].x);
+  return 0;
+}

@@ -1,0 +1,4 @@
+struct Inner alias Inner { i32 value; };
+struct Outer alias Outer { Inner child; i32 status; };
+Outer inc(Outer item) { item.child.value = item.child.value + 5; return item; }
+i64 main(){ Outer first={{10},1}; Outer second=inc(first); print(first.child.value); print(second.child.value); return 0; }

@@ -1,0 +1,1 @@
+struct Node { struct Node next; }; i64 main(){ return 0; }

@@ -1,0 +1,5 @@
+extern u32 GetCurrentProcessId();
+i64 main() {
+  print(GetCurrentProcessId() != 0);
+  return 0;
+}

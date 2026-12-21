@@ -1,0 +1,1 @@
+i64 main() { i32 n = 7; void* p = &n; return 0; }

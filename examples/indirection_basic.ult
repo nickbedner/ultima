@@ -1,0 +1,1 @@
+i64 main() { i32 n = 7; i32* p = &n; i32** pp = &p; i32*** ppp = &pp; print(***ppp); **pp = 42; print(n); return 0; }

@@ -1,0 +1,1 @@
+i64 main() { r64 n = 0.0; print((i64)(n / n)); return 0; }

@@ -1,0 +1,1 @@
+struct Padded alias Padded { u8 x; i64 y; u8 z; }; struct Outer alias Outer { u8 x; Padded p; }; i64 main() { print(sizeof(Padded)); print(sizeof(struct Padded)); print(alignof(Padded)); print(sizeof(Outer)); print(sizeof(Padded[3])); print(alignof(Padded[3])); print(sizeof(i32[1000000])); return 0; }

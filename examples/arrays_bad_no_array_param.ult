@@ -1,1 +1,1 @@
-i32 f(i32[2] a) { return 0; } i64 main() { return 0; }
+void f(i32[2] a) {} i64 main() { i32[1] a = 0; f(a); return 0; }

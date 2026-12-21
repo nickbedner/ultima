@@ -1,0 +1,1 @@
+struct P alias P { i32 x; }; i64 main(){ P[1] p={10}; return 0; }

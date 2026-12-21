@@ -47,6 +47,14 @@ int main(void) {
   assert(strcmp(functions->function.parameters[0].struct_name, "S") == 0);
   assert(functions->function.body->block.statements[0]->struct_var.value->kind == AST_IDENT);
   assert(functions->function.next->function.body->block.statements[1]->struct_var.value->kind == AST_CALL);
+  struct Parser nested_parser;
+  parser_init(&nested_parser, "struct P alias P { i32 x; }; struct H alias H { P p; }; i64 main(){ H a={{1}}; P[2] points={{1},{2}}; points[0].x=4; print(a.p.x); return 0; }");
+  struct Ast* nested = parse_program(&nested_parser);
+  assert(nested->function.struct_defs->next->fields[0].type == TYPE_STRUCT);
+  assert(nested->function.body->block.statements[1]->kind == AST_ARRAY_DECL);
+  assert(nested->function.body->block.statements[1]->array_decl.type == TYPE_STRUCT);
+  assert(nested->function.body->block.statements[2]->kind == AST_FIELD_ASSIGN);
+  assert(nested->function.body->block.statements[2]->field_assign.base->kind == AST_INDEX);
   puts("Struct parser tests passed");
   return 0;
 }

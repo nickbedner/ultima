@@ -575,9 +575,9 @@ if(BUILD_TESTING)
         ultima_add_error_test(reject_logical_skip_invalid_rhs
                 examples/logical_skip_invalid_rhs.ult "unknown function: no_such_function")
         ultima_add_error_test(reject_logical_single_ampersand
-                examples/logical_single_ampersand.ult "Unexpected character: &")
+                examples/logical_single_ampersand.ult "bitwise operators require integers")
         ultima_add_error_test(reject_logical_single_pipe
-                examples/logical_single_pipe.ult "Unexpected character: |")
+                examples/logical_single_pipe.ult "bitwise operators require integers")
         ultima_add_error_test(reject_logical_missing_rhs
                 examples/logical_missing_rhs.ult "Expected expression")
 
@@ -859,15 +859,15 @@ if(BUILD_TESTING)
         ultima_add_run_test(program_arrays_zero_index examples/arrays_zero_index.ult tests/expected/arrays_zero_index.txt)
         ultima_add_run_test(program_arrays_unbraced_if examples/arrays_unbraced_if.ult tests/expected/arrays_unbraced_if.txt)
 
-        ultima_add_error_test(reject_arrays_zero_length examples/arrays_bad_zero_length.ult "Array length must be between 1 and 4096")
-        ultima_add_error_test(reject_arrays_large_length examples/arrays_bad_large_length.ult "Array length must be between 1 and 4096")
+        ultima_add_error_test(reject_arrays_zero_length examples/arrays_bad_zero_length.ult "Array length must be a positive representable integer")
+        ultima_add_error_test(reject_arrays_unrepresentable_size examples/arrays_bad_large_length.ult "array object size exceeds native addressable range")
         ultima_add_error_test(reject_arrays_non_literal_length examples/arrays_bad_non_literal_length.ult "Array length must be a positive integer literal")
         ultima_add_error_test(reject_arrays_float_length examples/arrays_bad_float_length.ult "Array length must be a positive integer literal")
         ultima_add_error_test(reject_arrays_missing_length examples/arrays_bad_missing_length.ult "Array length must be a positive integer literal")
         ultima_add_error_test(reject_arrays_short_initializers examples/arrays_bad_short_initializers.ult "Array initializer must have exactly the declared number of values")
         ultima_add_error_test(reject_arrays_long_initializers examples/arrays_bad_long_initializers.ult "Too many array initializer values")
         ultima_add_error_test(reject_arrays_missing_initializer examples/arrays_bad_missing_initializer.ult "Expected '=' before array initializer")
-        ultima_add_error_test(reject_arrays_wrong_initializer examples/arrays_bad_wrong_initializer.ult "Expected '{' for array initializer")
+        ultima_add_error_test(reject_arrays_bad_scalar_fill examples/arrays_bad_wrong_initializer.ult "cannot implicitly convert bool to integer")
         ultima_add_error_test(reject_arrays_literal_oob examples/arrays_bad_literal_oob.ult "array index out of bounds")
         ultima_add_error_test(reject_arrays_literal_negative examples/arrays_bad_literal_negative.ult "array index out of bounds")
         ultima_add_error_test(reject_arrays_literal_u64_oob examples/arrays_bad_literal_u64_oob.ult "array index out of bounds")
@@ -877,14 +877,14 @@ if(BUILD_TESTING)
         ultima_add_error_test(reject_arrays_bad_element_type examples/arrays_bad_bad_element_type.ult "cannot implicitly convert bool to integer")
         ultima_add_error_test(reject_arrays_bad_assignment_type examples/arrays_bad_bad_assignment_type.ult "cannot implicitly convert str to i32")
         ultima_add_error_test(reject_arrays_whole_value examples/arrays_bad_whole_value.ult "array cannot be used as a value")
-        ultima_add_error_test(reject_arrays_whole_assignment examples/arrays_bad_whole_assignment.ult "cannot assign to an entire array")
+        ultima_add_error_test(reject_arrays_copy_length examples/arrays_bad_whole_assignment.ult "array copy requires matching known lengths")
         ultima_add_error_test(reject_arrays_index_scalar examples/arrays_bad_index_scalar.ult "indexing requires an array")
         ultima_add_error_test(reject_arrays_unknown_array examples/arrays_bad_unknown_array.ult "unknown identifier")
         ultima_add_error_test(reject_arrays_out_of_scope examples/arrays_bad_out_of_scope.ult "unknown identifier")
         ultima_add_error_test(reject_arrays_missing_bracket examples/arrays_bad_missing_bracket.ult "Expected ']' after array index")
         ultima_add_error_test(reject_arrays_missing_assignment examples/arrays_bad_missing_assignment.ult "Expected '=' after array index")
         ultima_add_error_test(reject_arrays_bool_from_int examples/arrays_bad_bool_from_int.ult "cannot implicitly convert integer to bool")
-        ultima_add_error_test(reject_arrays_no_array_param examples/arrays_bad_no_array_param.ult "Expected parameter name")
+        ultima_add_error_test(reject_arrays_argument_too_small examples/arrays_bad_no_array_param.ult "array argument does not provide the required bounds")
         ultima_add_error_test(reject_arrays_legacy_declarator examples/arrays_bad_legacy_declarator.ult "Array length must follow the type")
         ultima_add_error_test(reject_arrays_missing_type_bracket examples/arrays_bad_missing_type_bracket.ult "Expected ']' after array length")
 
@@ -983,10 +983,250 @@ if(BUILD_TESTING)
 
         ultima_add_error_test(reject_struct_values_bad_print_result examples/struct_values_bad_print_result.ult "struct cannot be used as a whole value")
 
+        ultima_add_run_test(program_aggregates_nested_basic examples/aggregates_nested_basic.ult tests/expected/aggregates_nested_basic.txt)
+        ultima_add_run_test(program_aggregates_array_basic examples/aggregates_array_basic.ult tests/expected/aggregates_array_basic.txt)
+        ultima_add_run_test(program_aggregates_forward examples/aggregates_forward.ult tests/expected/aggregates_forward.txt)
+        ultima_add_run_test(program_aggregates_tag_array examples/aggregates_tag_array.ult tests/expected/aggregates_tag_array.txt)
+        ultima_add_run_test(program_aggregates_nested_copy examples/aggregates_nested_copy.ult tests/expected/aggregates_nested_copy.txt)
+        ultima_add_run_test(program_aggregates_array_loop examples/aggregates_array_loop.ult tests/expected/aggregates_array_loop.txt)
+        ultima_add_run_test(program_aggregates_nested_assignment examples/aggregates_nested_assignment.ult tests/expected/aggregates_nested_assignment.txt)
+        ultima_add_run_test(program_aggregates_array_values examples/aggregates_array_values.ult tests/expected/aggregates_array_values.txt)
+        ultima_add_run_test(program_aggregates_multi_level examples/aggregates_multi_level.ult tests/expected/aggregates_multi_level.txt)
+        ultima_add_run_test(program_aggregates_array_nested examples/aggregates_array_nested.ult tests/expected/aggregates_array_nested.txt)
+        ultima_add_run_test(program_aggregates_array_index_func examples/aggregates_array_index_func.ult tests/expected/aggregates_array_index_func.txt)
+        ultima_add_run_test(program_aggregates_forward_alias examples/aggregates_forward_alias.ult tests/expected/aggregates_forward_alias.txt)
+        ultima_add_run_test(program_aggregates_primitive_interop examples/aggregates_primitive_interop.ult tests/expected/aggregates_primitive_interop.txt)
+        ultima_add_run_test(program_aggregates_scopes examples/aggregates_scopes.ult tests/expected/aggregates_scopes.txt)
+        ultima_add_run_test(program_aggregates_array_select examples/aggregates_array_select.ult tests/expected/aggregates_array_select.txt)
+        ultima_add_run_test(program_aggregates_field_in_nested_init examples/aggregates_field_in_nested_init.ult tests/expected/aggregates_field_in_nested_init.txt)
+        ultima_add_error_test(reject_aggregates_bad_unknown_field_type examples/aggregates_bad_unknown_field_type.ult "unknown struct type: Missing")
+        ultima_add_error_test(reject_aggregates_bad_missing_alias_field examples/aggregates_bad_missing_alias_field.ult "struct type requires 'struct vec3' unless aliased")
+        ultima_add_error_test(reject_aggregates_bad_recursive_direct examples/aggregates_bad_recursive_direct.ult "recursive struct value layout")
+        ultima_add_error_test(reject_aggregates_bad_recursive_indirect examples/aggregates_bad_recursive_indirect.ult "recursive struct value layout")
+        ultima_add_error_test(reject_aggregates_bad_nested_arity examples/aggregates_bad_nested_arity.ult "struct initializer field count mismatch")
+        ultima_add_error_test(reject_aggregates_bad_nested_scalar examples/aggregates_bad_nested_scalar.ult "expected struct value")
+        ultima_add_error_test(reject_aggregates_bad_nested_value_type examples/aggregates_bad_nested_value_type.ult "incompatible struct types")
+        ultima_add_error_test(reject_aggregates_bad_array_count examples/aggregates_bad_array_count.ult "Array initializer must have exactly")
+        ultima_add_error_test(reject_aggregates_bad_array_element_count examples/aggregates_bad_array_element_count.ult "struct initializer field count mismatch")
+        ultima_add_error_test(reject_aggregates_bad_array_element_type examples/aggregates_bad_array_element_type.ult "expected struct value")
+        ultima_add_error_test(reject_aggregates_bad_array_nominal examples/aggregates_bad_array_nominal.ult "incompatible struct types")
+        ultima_add_error_test(reject_aggregates_bad_array_literal_index examples/aggregates_bad_array_literal_index.ult "array index out of bounds")
+        ultima_add_error_test(reject_aggregates_bad_array_index_bool examples/aggregates_bad_array_index_bool.ult "array index must be an integer")
+        ultima_add_error_test(reject_aggregates_bad_field examples/aggregates_bad_field.ult "unknown struct field")
+        ultima_add_error_test(reject_aggregates_bad_nested_wrong_field examples/aggregates_bad_nested_wrong_field.ult "unknown struct field")
+        ultima_add_error_test(reject_aggregates_bad_field_scalar examples/aggregates_bad_field_scalar.ult "field access requires a struct")
+        ultima_add_error_test(reject_aggregates_bad_array_assign_mismatch examples/aggregates_bad_array_assign_mismatch.ult "incompatible struct types")
+        ultima_add_error_test(reject_aggregates_bad_field_assign_mismatch examples/aggregates_bad_field_assign_mismatch.ult "incompatible struct types")
+        ultima_add_error_test(reject_aggregates_bad_array_value examples/aggregates_bad_array_value.ult "array cannot be used as a value")
+        ultima_add_error_test(reject_aggregates_bad_array_type_length examples/aggregates_bad_array_type_length.ult "Array length must be a positive representable integer")
+        ultima_add_error_test(reject_aggregates_bad_legacy_array examples/aggregates_bad_legacy_array.ult "Array length must follow the type")
+
+        ultima_add_run_test(program_aggregates_return_nested examples/aggregates_return_nested.ult tests/expected/aggregates_return_nested.txt)
+        ultima_add_arithmetic_runtime_error_test(runtime_aggregates_upper examples/aggregates_runtime_upper.ult "array index out of bounds")
+        ultima_add_arithmetic_runtime_error_test(runtime_aggregates_negative examples/aggregates_runtime_negative.ult "array index out of bounds")
+
+        # Array copies, fills, borrowed parameters, and raw pointers.
+        ultima_add_run_test(program_arrays_fill_large examples/arrays_fill_large.ult tests/expected/arrays_fill_large.txt)
+        ultima_add_run_test(program_arrays_copy_values examples/arrays_copy_values.ult tests/expected/arrays_copy_values.txt)
+        ultima_add_run_test(program_arrays_fill_once examples/arrays_fill_once.ult tests/expected/arrays_fill_once.txt)
+        ultima_add_run_test(program_arrays_fill_text_float examples/arrays_fill_text_float.ult tests/expected/arrays_fill_text_float.txt)
+        ultima_add_run_test(program_arrays_struct_copy_fill examples/arrays_struct_copy_fill.ult tests/expected/arrays_struct_copy_fill.txt)
+        ultima_add_run_test(program_arrays_borrow_bounded examples/arrays_borrow_bounded.ult tests/expected/arrays_borrow_bounded.txt)
+        ultima_add_run_test(program_arrays_borrow_unsized examples/arrays_borrow_unsized.ult tests/expected/arrays_borrow_unsized.txt)
+        ultima_add_run_test(program_arrays_borrow_copy examples/arrays_borrow_copy.ult tests/expected/arrays_borrow_copy.txt)
+        ultima_add_run_test(program_arrays_borrow_struct examples/arrays_borrow_struct.ult tests/expected/arrays_borrow_struct.txt)
+        ultima_add_run_test(program_pointers_iterate examples/pointers_iterate.ult tests/expected/pointers_iterate.txt)
+        ultima_add_run_test(program_pointers_offsets examples/pointers_offsets.ult tests/expected/pointers_offsets.txt)
+        ultima_add_run_test(program_pointers_address examples/pointers_address.ult tests/expected/pointers_address.txt)
+        ultima_add_run_test(program_pointers_struct examples/pointers_struct.ult tests/expected/pointers_struct.txt)
+        ultima_add_error_test(reject_arrays_copy_element_mismatch examples/arrays_copy_element_mismatch.ult "incompatible array element types")
+        ultima_add_error_test(reject_arrays_borrow_unknown_bound examples/arrays_borrow_unknown_bound.ult "array argument does not provide the required bounds")
+        ultima_add_error_test(reject_arrays_borrow_raw_bound examples/arrays_borrow_raw_bound.ult "array argument does not provide the required bounds")
+        ultima_add_error_test(reject_arrays_borrow_wrong_element examples/arrays_borrow_wrong_element.ult "incompatible pointer element types")
+        ultima_add_error_test(reject_arrays_borrow_unknown_fill examples/arrays_borrow_unknown_fill.ult "cannot assign an array with unknown bounds")
+        ultima_add_error_test(reject_arrays_borrow_literal_oob examples/arrays_borrow_literal_oob.ult "array index out of bounds")
+        ultima_add_error_test(reject_arrays_borrow_movement examples/arrays_borrow_movement.ult "whole-array assignment requires '='")
+        ultima_add_error_test(reject_pointers_bad_arithmetic examples/pointers_bad_arithmetic.ult "pointer offset must be an integer")
+        ultima_add_error_test(reject_pointers_bad_scalar examples/pointers_bad_scalar.ult "expected an array or pointer")
+        ultima_add_error_test(reject_pointers_bad_update examples/pointers_bad_update.ult "invalid pointer update")
+        ultima_add_error_test(reject_pointers_bad_type examples/pointers_bad_type.ult "incompatible pointer element types")
+        ultima_add_error_test(reject_pointers_bad_bounded_arithmetic examples/pointers_bad_bounded_arithmetic.ult "pointer arithmetic requires a raw pointer")
+        ultima_add_error_test(reject_pointers_bad_address_value examples/pointers_bad_address_value.ult "address-of requires a pointer context")
+        ultima_add_arithmetic_runtime_error_test(runtime_arrays_borrow_dynamic_oob examples/arrays_borrow_dynamic_oob.ult "array index out of bounds")
+
+        # Recursive structs and raw pointer fields.
+        ultima_add_run_test(program_pointer_fields_list examples/pointer_fields_list.ult tests/expected/pointer_fields_list.txt)
+        ultima_add_run_test(program_pointer_fields_mutation examples/pointer_fields_mutation.ult tests/expected/pointer_fields_mutation.txt)
+        ultima_add_run_test(program_pointer_fields_mutual examples/pointer_fields_mutual.ult tests/expected/pointer_fields_mutual.txt)
+        ultima_add_run_test(program_pointer_fields_primitive examples/pointer_fields_primitive.ult tests/expected/pointer_fields_primitive.txt)
+        ultima_add_run_test(program_pointer_fields_copy examples/pointer_fields_copy.ult tests/expected/pointer_fields_copy.txt)
+        ultima_add_run_test(program_pointer_fields_array examples/pointer_fields_array.ult tests/expected/pointer_fields_array.txt)
+        ultima_add_run_test(program_pointer_fields_equality examples/pointer_fields_equality.ult tests/expected/pointer_fields_equality.txt)
+        ultima_add_run_test(program_pointer_fields_null_arg examples/pointer_fields_null_arg.ult tests/expected/pointer_fields_null_arg.txt)
+        ultima_add_run_test(program_pointer_fields_nested_value examples/pointer_fields_nested_value.ult tests/expected/pointer_fields_nested_value.txt)
+        ultima_add_run_test(program_pointer_fields_paren examples/pointer_fields_paren.ult tests/expected/pointer_fields_paren.txt)
+        ultima_add_error_test(reject_pointer_fields_null_scalar examples/pointer_fields_null_scalar.ult "null requires a raw pointer context")
+        ultima_add_error_test(reject_pointer_fields_wrong_type examples/pointer_fields_wrong_type.ult "incompatible pointer element types")
+        ultima_add_error_test(reject_pointer_fields_wrong_assign examples/pointer_fields_wrong_assign.ult "incompatible pointer element types")
+        ultima_add_error_test(reject_pointer_fields_bad_arrow examples/pointer_fields_bad_arrow.ult "arrow requires a raw struct pointer")
+        ultima_add_error_test(reject_pointer_fields_array_arrow examples/pointer_fields_array_arrow.ult "arrow requires a raw struct pointer")
+        ultima_add_error_test(reject_pointer_fields_bad_dot examples/pointer_fields_bad_dot.ult "field access requires a struct")
+        ultima_add_error_test(reject_pointer_fields_bad_scalar_use examples/pointer_fields_bad_scalar_use.ult "pointer cannot be used as a scalar value")
+        ultima_add_error_test(reject_pointer_fields_unknown examples/pointer_fields_unknown.ult "unknown struct type")
+        ultima_add_error_test(reject_pointer_fields_unaliased examples/pointer_fields_unaliased.ult "requires 'struct Node' unless aliased")
+        ultima_add_error_test(reject_pointer_fields_cycle examples/pointer_fields_cycle.ult "recursive struct value layout")
+        ultima_add_error_test(reject_pointer_fields_bad_equality examples/pointer_fields_bad_equality.ult "incompatible pointer element types")
+        ultima_add_error_test(reject_pointer_fields_integer_equality examples/pointer_fields_integer_equality.ult "pointer equality requires compatible raw pointers or null")
+        ultima_add_error_test(reject_pointer_fields_null_bound examples/pointer_fields_null_bound.ult "null requires a raw pointer context")
+        ultima_add_error_test(reject_pointer_fields_null_unsized examples/pointer_fields_null_unsized.ult "null requires a raw pointer context")
+        ultima_add_error_test(reject_pointer_fields_address_pointer examples/pointer_fields_address_pointer.ult "incompatible pointer element types")
+
+        # Multiple pointer indirections and pointer returns.
+        ultima_add_run_test(program_indirection_basic examples/indirection_basic.ult tests/expected/indirection_basic.txt)
+        ultima_add_run_test(program_indirection_rebind examples/indirection_rebind.ult tests/expected/indirection_rebind.txt)
+        ultima_add_run_test(program_indirection_return_element examples/indirection_return_element.ult tests/expected/indirection_return_element.txt)
+        ultima_add_run_test(program_indirection_return_double examples/indirection_return_double.ult tests/expected/indirection_return_double.txt)
+        ultima_add_run_test(program_indirection_return_null examples/indirection_return_null.ult tests/expected/indirection_return_null.txt)
+        ultima_add_run_test(program_indirection_struct_return examples/indirection_struct_return.ult tests/expected/indirection_struct_return.txt)
+        ultima_add_run_test(program_indirection_struct_field examples/indirection_struct_field.ult tests/expected/indirection_struct_field.txt)
+        ultima_add_run_test(program_indirection_arithmetic examples/indirection_arithmetic.ult tests/expected/indirection_arithmetic.txt)
+        ultima_add_run_test(program_indirection_array_decay examples/indirection_array_decay.ult tests/expected/indirection_array_decay.txt)
+        ultima_add_error_test(reject_indirection_bad_depth examples/indirection_bad_depth.ult "incompatible pointer element types")
+        ultima_add_error_test(reject_indirection_bad_depth_reverse examples/indirection_bad_depth_reverse.ult "incompatible pointer element types")
+        ultima_add_error_test(reject_indirection_bad_return examples/indirection_bad_return.ult "incompatible pointer element types")
+        ultima_add_error_test(reject_indirection_bad_argument examples/indirection_bad_argument.ult "incompatible pointer element types")
+        ultima_add_error_test(reject_indirection_bad_scalar examples/indirection_bad_scalar.ult "pointer cannot be used as a scalar value")
+        ultima_add_error_test(reject_indirection_bad_compare examples/indirection_bad_compare.ult "incompatible pointer element types")
+        ultima_add_error_test(reject_indirection_bad_main examples/indirection_bad_main.ult "main must be i64 main()")
+        ultima_add_error_test(reject_indirection_bad_struct_return examples/indirection_bad_struct_return.ult "expected struct value")
+        ultima_add_error_test(reject_indirection_bad_arrow examples/indirection_bad_arrow.ult "arrow requires a raw struct pointer")
+
+        # Low-level memory type queries and explicit casts.
+        ultima_add_run_test(program_memory_size_primitives examples/memory_size_primitives.ult tests/expected/memory_size_primitives.txt)
+        ultima_add_run_test(program_memory_size_aggregate examples/memory_size_aggregate.ult tests/expected/memory_size_aggregate.txt)
+        ultima_add_run_test(program_memory_size_pointer examples/memory_size_pointer.ult tests/expected/memory_size_pointer.txt)
+        ultima_add_run_test(program_memory_cast_int examples/memory_cast_int.ult tests/expected/memory_cast_int.txt)
+        ultima_add_run_test(program_memory_cast_float examples/memory_cast_float.ult tests/expected/memory_cast_float.txt)
+        ultima_add_run_test(program_memory_void_roundtrip examples/memory_void_roundtrip.ult tests/expected/memory_void_roundtrip.txt)
+        ultima_add_run_test(program_memory_void_double examples/memory_void_double.ult tests/expected/memory_void_double.txt)
+        ultima_add_run_test(program_memory_void_struct examples/memory_void_struct.ult tests/expected/memory_void_struct.txt)
+        ultima_add_run_test(program_memory_address_cast examples/memory_address_cast.ult tests/expected/memory_address_cast.txt)
+        ultima_add_run_test(program_memory_cast_precedence examples/memory_cast_precedence.ult tests/expected/memory_cast_precedence.txt)
+        ultima_add_error_test(reject_memory_void_missing_return examples/memory_void_missing_return.ult "missing return")
+        ultima_add_error_test(reject_memory_void_bare_return examples/memory_void_bare_return.ult "non-void function must return a value")
+        ultima_add_error_test(reject_memory_void_deref examples/memory_void_deref.ult "cannot dereference void pointer")
+        ultima_add_error_test(reject_memory_void_index examples/memory_void_index.ult "cannot dereference void pointer")
+        ultima_add_error_test(reject_memory_void_increment examples/memory_void_increment.ult "pointer arithmetic requires a complete pointed-to type")
+        ultima_add_error_test(reject_memory_void_arithmetic examples/memory_void_arithmetic.ult "pointer arithmetic requires a complete pointed-to type")
+        ultima_add_error_test(reject_memory_void_implicit examples/memory_void_implicit.ult "incompatible pointer element types")
+        ultima_add_error_test(reject_memory_size_void examples/memory_size_void.ult "type query requires a complete object type")
+        ultima_add_error_test(reject_memory_size_missing examples/memory_size_missing.ult "unknown struct type")
+        ultima_add_error_test(reject_memory_cast_array examples/memory_cast_array.ult "cast target must be a numeric type or raw pointer")
+        ultima_add_error_test(reject_memory_cast_bad_pointer examples/memory_cast_bad_pointer.ult "integer-to-pointer cast requires u64")
+        ultima_add_error_test(reject_memory_cast_bad_numeric examples/memory_cast_bad_numeric.ult "numeric cast requires a numeric source")
+        ultima_add_error_test(reject_memory_cast_pointer_scalar examples/memory_cast_pointer_scalar.ult "pointer cast requires a pointer or u64 target")
+        ultima_add_arithmetic_runtime_error_test(runtime_memory_cast_float_overflow examples/memory_cast_float_overflow.ult "floating-point cast out of range")
+        ultima_add_arithmetic_runtime_error_test(runtime_memory_cast_float_nan examples/memory_cast_float_nan.ult "floating-point cast out of range")
+        ultima_add_arithmetic_runtime_error_test(runtime_memory_cast_float_u64_overflow examples/memory_cast_float_u64_overflow.ult "floating-point cast out of range")
+
+        # Native-sized integers and bitwise operations.
+        ultima_add_run_test(program_bitwise_native_size examples/bitwise_native_size.ult tests/expected/bitwise_native_size.txt)
+        ultima_add_run_test(program_bitwise_native_pointer examples/bitwise_native_pointer.ult tests/expected/bitwise_native_pointer.txt)
+        ultima_add_run_test(program_bitwise_masks examples/bitwise_masks.ult tests/expected/bitwise_masks.txt)
+        ultima_add_run_test(program_bitwise_shifts examples/bitwise_shifts.ult tests/expected/bitwise_shifts.txt)
+        ultima_add_run_test(program_bitwise_precedence examples/bitwise_precedence.ult tests/expected/bitwise_precedence.txt)
+        ultima_add_run_test(program_bitwise_updates examples/bitwise_updates.ult tests/expected/bitwise_updates.txt)
+        ultima_add_run_test(program_bitwise_alignment examples/bitwise_alignment.ult tests/expected/bitwise_alignment.txt)
+        ultima_add_run_test(program_bitwise_widen examples/bitwise_widen.ult tests/expected/bitwise_widen.txt)
+        ultima_add_run_test(program_bitwise_shift_dynamic examples/bitwise_shift_dynamic.ult tests/expected/bitwise_shift_dynamic.txt)
+        ultima_add_run_test(program_bitwise_shift_short_circuit examples/bitwise_shift_short_circuit.ult tests/expected/bitwise_shift_short_circuit.txt)
+        ultima_add_error_test(reject_bitwise_bool examples/bitwise_bool.ult "bitwise operators require integers")
+        ultima_add_error_test(reject_bitwise_float examples/bitwise_float.ult "bitwise operators require integers")
+        ultima_add_error_test(reject_bitwise_not_bool examples/bitwise_not_bool.ult "bitwise operators require integers")
+        ultima_add_error_test(reject_bitwise_float_assignment examples/bitwise_float_assignment.ult "bitwise operators require integers")
+        ultima_add_error_test(reject_bitwise_shift_float examples/bitwise_shift_float.ult "shift count requires integer type")
+        ultima_add_error_test(reject_bitwise_shift_negative_literal examples/bitwise_shift_negative_literal.ult "shift count out of range")
+        ultima_add_error_test(reject_bitwise_shift_width_literal examples/bitwise_shift_width_literal.ult "shift count out of range")
+        ultima_add_error_test(reject_bitwise_shift_compound_literal examples/bitwise_shift_compound_literal.ult "shift count out of range")
+        ultima_add_arithmetic_runtime_error_test(runtime_bitwise_shift_negative_runtime examples/bitwise_shift_negative_runtime.ult "shift count out of range")
+        ultima_add_arithmetic_runtime_error_test(runtime_bitwise_shift_width_runtime examples/bitwise_shift_width_runtime.ult "shift count out of range")
+        ultima_add_arithmetic_runtime_error_test(runtime_bitwise_shift_update_runtime examples/bitwise_shift_update_runtime.ult "shift count out of range")
+        ultima_add_arithmetic_runtime_error_test(runtime_bitwise_shift_large_runtime examples/bitwise_shift_large_runtime.ult "shift count out of range")
+        ultima_add_error_test(reject_bitwise_mixed_signedness examples/bitwise_mixed_signedness.ult "no safe common integer type")
+        ultima_add_error_test(reject_bitwise_float_destination examples/bitwise_float_destination.ult "cannot implicitly convert i32 to r64")
+        ultima_add_error_test(reject_bitwise_pointer_reject examples/bitwise_pointer_reject.ult "invalid pointer update")
+
+        # External native function declarations and linking.
+        add_library(ultima_ffi_fixture STATIC "tests/ffi helper.c")
+        ultima_add_run_test(program_extern_libc examples/extern_libc.ult tests/expected/extern_libc.txt)
+        ultima_add_run_test(program_extern_forward examples/extern_forward.ult tests/expected/extern_forward.txt)
+        ultima_add_run_test(program_extern_memset examples/extern_memset.ult tests/expected/extern_memset.txt)
+        add_test(NAME program_extern_c_source
+                COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/extern_c_source.ult"
+                "-DEXPECTED_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/expected/extern_c_source.txt"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_extern_c_source"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                "-DLINK_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/ffi helper.c"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_ultima_test.cmake")
+        add_test(NAME program_extern_static_library
+                COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/extern_static_library.ult"
+                "-DEXPECTED_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/expected/extern_static_library.txt"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_extern_static_library"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                "-DLINK_FILE=$<TARGET_FILE:ultima_ffi_fixture>"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_ultima_test.cmake")
+        if(WIN32)
+        add_test(NAME program_extern_system_windows
+                COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/extern_system_windows.ult"
+                "-DEXPECTED_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/expected/extern_system_windows.txt"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_extern_system_windows"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                "-DLINK_LIBRARY=kernel32"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_ultima_test.cmake")
+        else()
+        add_test(NAME program_extern_system_unix
+                COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/extern_system_unix.ult"
+                "-DEXPECTED_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/expected/extern_system_unix.txt"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_extern_system_unix"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                "-DLINK_LIBRARY=m"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_ultima_test.cmake")
+        endif()
+        ultima_add_error_test(reject_extern_main examples/extern_main.ult "main cannot be external")
+        ultima_add_error_test(reject_extern_duplicate examples/extern_duplicate.ult "duplicate function: abs")
+        ultima_add_error_test(reject_extern_definition_conflict examples/extern_definition_conflict.ult "duplicate function: abs")
+        ultima_add_error_test(reject_extern_body examples/extern_body.ult "Expected ';' after external function declaration")
+        ultima_add_error_test(reject_extern_missing_semicolon examples/extern_missing_semicolon.ult "Expected ';' after external function declaration")
+        ultima_add_error_test(reject_extern_wrong_args examples/extern_wrong_args.ult "wrong number of arguments")
+        ultima_add_error_test(reject_extern_wrong_type examples/extern_wrong_type.ult "cannot implicitly convert bool to integer")
+        ultima_add_error_test(reject_extern_narrow_parameter examples/extern_narrow_parameter.ult "unsupported external parameter type")
+        ultima_add_error_test(reject_extern_narrow_return examples/extern_narrow_return.ult "unsupported external return type")
+        ultima_add_error_test(reject_extern_struct_parameter examples/extern_struct_parameter.ult "unsupported external parameter type")
+        ultima_add_error_test(reject_extern_struct_return examples/extern_struct_return.ult "unsupported external return type")
+        ultima_add_error_test(reject_extern_str_return examples/extern_str_return.ult "unsupported external return type")
+        ultima_add_error_test(reject_extern_reserved_runtime examples/extern_reserved_runtime.ult "reserved runtime function name")
+        ultima_add_error_test(reject_extern_unresolved examples/extern_unresolved.ult "link failed")
+        ultima_add_error_test(reject_extern_small_array examples/extern_small_array.ult "array argument does not provide the required bounds")
+        add_test(NAME extern_check_unresolved
+                COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/extern_unresolved.ult"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/extern_check_unresolved"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_semantic_check.cmake")
+
         # Runs only in build profiles with BUILD_TESTING=ON.
         add_custom_target(ultima_check ALL
                 COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure -C $<CONFIG>
                 DEPENDS Ultima
+                        ultima_ffi_fixture
                         ultima_structs_parser_test
                         ultima_structs_semantic_test
                         ultima_arrays_parser_test

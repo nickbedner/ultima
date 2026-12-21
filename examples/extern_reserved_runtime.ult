@@ -1,0 +1,2 @@
+extern void rt_print_i32(i32 x);
+i64 main() { return 0; }

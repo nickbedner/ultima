@@ -1,0 +1,4 @@
+struct Leaf alias Leaf { i32 x; };
+struct Branch alias Branch { Leaf leaf; };
+struct Tree alias Tree { Branch branch; };
+i64 main(){ Tree t={{{10}}}; t.branch.leaf.x=90; print(t.branch.leaf.x); return 0; }

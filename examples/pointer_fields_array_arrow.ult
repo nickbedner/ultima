@@ -1,0 +1,2 @@
+struct Node alias Node { i32 value; Node* next; };
+i64 main() { Node[1] x = {{1, null}}; print(x->value); return 0; }

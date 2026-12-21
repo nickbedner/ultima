@@ -1,0 +1,5 @@
+i64 main() {
+  print(abs(-17));
+  return 0;
+}
+extern i32 abs(i32 value);
