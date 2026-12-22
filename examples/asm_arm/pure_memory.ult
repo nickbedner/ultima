@@ -1,0 +1,1 @@
+i64 main() { u64 a=42; u64 b=0; @pure asm { ldr $dst,$src; } outputs(r dst:b) inputs(m src:a); return 0; }

@@ -1,0 +1,1 @@
+struct data alias data { u32 a,b; } i64 main() { data x={0,42}; print(asm(u32,"mov $0, $1","=r,m",x.b)); return 0; }

@@ -1,0 +1,1 @@
+i64 main() { f32 a=19.0; f32 b=23.0; f32 c=0.0; @pure asm { fadd s0,s1,s2; } outputs(s0:c) inputs(s1:a,s2:b); print((u32)c); return 0; }

@@ -9,7 +9,42 @@ file(GLOB_RECURSE ultima_SRC
         include/*.h
         src/*.c)
 
+# The runtime is linked into generated programs, not the compiler itself.
+set(ultima_runtime_source "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime.c")
+list(REMOVE_ITEM ultima_SRC "${ultima_runtime_source}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/driver_build.c")
 add_executable(Ultima ${ultima_SRC})
+
+# Use the same native C driver and default flags as the old per-link source
+# compilation. In particular, do not inherit compiler Release flags or CPU
+# specialization: the runtime includes baseline CPU capability detection.
+set(ultima_runtime_object "${CMAKE_CURRENT_BINARY_DIR}/ultima-runtime.obj")
+add_custom_command(OUTPUT "${ultima_runtime_object}"
+        COMMAND "${CMAKE_C_COMPILER}" -c "${ultima_runtime_source}"
+                -o "${ultima_runtime_object}.tmp.obj"
+        COMMAND ${CMAKE_COMMAND} -E rename "${ultima_runtime_object}.tmp.obj" "${ultima_runtime_object}"
+        DEPENDS "${ultima_runtime_source}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/include/ultima_base.h"
+                "${CMAKE_CURRENT_SOURCE_DIR}/include/cpu_features.h"
+                "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt"
+                "${CMAKE_C_COMPILER}"
+        COMMENT "Compiling shared Ultima program runtime"
+        VERBATIM)
+add_custom_target(ultima_runtime DEPENDS "${ultima_runtime_object}")
+add_dependencies(Ultima ultima_runtime)
+
+# The native build driver launches separate compiler processes and does not
+# link LLVM itself. Keep its runtime and C driver settings in sync with Ultima.
+add_executable(UltimaBuild src/driver_build.c src/compiler_arena.c src/compiler_object_cache.c)
+target_link_libraries(UltimaBuild PRIVATE ${CMAKE_DL_LIBS})
+target_include_directories(UltimaBuild PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_compile_definitions(UltimaBuild PRIVATE
+        ULTIMA_COMPILER_PATH="$<TARGET_FILE:Ultima>"
+        ULTIMA_CLANG_PATH="${CMAKE_C_COMPILER}"
+        ULTIMA_RUNTIME_PATH="${ultima_runtime_source}"
+        ULTIMA_RUNTIME_OBJECT_PATH="${ultima_runtime_object}")
+add_dependencies(UltimaBuild Ultima)
+
 
 # Invalidate token caches automatically if the lexer or token definitions change.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -20,7 +55,8 @@ string(SHA256 ultima_lexer_version "${ultima_lexer_source_hash}${ultima_lexer_he
 
 target_compile_definitions(Ultima PRIVATE
         ULTIMA_LEXER_VERSION="${ultima_lexer_version}"
-        ULTIMA_RUNTIME_PATH="${CMAKE_SOURCE_DIR}/src/runtime.c"
+        ULTIMA_RUNTIME_PATH="${ultima_runtime_source}"
+        ULTIMA_RUNTIME_OBJECT_PATH="${ultima_runtime_object}"
         ULTIMA_CLANG_PATH="${CMAKE_C_COMPILER}")
 
 # ---------------------------------------
@@ -38,7 +74,10 @@ target_include_directories(Ultima PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 target_compile_definitions(Ultima PRIVATE ${LLVM_DEFINITIONS})
-target_link_libraries(Ultima PRIVATE LLVM-C)
+target_link_libraries(Ultima PRIVATE LLVM-C ${CMAKE_DL_LIBS})
+if(UNIX)
+        target_link_libraries(Ultima PRIVATE m)
+endif()
 
 message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION}")
 message(STATUS "Using LLVMConfig.cmake in: ${LLVM_DIR}")
@@ -59,87 +98,88 @@ endif()
 if(BUILD_TESTING)
         add_executable(ultima_lexer_test
                 tests/lexer_test.c
+                src/compiler_arena.c
                 src/token.c
                 src/diagnostic.c)
 
         add_executable(ultima_parser_types_test
                 tests/parser_types_test.c
-                src/parser.c
+                src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c
                 src/diagnostic.c)
 
         add_executable(ultima_large_literals_test
                 tests/large_literals_test.c
-                src/parser.c
+                src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c
                 src/diagnostic.c)
 
         add_executable(ultima_bool_parser_test
                 tests/bool_parser_test.c
-                src/parser.c
+                src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c
                 src/diagnostic.c)
 
         add_executable(ultima_if_parser_test
                 tests/if_parser_test.c
-                src/parser.c
+                src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c
                 src/diagnostic.c)
 
         add_executable(ultima_assignment_parser_test
                 tests/assignment_parser_test.c
-                src/parser.c
+                src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c
                 src/diagnostic.c)
 
         add_executable(ultima_while_parser_test
                 tests/while_parser_test.c
-                src/parser.c
+                src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c
                 src/diagnostic.c)
 
         add_executable(ultima_loop_control_parser_test
                 tests/loop_control_parser_test.c
-                src/parser.c
+                src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c
                 src/diagnostic.c)
 
         add_executable(ultima_for_parser_test
                 tests/for_parser_test.c
-                src/parser.c
+                src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c
                 src/diagnostic.c)
 
         add_executable(ultima_functions_parser_test
                 tests/functions_parser_test.c
-                src/parser.c
+                src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c
                 src/diagnostic.c)
 
         add_executable(ultima_updates_parser_test
                 tests/updates_parser_test.c
-                src/parser.c
+                src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c
                 src/diagnostic.c)
 
         # Void function parser and semantic checks.
         add_executable(ultima_void_parser_test
-                tests/void_parser_test.c src/parser.c src/token.c src/diagnostic.c)
+                tests/void_parser_test.c src/parser.c src/compiler_arena.c src/compiler_strings.c src/token.c src/diagnostic.c)
         add_executable(ultima_void_semantic_test
-                tests/void_semantic_test.c src/semantic.c src/parser.c
+                tests/void_semantic_test.c src/semantic.c src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c src/diagnostic.c)
 
         # Logical expression parser checks (no LLVM dependency).
         add_executable(ultima_logical_parser_test
                 tests/logical_parser_test.c
-                src/parser.c
+                src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c
                 src/diagnostic.c)
 
         # Arithmetic expression parser checks.
         add_executable(ultima_arithmetic_parser_test
                 tests/arithmetic_parser_test.c
-                src/parser.c
+                src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c
                 src/diagnostic.c)
 
@@ -147,7 +187,7 @@ if(BUILD_TESTING)
         add_executable(ultima_semantic_test
                 tests/semantic_test.c
                 src/semantic.c
-                src/parser.c
+                src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c
                 src/diagnostic.c)
 
@@ -508,7 +548,7 @@ if(BUILD_TESTING)
         # Source positions and diagnostic rendering.
         add_executable(ultima_locations_test
                 tests/locations_test.c
-                src/parser.c
+                src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c
                 src/diagnostic.c)
         target_include_directories(ultima_locations_test PRIVATE
@@ -674,7 +714,7 @@ if(BUILD_TESTING)
         # Integer widths, signedness, conversions and arithmetic.
         add_executable(ultima_integer_types_parser_test
                 tests/integer_types_parser_test.c
-                src/parser.c
+                src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c
                 src/diagnostic.c)
         target_include_directories(ultima_integer_types_parser_test PRIVATE include)
@@ -723,9 +763,9 @@ if(BUILD_TESTING)
 
         # Floating-point syntax, semantic analysis and native execution.
         add_executable(ultima_float_parser_test
-                tests/float_parser_test.c src/parser.c src/token.c src/diagnostic.c)
+                tests/float_parser_test.c src/parser.c src/compiler_arena.c src/compiler_strings.c src/token.c src/diagnostic.c)
         add_executable(ultima_float_semantic_test
-                tests/float_semantic_test.c src/semantic.c src/parser.c
+                tests/float_semantic_test.c src/semantic.c src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c src/diagnostic.c)
         foreach(test_target IN ITEMS ultima_float_parser_test ultima_float_semantic_test)
                 target_include_directories(${test_target} PRIVATE include)
@@ -782,9 +822,9 @@ if(BUILD_TESTING)
 
         # Characters, UTF-8 strings, escaping and editor formatting.
         add_executable(ultima_text_parser_test
-                tests/text_parser_test.c src/parser.c src/token.c src/diagnostic.c)
+                tests/text_parser_test.c src/parser.c src/compiler_arena.c src/compiler_strings.c src/token.c src/diagnostic.c)
         add_executable(ultima_text_semantic_test
-                tests/text_semantic_test.c src/semantic.c src/parser.c
+                tests/text_semantic_test.c src/semantic.c src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c src/diagnostic.c)
         foreach(test_target IN ITEMS ultima_text_parser_test ultima_text_semantic_test)
                 target_include_directories(${test_target} PRIVATE include)
@@ -838,9 +878,9 @@ if(BUILD_TESTING)
 
         # Fixed-size local arrays and checked indexed access.
         add_executable(ultima_arrays_parser_test
-                tests/arrays_parser_test.c src/parser.c src/token.c src/diagnostic.c)
+                tests/arrays_parser_test.c src/parser.c src/compiler_arena.c src/compiler_strings.c src/token.c src/diagnostic.c)
         add_executable(ultima_arrays_semantic_test
-                tests/arrays_semantic_test.c src/semantic.c src/parser.c
+                tests/arrays_semantic_test.c src/semantic.c src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c src/diagnostic.c)
         foreach(test_target IN ITEMS ultima_arrays_parser_test ultima_arrays_semantic_test)
                 target_include_directories(${test_target} PRIVATE include)
@@ -903,9 +943,9 @@ if(BUILD_TESTING)
 
         # Named structs, initializer validation and field access.
         add_executable(ultima_structs_parser_test
-                tests/structs_parser_test.c src/parser.c src/token.c src/diagnostic.c)
+                tests/structs_parser_test.c src/parser.c src/compiler_arena.c src/compiler_strings.c src/token.c src/diagnostic.c)
         add_executable(ultima_structs_semantic_test
-                tests/structs_semantic_test.c src/semantic.c src/parser.c
+                tests/structs_semantic_test.c src/semantic.c src/parser.c src/compiler_arena.c src/compiler_strings.c
                 src/token.c src/diagnostic.c)
         foreach(test_target IN ITEMS ultima_structs_parser_test ultima_structs_semantic_test)
                 target_include_directories(${test_target} PRIVATE include)
@@ -2153,8 +2193,8 @@ if(BUILD_TESTING)
         ultima_add_error_test(reject_vector_comparison examples/vectors/bad_comparison.ult "incompatible types in equality comparison")
         ultima_add_error_test(reject_vector_print examples/vectors/bad_print.ult "cannot print a vector value")
         ultima_add_error_test(reject_vector_index examples/vectors/bad_index.ult "array index out of bounds")
-        ultima_add_error_test(reject_vector_const examples/vectors/bad_const.ult "comptime currently requires scalar constant expressions")
-        ultima_add_error_test(reject_vector_ct examples/vectors/bad_ct.ult "comptime requires nonpersistent scalar locals")
+        ultima_add_run_test(program_vector_const examples/vectors/bad_const.ult tests/expected/ct_vector_one.txt)
+        ultima_add_run_test(program_vector_ct examples/vectors/bad_ct.ult tests/expected/ct_vector_one.txt)
         ultima_add_error_test(reject_vector_ffi examples/vectors/bad_ffi.ult "unsupported external return type")
         ultima_add_arithmetic_runtime_error_test(runtime_vector_dynamic_upper examples/vectors/dynamic_upper.ult "array index out of bounds")
         ultima_add_arithmetic_runtime_error_test(runtime_vector_dynamic_negative examples/vectors/dynamic_negative.ult "array index out of bounds")
@@ -2183,7 +2223,7 @@ if(BUILD_TESTING)
         ultima_add_error_test(reject_vector_cast_implicit examples/vector_casts/bad_implicit.ult "cannot implicitly convert")
         ultima_add_error_test(reject_vector_cast_implicit_broadcast examples/vector_casts/bad_implicit_broadcast.ult "cannot implicitly convert integer")
         ultima_add_error_test(reject_vector_cast_static examples/vector_casts/bad_static.ult "global and persist initializers must be compile-time constants")
-        ultima_add_error_test(reject_vector_cast_ct examples/vector_casts/bad_ct.ult "comptime currently supports only numeric casts")
+        ultima_add_run_test(program_vector_cast_ct examples/vector_casts/bad_ct.ult tests/expected/ct_vector_one.txt)
         ultima_add_arithmetic_runtime_error_test(runtime_vector_cast_overflow examples/vector_casts/overflow.ult "floating-point cast out of range")
         ultima_add_arithmetic_runtime_error_test(runtime_vector_cast_negative examples/vector_casts/negative.ult "floating-point cast out of range")
         ultima_add_arithmetic_runtime_error_test(runtime_vector_cast_nan examples/vector_casts/nan.ult "floating-point cast out of range")
@@ -2216,7 +2256,7 @@ if(BUILD_TESTING)
         ultima_add_error_test(reject_vector_mask_discard examples/vector_masks/bad_discard.ult "cannot discard result")
         ultima_add_error_test(reject_vector_mask_lane_address examples/vector_masks/bad_lane_address.ult "cannot take the address of a mask lane")
         ultima_add_error_test(reject_vector_mask_index examples/vector_masks/bad_index.ult "array index out of bounds")
-        ultima_add_error_test(reject_vector_mask_ct examples/vector_masks/bad_ct.ult "vector selection cannot execute at compile time")
+        ultima_add_error_test(reject_vector_mask_ct examples/vector_masks/bad_ct.ult "comptime")
 
         ultima_add_arithmetic_runtime_error_test(runtime_vector_mask_dynamic_upper examples/vector_masks/dynamic_upper.ult "array index out of bounds")
         add_test(NAME program_vector_mask_separate
@@ -2251,7 +2291,7 @@ if(BUILD_TESTING)
         ultima_add_error_test(reject_vector_shuffle_out_of_bounds_two examples/vector_shuffles/bad_out_of_bounds_two.ult "shuffle lane index out of bounds")
         ultima_add_error_test(reject_vector_shuffle_dynamic examples/vector_shuffles/bad_dynamic.ult "comptime currently requires constant expressions")
         ultima_add_error_test(reject_vector_shuffle_discard examples/vector_shuffles/bad_discard.ult "cannot discard result")
-        ultima_add_error_test(reject_vector_shuffle_ct examples/vector_shuffles/bad_ct.ult "vector shuffle cannot execute at compile time")
+        ultima_add_error_test(reject_vector_shuffle_ct examples/vector_shuffles/bad_ct.ult "comptime")
 
         add_test(NAME program_vector_shuffle_separate
                 COMMAND ${CMAKE_COMMAND}
@@ -2285,7 +2325,7 @@ if(BUILD_TESTING)
         ultima_add_error_test(reject_vector_reduce_dot_mismatch examples/vector_reductions/bad_dot_mismatch.ult "dot requires identical numeric vector types")
         ultima_add_error_test(reject_vector_reduce_dot_width examples/vector_reductions/bad_dot_width.ult "dot requires identical numeric vector types")
         ultima_add_error_test(reject_vector_reduce_discard examples/vector_reductions/bad_discard.ult "cannot discard result")
-        ultima_add_error_test(reject_vector_reduce_ct examples/vector_reductions/bad_ct.ult "vector reduction cannot execute at compile time")
+        ultima_add_error_test(reject_vector_reduce_ct examples/vector_reductions/bad_ct.ult "comptime")
         add_test(NAME program_vector_reduce_separate
                 COMMAND ${CMAKE_COMMAND}
                 "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
@@ -2356,7 +2396,7 @@ if(BUILD_TESTING)
         ultima_add_error_test(reject_bitcast_array_source examples/bitcast/bad_array_source.ult "array cannot be used as a value")
         ultima_add_error_test(reject_bitcast_array_target examples/bitcast/bad_array_target.ult "bitcast target must be a numeric scalar or vector")
         ultima_add_error_test(reject_bitcast_enum_source examples/bitcast/bad_enum_source.ult "bitcast source must be a numeric scalar or vector")
-        ultima_add_error_test(reject_bitcast_ct examples/bitcast/bad_ct.ult "bitcast cannot execute at compile time")
+        ultima_add_run_test(program_ct_bitcast_old examples/bitcast/bad_ct.ult tests/expected/ct_bitcast_old.txt)
         ultima_add_error_test(reject_bitcast_missing_comma examples/bitcast/bad_missing_comma.ult "Expected ',' before bitcast value")
 
         ultima_add_run_test(program_bitcast_native_bytes examples/bitcast/native_bytes.ult tests/expected/bitcast_native_bytes.txt)
@@ -2415,7 +2455,7 @@ if(BUILD_TESTING)
         ultima_add_error_test(reject_fma_vector_width examples/fma/bad_vector_width.ult "fma requires identical floating-point operand types")
         ultima_add_error_test(reject_fma_broadcast examples/fma/bad_broadcast.ult "fma requires identical floating-point operand types")
         ultima_add_error_test(reject_fma_discard examples/fma/bad_discard.ult "cannot discard result")
-        ultima_add_error_test(reject_fma_ct examples/fma/bad_ct.ult "fma cannot execute at compile time")
+        ultima_add_run_test(program_ct_math_old_fma examples/fma/bad_ct.ult tests/expected/ct_math_old_fma.txt)
         add_test(NAME program_fma_separate
                 COMMAND ${CMAKE_COMMAND}
                 "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
@@ -2454,7 +2494,7 @@ if(BUILD_TESTING)
         ultima_add_error_test(reject_math_approx_double examples/math/bad_approx_double.ult "approximate math requires f32")
         ultima_add_error_test(reject_math_approx_intvec examples/math/bad_approx_intvec.ult "approximate math requires f32")
         ultima_add_error_test(reject_math_discard examples/math/bad_discard.ult "cannot discard result")
-        ultima_add_error_test(reject_math_ct examples/math/bad_ct.ult "math intrinsic cannot execute at compile time")
+        ultima_add_run_test(program_ct_math_old_math examples/math/bad_ct.ult tests/expected/ct_math_old_math.txt)
         add_test(NAME program_math_separate
                 COMMAND ${CMAKE_COMMAND}
                 "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
@@ -2539,10 +2579,1358 @@ if(BUILD_TESTING)
         endif()
         endif()
 
+        ultima_add_run_test(program_vector_shift_uniform examples/vector_shifts/uniform.ult tests/expected/vector_shift_uniform.txt)
+        ultima_add_run_test(program_vector_shift_signed examples/vector_shifts/signed.ult tests/expected/vector_shift_signed.txt)
+        ultima_add_run_test(program_vector_shift_per_lane examples/vector_shifts/per_lane.ult tests/expected/vector_shift_per_lane.txt)
+        ultima_add_run_test(program_vector_shift_mixed_width examples/vector_shifts/mixed_width.ult tests/expected/vector_shift_mixed_width.txt)
+        ultima_add_run_test(program_vector_shift_narrow_counts examples/vector_shifts/narrow_counts.ult tests/expected/vector_shift_narrow_counts.txt)
+        ultima_add_run_test(program_vector_shift_wrap examples/vector_shifts/wrap.ult tests/expected/vector_shift_wrap.txt)
+        ultima_add_run_test(program_vector_shift_wide examples/vector_shifts/wide.ult tests/expected/vector_shift_wide.txt)
+        ultima_add_run_test(program_vector_shift_unsigned64 examples/vector_shifts/unsigned64.ult tests/expected/vector_shift_unsigned64.txt)
+        ultima_add_run_test(program_vector_shift_computed examples/vector_shifts/computed.ult tests/expected/vector_shift_computed.txt)
+        ultima_add_run_test(program_vector_shift_expression examples/vector_shifts/expression.ult tests/expected/vector_shift_expression.txt)
+        ultima_add_run_test(program_vector_shift_eval_order examples/vector_shifts/eval_order.ult tests/expected/vector_shift_eval_order.txt)
+        ultima_add_error_test(reject_vector_shift_float_left examples/vector_shifts/float_left.ult "vector shift requires an integer vector")
+        ultima_add_error_test(reject_vector_shift_mask_left examples/vector_shifts/mask_left.ult "vector shift requires an integer vector")
+        ultima_add_error_test(reject_vector_shift_scalar_left examples/vector_shifts/scalar_left.ult "vector shift requires an integer vector")
+        ultima_add_error_test(reject_vector_shift_float_count examples/vector_shifts/float_count.ult "shift count requires integer type")
+        ultima_add_error_test(reject_vector_shift_bool_count examples/vector_shifts/bool_count.ult "shift count requires integer type")
+        ultima_add_error_test(reject_vector_shift_float_vector_count examples/vector_shifts/float_vector_count.ult "vector shift counts require integers")
+        ultima_add_error_test(reject_vector_shift_mask_count examples/vector_shifts/mask_count.ult "vector shift counts require integers")
+        ultima_add_error_test(reject_vector_shift_lanes examples/vector_shifts/lanes.ult "vector shift counts require matching lane counts")
+        ultima_add_error_test(reject_vector_shift_negative_literal examples/vector_shifts/negative_literal.ult "shift count out of range")
+        ultima_add_error_test(reject_vector_shift_width_literal examples/vector_shifts/width_literal.ult "shift count out of range")
+        ultima_add_error_test(reject_vector_shift_constant examples/vector_shifts/constant.ult "shift count out of range")
+        ultima_add_error_test(reject_vector_shift_wrong_result examples/vector_shifts/wrong_result.ult "incompatible vector types")
+        ultima_add_arithmetic_runtime_error_test(runtime_vector_shift_scalar_negative examples/vector_shifts/scalar_negative.ult "shift count out of range")
+        ultima_add_arithmetic_runtime_error_test(runtime_vector_shift_scalar_wide examples/vector_shifts/scalar_wide.ult "shift count out of range")
+        ultima_add_arithmetic_runtime_error_test(runtime_vector_shift_vector_negative examples/vector_shifts/vector_negative.ult "shift count out of range")
+        ultima_add_arithmetic_runtime_error_test(runtime_vector_shift_vector_wide examples/vector_shifts/vector_wide.ult "shift count out of range")
+        ultima_add_arithmetic_runtime_error_test(runtime_vector_shift_last_lane examples/vector_shifts/last_lane.ult "shift count out of range")
+        add_test(NAME program_vector_shift_separate COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/vector_shifts/separate"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_vector_shift_separate"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+
+        ultima_add_run_test(program_saturating_u8 examples/saturating/u8.ult tests/expected/saturating_u8.txt)
+        ultima_add_run_test(program_saturating_i8 examples/saturating/i8.ult tests/expected/saturating_i8.txt)
+        ultima_add_run_test(program_saturating_u16 examples/saturating/u16.ult tests/expected/saturating_u16.txt)
+        ultima_add_run_test(program_saturating_i16 examples/saturating/i16.ult tests/expected/saturating_i16.txt)
+        ultima_add_run_test(program_saturating_u32 examples/saturating/u32.ult tests/expected/saturating_u32.txt)
+        ultima_add_run_test(program_saturating_i32 examples/saturating/i32.ult tests/expected/saturating_i32.txt)
+        ultima_add_run_test(program_saturating_u64 examples/saturating/u64.ult tests/expected/saturating_u64.txt)
+        ultima_add_run_test(program_saturating_i64 examples/saturating/i64.ult tests/expected/saturating_i64.txt)
+        ultima_add_run_test(program_saturating_packed_unsigned examples/saturating/packed_unsigned.ult tests/expected/saturating_packed_unsigned.txt)
+        ultima_add_run_test(program_saturating_packed_signed examples/saturating/packed_signed.ult tests/expected/saturating_packed_signed.txt)
+        ultima_add_run_test(program_saturating_wide examples/saturating/wide.ult tests/expected/saturating_wide.txt)
+        ultima_add_run_test(program_saturating_vector64 examples/saturating/vector64.ult tests/expected/saturating_vector64.txt)
+        ultima_add_run_test(program_saturating_vector_u32 examples/saturating/vector_u32.ult tests/expected/saturating_vector_u32.txt)
+        ultima_add_run_test(program_saturating_literal examples/saturating/literal.ult tests/expected/saturating_literal.txt)
+        ultima_add_run_test(program_saturating_eval_order examples/saturating/eval_order.ult tests/expected/saturating_eval_order.txt)
+        ultima_add_run_test(program_saturating_shadow examples/saturating/shadow.ult tests/expected/saturating_shadow.txt)
+        ultima_add_run_test(program_saturating_wrap examples/saturating/wrap.ult tests/expected/saturating_wrap.txt)
+        ultima_add_error_test(reject_saturating_arity examples/saturating/arity.ult "saturating arithmetic requires 2 arguments")
+        ultima_add_error_test(reject_saturating_float examples/saturating/float.ult "saturating arithmetic requires integer")
+        ultima_add_error_test(reject_saturating_mask examples/saturating/mask.ult "saturating arithmetic requires integer")
+        ultima_add_error_test(reject_saturating_bool examples/saturating/bool.ult "saturating arithmetic requires integer")
+        ultima_add_error_test(reject_saturating_signedness examples/saturating/signedness.ult "saturating arithmetic requires identical integer operand types")
+        ultima_add_error_test(reject_saturating_width examples/saturating/width.ult "saturating arithmetic requires identical integer operand types")
+        ultima_add_error_test(reject_saturating_lanes examples/saturating/lanes.ult "saturating arithmetic requires identical integer operand types")
+        ultima_add_error_test(reject_saturating_broadcast examples/saturating/broadcast.ult "saturating arithmetic requires identical integer operand types")
+        ultima_add_error_test(reject_saturating_literal_range examples/saturating/literal_range.ult "integer literal does not fit in u8")
+        ultima_add_run_test(program_ct_integer_old_saturating examples/saturating/ct.ult tests/expected/ct_integer_old_saturating.txt)
+        ultima_add_error_test(reject_saturating_discard examples/saturating/discard.ult "nodiscard")
+        add_test(NAME program_saturating_separate COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/saturating/separate"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_saturating_separate"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+
+        ultima_add_run_test(program_rotate_u8 examples/rotate/u8.ult tests/expected/rotate_u8.txt)
+        ultima_add_run_test(program_rotate_i8 examples/rotate/i8.ult tests/expected/rotate_i8.txt)
+        ultima_add_run_test(program_rotate_u16 examples/rotate/u16.ult tests/expected/rotate_u16.txt)
+        ultima_add_run_test(program_rotate_i16 examples/rotate/i16.ult tests/expected/rotate_i16.txt)
+        ultima_add_run_test(program_rotate_u32 examples/rotate/u32.ult tests/expected/rotate_u32.txt)
+        ultima_add_run_test(program_rotate_i32 examples/rotate/i32.ult tests/expected/rotate_i32.txt)
+        ultima_add_run_test(program_rotate_u64 examples/rotate/u64.ult tests/expected/rotate_u64.txt)
+        ultima_add_run_test(program_rotate_i64 examples/rotate/i64.ult tests/expected/rotate_i64.txt)
+        ultima_add_run_test(program_rotate_uniform examples/rotate/uniform.ult tests/expected/rotate_uniform.txt)
+        ultima_add_run_test(program_rotate_per_lane examples/rotate/per_lane.ult tests/expected/rotate_per_lane.txt)
+        ultima_add_run_test(program_rotate_large_count examples/rotate/large_count.ult tests/expected/rotate_large_count.txt)
+        ultima_add_run_test(program_rotate_signed_count_extend examples/rotate/signed_count_extend.ult tests/expected/rotate_signed_count_extend.txt)
+        ultima_add_run_test(program_rotate_wide examples/rotate/wide.ult tests/expected/rotate_wide.txt)
+        ultima_add_run_test(program_rotate_signed_vector examples/rotate/signed_vector.ult tests/expected/rotate_signed_vector.txt)
+        ultima_add_run_test(program_rotate_eval_order examples/rotate/eval_order.ult tests/expected/rotate_eval_order.txt)
+        ultima_add_run_test(program_rotate_shadow examples/rotate/shadow.ult tests/expected/rotate_shadow.txt)
+        ultima_add_run_test(program_rotate_nested examples/rotate/nested.ult tests/expected/rotate_nested.txt)
+        ultima_add_run_test(program_rotate_pointer_width examples/rotate/pointer_width.ult tests/expected/rotate_pointer_width.txt)
+        ultima_add_error_test(reject_rotate_arity examples/rotate/arity.ult "rotation requires 2 arguments")
+        ultima_add_error_test(reject_rotate_float_value examples/rotate/float_value.ult "rotation requires integer")
+        ultima_add_error_test(reject_rotate_float_count examples/rotate/float_count.ult "rotation requires integer")
+        ultima_add_error_test(reject_rotate_bool examples/rotate/bool.ult "rotation requires integer")
+        ultima_add_error_test(reject_rotate_mask examples/rotate/mask.ult "rotation requires integer")
+        ultima_add_error_test(reject_rotate_lanes examples/rotate/lanes.ult "rotation counts require matching lane counts")
+        ultima_add_error_test(reject_rotate_scalar_vector examples/rotate/scalar_vector.ult "rotation counts require matching lane counts")
+        ultima_add_run_test(program_ct_integer_old_rotate examples/rotate/ct.ult tests/expected/ct_integer_old_rotate.txt)
+        ultima_add_error_test(reject_rotate_discard examples/rotate/discard.ult "nodiscard")
+        add_test(NAME program_rotate_separate COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/rotate/separate"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_rotate_separate"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+
+        ultima_add_run_test(program_bitops_u8 examples/bitops/u8.ult tests/expected/bitops_u8.txt)
+        ultima_add_run_test(program_bitops_vector_u8 examples/bitops/vector_u8.ult tests/expected/bitops_vector_u8.txt)
+        ultima_add_run_test(program_bitops_i8 examples/bitops/i8.ult tests/expected/bitops_i8.txt)
+        ultima_add_run_test(program_bitops_vector_i8 examples/bitops/vector_i8.ult tests/expected/bitops_vector_i8.txt)
+        ultima_add_run_test(program_bitops_u16 examples/bitops/u16.ult tests/expected/bitops_u16.txt)
+        ultima_add_run_test(program_bitops_vector_u16 examples/bitops/vector_u16.ult tests/expected/bitops_vector_u16.txt)
+        ultima_add_run_test(program_bitops_i16 examples/bitops/i16.ult tests/expected/bitops_i16.txt)
+        ultima_add_run_test(program_bitops_vector_i16 examples/bitops/vector_i16.ult tests/expected/bitops_vector_i16.txt)
+        ultima_add_run_test(program_bitops_u32 examples/bitops/u32.ult tests/expected/bitops_u32.txt)
+        ultima_add_run_test(program_bitops_vector_u32 examples/bitops/vector_u32.ult tests/expected/bitops_vector_u32.txt)
+        ultima_add_run_test(program_bitops_i32 examples/bitops/i32.ult tests/expected/bitops_i32.txt)
+        ultima_add_run_test(program_bitops_vector_i32 examples/bitops/vector_i32.ult tests/expected/bitops_vector_i32.txt)
+        ultima_add_run_test(program_bitops_u64 examples/bitops/u64.ult tests/expected/bitops_u64.txt)
+        ultima_add_run_test(program_bitops_vector_u64 examples/bitops/vector_u64.ult tests/expected/bitops_vector_u64.txt)
+        ultima_add_run_test(program_bitops_i64 examples/bitops/i64.ult tests/expected/bitops_i64.txt)
+        ultima_add_run_test(program_bitops_vector_i64 examples/bitops/vector_i64.ult tests/expected/bitops_vector_i64.txt)
+        ultima_add_run_test(program_bitops_wide examples/bitops/wide.ult tests/expected/bitops_wide.txt)
+        ultima_add_run_test(program_bitops_roundtrip examples/bitops/roundtrip.ult tests/expected/bitops_roundtrip.txt)
+        ultima_add_run_test(program_bitops_eval_once examples/bitops/eval_once.ult tests/expected/bitops_eval_once.txt)
+        ultima_add_run_test(program_bitops_shadow examples/bitops/shadow.ult tests/expected/bitops_shadow.txt)
+        ultima_add_run_test(program_bitops_pointer_width examples/bitops/pointer_width.ult tests/expected/bitops_pointer_width.txt)
+        ultima_add_error_test(reject_bitops_float examples/bitops/float.ult "bit intrinsic requires integer")
+        ultima_add_error_test(reject_bitops_vector_float examples/bitops/vector_float.ult "bit intrinsic requires integer")
+        ultima_add_error_test(reject_bitops_bool examples/bitops/bool.ult "bit intrinsic requires integer")
+        ultima_add_error_test(reject_bitops_mask examples/bitops/mask.ult "bit intrinsic requires integer")
+        ultima_add_error_test(reject_bitops_enum examples/bitops/enum.ult "bit intrinsic requires integer")
+        ultima_add_error_test(reject_bitops_arity examples/bitops/arity.ult "math intrinsic requires 1 argument")
+        ultima_add_run_test(program_ct_integer_old_bitops examples/bitops/ct.ult tests/expected/ct_integer_old_bitops.txt)
+        ultima_add_error_test(reject_bitops_discard examples/bitops/discard.ult "nodiscard")
+        add_test(NAME program_bitops_separate COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/bitops/separate"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_bitops_separate"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+
+        ultima_add_run_test(program_ct_vector_constants examples/ct_vectors/constants.ult tests/expected/ct_vector_constants.txt)
+        ultima_add_run_test(program_ct_vector_function examples/ct_vectors/function.ult tests/expected/ct_vector_function.txt)
+        ultima_add_run_test(program_ct_vector_loop examples/ct_vectors/loop.ult tests/expected/ct_vector_loop.txt)
+        ultima_add_run_test(program_ct_vector_wrap examples/ct_vectors/wrap.ult tests/expected/ct_vector_wrap.txt)
+        ultima_add_run_test(program_ct_vector_casts examples/ct_vectors/casts.ult tests/expected/ct_vector_casts.txt)
+        ultima_add_run_test(program_ct_vector_shifts examples/ct_vectors/shifts.ult tests/expected/ct_vector_shifts.txt)
+        ultima_add_run_test(program_ct_vector_masks examples/ct_vectors/masks.ult tests/expected/ct_vector_masks.txt)
+        ultima_add_run_test(program_ct_vector_wide examples/ct_vectors/wide.ult tests/expected/ct_vector_wide.txt)
+        ultima_add_run_test(program_ct_vector_array examples/ct_vectors/array.ult tests/expected/ct_vector_array.txt)
+        ultima_add_run_test(program_ct_vector_struct examples/ct_vectors/struct.ult tests/expected/ct_vector_struct.txt)
+        ultima_add_run_test(program_ct_vector_nested examples/ct_vectors/nested.ult tests/expected/ct_vector_nested.txt)
+        ultima_add_run_test(program_ct_vector_static examples/ct_vectors/static.ult tests/expected/ct_vector_static.txt)
+        ultima_add_run_test(program_ct_vector_condition examples/ct_vectors/condition.ult tests/expected/ct_vector_condition.txt)
+        ultima_add_run_test(program_ct_vector_runtime_index examples/ct_vectors/runtime_index.ult tests/expected/ct_vector_runtime_index.txt)
+        ultima_add_error_test(reject_ct_vector_runtime_capture examples/ct_vectors/runtime_capture.ult "comptime")
+        ultima_add_error_test(reject_ct_vector_const_write examples/ct_vectors/const_write.ult "constant")
+        ultima_add_error_test(reject_ct_vector_const_address examples/ct_vectors/const_address.ult "constant")
+        ultima_add_error_test(reject_ct_vector_shift_invalid examples/ct_vectors/shift_invalid.ult "shift count out of range")
+        ultima_add_error_test(reject_ct_vector_cast_invalid examples/ct_vectors/cast_invalid.ult "floating-point cast out of range")
+        ultima_add_error_test(reject_ct_vector_bad_width examples/ct_vectors/bad_width.ult "vector cast requires identical lane counts")
+        ultima_add_error_test(reject_ct_vector_lane_invalid examples/ct_vectors/lane_invalid.ult "out of bounds")
+        ultima_add_error_test(reject_ct_vector_static_capture examples/ct_vectors/static_capture.ult "comptime aggregate requires")
+        ultima_add_error_test(reject_ct_vector_braces examples/ct_vectors/braces.ult "comptime aggregate literal requires a type")
+        ultima_add_run_test(program_ct_integer_old_ct_vectors examples/ct_vectors/intrinsic_deferred.ult tests/expected/ct_integer_old_ct_vectors.txt)
+
+        add_test(NAME program_ct_vector_separate COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/ct_vectors/separate"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_ct_vector_separate"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+        ultima_add_run_test(program_ct_vector_float_rounding examples/ct_vectors/float_rounding.ult tests/expected/ct_vector_float_rounding.txt)
+        ultima_add_run_test(program_ct_vector_mask_function examples/ct_vectors/mask_function.ult tests/expected/ct_vector_mask_function.txt)
+        ultima_add_error_test(reject_ct_vector_budget examples/ct_vectors/budget.ult "comptime evaluation step limit exceeded")
+
+        ultima_add_run_test(program_ct_simd_normalize examples/ct_simd/normalize.ult tests/expected/ct_simd_normalize.txt)
+        ultima_add_run_test(program_ct_simd_select examples/ct_simd/select.ult tests/expected/ct_simd_select.txt)
+        ultima_add_run_test(program_ct_simd_mask_select examples/ct_simd/mask_select.ult tests/expected/ct_simd_mask_select.txt)
+        ultima_add_run_test(program_ct_simd_shuffle examples/ct_simd/shuffle.ult tests/expected/ct_simd_shuffle.txt)
+        ultima_add_run_test(program_ct_simd_computed_indices examples/ct_simd/computed_indices.ult tests/expected/ct_simd_computed_indices.txt)
+        ultima_add_run_test(program_ct_simd_wide examples/ct_simd/wide.ult tests/expected/ct_simd_wide.txt)
+        ultima_add_run_test(program_ct_simd_mask_shuffle examples/ct_simd/mask_shuffle.ult tests/expected/ct_simd_mask_shuffle.txt)
+        ultima_add_run_test(program_ct_simd_integer examples/ct_simd/integer.ult tests/expected/ct_simd_integer.txt)
+        ultima_add_run_test(program_ct_simd_unsigned examples/ct_simd/unsigned.ult tests/expected/ct_simd_unsigned.txt)
+        ultima_add_run_test(program_ct_simd_pairwise examples/ct_simd/pairwise.ult tests/expected/ct_simd_pairwise.txt)
+        ultima_add_run_test(program_ct_simd_nan examples/ct_simd/nan.ult tests/expected/ct_simd_nan.txt)
+        ultima_add_run_test(program_ct_simd_signed_zero examples/ct_simd/signed_zero.ult tests/expected/ct_simd_signed_zero.txt)
+        ultima_add_run_test(program_ct_simd_infinity examples/ct_simd/infinity.ult tests/expected/ct_simd_infinity.txt)
+        ultima_add_run_test(program_ct_simd_frame examples/ct_simd/frame.ult tests/expected/ct_simd_frame.txt)
+        ultima_add_run_test(program_ct_simd_conditional examples/ct_simd/conditional.ult tests/expected/ct_simd_conditional.txt)
+        ultima_add_run_test(program_ct_simd_shadow examples/ct_simd/shadow.ult tests/expected/ct_simd_shadow.txt)
+        ultima_add_run_test(program_ct_simd_explicit examples/ct_simd/explicit.ult tests/expected/ct_simd_explicit.txt)
+        ultima_add_run_test(program_ct_simd_widen examples/ct_simd/widen.ult tests/expected/ct_simd_widen.txt)
+        ultima_add_error_test(reject_ct_simd_eager_select examples/ct_simd/eager_select.ult "out of bounds")
+        ultima_add_error_test(reject_ct_simd_bad_index examples/ct_simd/bad_index.ult "shuffle lane index out of bounds")
+        ultima_add_error_test(reject_ct_simd_runtime_index examples/ct_simd/runtime_index.ult "comptime")
+        ultima_add_error_test(reject_ct_simd_bad_dot examples/ct_simd/bad_dot.ult "dot requires identical")
+        ultima_add_error_test(reject_ct_simd_bad_mask examples/ct_simd/bad_mask.ult "mask reduction requires a mask")
+        ultima_add_error_test(reject_ct_simd_bad_select examples/ct_simd/bad_select.ult "select requires a mask")
+        ultima_add_error_test(reject_ct_simd_budget examples/ct_simd/budget.ult "comptime evaluation step limit exceeded")
+
+        add_test(NAME program_ct_simd_separate COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/ct_simd/separate"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_ct_simd_separate"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+
+        ultima_add_run_test(program_ct_integer_signed8 examples/ct_integer/signed8.ult tests/expected/ct_integer_signed8.txt)
+        ultima_add_run_test(program_ct_integer_unsigned8 examples/ct_integer/unsigned8.ult tests/expected/ct_integer_unsigned8.txt)
+        ultima_add_run_test(program_ct_integer_bits8 examples/ct_integer/bits8.ult tests/expected/ct_integer_bits8.txt)
+        ultima_add_run_test(program_ct_integer_signed16 examples/ct_integer/signed16.ult tests/expected/ct_integer_signed16.txt)
+        ultima_add_run_test(program_ct_integer_unsigned16 examples/ct_integer/unsigned16.ult tests/expected/ct_integer_unsigned16.txt)
+        ultima_add_run_test(program_ct_integer_bits16 examples/ct_integer/bits16.ult tests/expected/ct_integer_bits16.txt)
+        ultima_add_run_test(program_ct_integer_signed32 examples/ct_integer/signed32.ult tests/expected/ct_integer_signed32.txt)
+        ultima_add_run_test(program_ct_integer_unsigned32 examples/ct_integer/unsigned32.ult tests/expected/ct_integer_unsigned32.txt)
+        ultima_add_run_test(program_ct_integer_bits32 examples/ct_integer/bits32.ult tests/expected/ct_integer_bits32.txt)
+        ultima_add_run_test(program_ct_integer_signed64 examples/ct_integer/signed64.ult tests/expected/ct_integer_signed64.txt)
+        ultima_add_run_test(program_ct_integer_unsigned64 examples/ct_integer/unsigned64.ult tests/expected/ct_integer_unsigned64.txt)
+        ultima_add_run_test(program_ct_integer_bits64 examples/ct_integer/bits64.ult tests/expected/ct_integer_bits64.txt)
+        ultima_add_run_test(program_ct_integer_vector_sat examples/ct_integer/vector_sat.ult tests/expected/ct_integer_vector_sat.txt)
+        ultima_add_run_test(program_ct_integer_signed_vector examples/ct_integer/signed_vector.ult tests/expected/ct_integer_signed_vector.txt)
+        ultima_add_run_test(program_ct_integer_rotate_mixed examples/ct_integer/rotate_mixed.ult tests/expected/ct_integer_rotate_mixed.txt)
+        ultima_add_run_test(program_ct_integer_wide examples/ct_integer/wide.ult tests/expected/ct_integer_wide.txt)
+        ultima_add_run_test(program_ct_integer_vector_zero examples/ct_integer/vector_zero.ult tests/expected/ct_integer_vector_zero.txt)
+        ultima_add_run_test(program_ct_integer_native_match examples/ct_integer/native_match.ult tests/expected/ct_integer_native_match.txt)
+        ultima_add_run_test(program_ct_integer_signed_raw examples/ct_integer/signed_raw.ult tests/expected/ct_integer_signed_raw.txt)
+        ultima_add_run_test(program_ct_integer_conditional examples/ct_integer/conditional.ult tests/expected/ct_integer_conditional.txt)
+        ultima_add_run_test(program_ct_integer_shadow examples/ct_integer/shadow.ult tests/expected/ct_integer_shadow.txt)
+        ultima_add_run_test(program_ct_integer_explicit examples/ct_integer/explicit.ult tests/expected/ct_integer_explicit.txt)
+        ultima_add_run_test(program_ct_integer_widen examples/ct_integer/widen.ult tests/expected/ct_integer_widen.txt)
+        ultima_add_run_test(program_ct_integer_exhaustive8 examples/ct_integer/exhaustive8.ult tests/expected/ct_integer_exhaustive8.txt)
+        ultima_add_error_test(reject_ct_integer_runtime examples/ct_integer/runtime.ult "comptime")
+        ultima_add_error_test(reject_ct_integer_bad_float examples/ct_integer/bad_float.ult "bit intrinsic requires integer")
+        ultima_add_error_test(reject_ct_integer_bad_sat examples/ct_integer/bad_sat.ult "identical integer operand types")
+        ultima_add_error_test(reject_ct_integer_bad_rotate examples/ct_integer/bad_rotate.ult "matching lane counts")
+        ultima_add_error_test(reject_ct_integer_budget examples/ct_integer/budget.ult "comptime evaluation step limit exceeded")
+
+        add_test(NAME program_ct_integer_separate COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/ct_integer/separate"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_ct_integer_separate"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+
+        # Semantic tests also execute the compiler-side precise math evaluator.
+        if(UNIX)
+                foreach(test_target IN ITEMS ultima_void_semantic_test ultima_semantic_test
+                        ultima_float_semantic_test ultima_text_semantic_test
+                        ultima_arrays_semantic_test ultima_structs_semantic_test)
+                        target_link_libraries(${test_target} PRIVATE m)
+                endforeach()
+        endif()
+
+        ultima_add_run_test(program_ct_math_round32 examples/ct_math/round32.ult tests/expected/ct_math_round32.txt)
+        ultima_add_run_test(program_ct_math_special32 examples/ct_math/special32.ult tests/expected/ct_math_special32.txt)
+        ultima_add_run_test(program_ct_math_nan32 examples/ct_math/nan32.ult tests/expected/ct_math_nan32.txt)
+        ultima_add_run_test(program_ct_math_fused32 examples/ct_math/fused32.ult tests/expected/ct_math_fused32.txt)
+        ultima_add_run_test(program_ct_math_round64 examples/ct_math/round64.ult tests/expected/ct_math_round64.txt)
+        ultima_add_run_test(program_ct_math_special64 examples/ct_math/special64.ult tests/expected/ct_math_special64.txt)
+        ultima_add_run_test(program_ct_math_nan64 examples/ct_math/nan64.ult tests/expected/ct_math_nan64.txt)
+        ultima_add_run_test(program_ct_math_fused64 examples/ct_math/fused64.ult tests/expected/ct_math_fused64.txt)
+        ultima_add_run_test(program_ct_math_abs8 examples/ct_math/abs8.ult tests/expected/ct_math_abs8.txt)
+        ultima_add_run_test(program_ct_math_abs16 examples/ct_math/abs16.ult tests/expected/ct_math_abs16.txt)
+        ultima_add_run_test(program_ct_math_abs32 examples/ct_math/abs32.ult tests/expected/ct_math_abs32.txt)
+        ultima_add_run_test(program_ct_math_abs64 examples/ct_math/abs64.ult tests/expected/ct_math_abs64.txt)
+        ultima_add_run_test(program_ct_math_normalize examples/ct_math/normalize.ult tests/expected/ct_math_normalize.txt)
+        ultima_add_run_test(program_ct_math_vector_round examples/ct_math/vector_round.ult tests/expected/ct_math_vector_round.txt)
+        ultima_add_run_test(program_ct_math_vector_fma examples/ct_math/vector_fma.ult tests/expected/ct_math_vector_fma.txt)
+        ultima_add_run_test(program_ct_math_wide examples/ct_math/wide.ult tests/expected/ct_math_wide.txt)
+        ultima_add_run_test(program_ct_math_abs_vector examples/ct_math/abs_vector.ult tests/expected/ct_math_abs_vector.txt)
+        ultima_add_run_test(program_ct_math_conditional examples/ct_math/conditional.ult tests/expected/ct_math_conditional.txt)
+        ultima_add_run_test(program_ct_math_explicit examples/ct_math/explicit.ult tests/expected/ct_math_explicit.txt)
+        ultima_add_run_test(program_ct_math_shadow examples/ct_math/shadow.ult tests/expected/ct_math_shadow.txt)
+        ultima_add_run_test(program_ct_math_context examples/ct_math/context.ult tests/expected/ct_math_context.txt)
+        ultima_add_error_test(reject_ct_math_runtime examples/ct_math/runtime.ult "comptime")
+        ultima_add_error_test(reject_ct_math_reciprocal examples/ct_math/reciprocal.ult "math intrinsic cannot execute at compile time")
+        ultima_add_error_test(reject_ct_math_rsqrt examples/ct_math/rsqrt.ult "math intrinsic cannot execute at compile time")
+        ultima_add_error_test(reject_ct_math_integer examples/ct_math/integer.ult "math intrinsic requires floating-point")
+        ultima_add_error_test(reject_ct_math_mismatch examples/ct_math/mismatch.ult "identical floating-point operand types")
+        ultima_add_error_test(reject_ct_math_budget examples/ct_math/budget.ult "comptime evaluation step limit exceeded")
+
+        ultima_add_run_test(program_ct_math_double_rounding examples/ct_math/double_rounding.ult tests/expected/ct_math_double_rounding.txt)
+        add_test(NAME program_ct_math_separate
+                COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/ct_math/separate"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_ct_math_separate"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+
+        ultima_add_run_test(program_ct_bitcast_raw32_0 examples/ct_bitcast/raw32_0.ult tests/expected/ct_bitcast_raw32_0.txt)
+        ultima_add_run_test(program_ct_bitcast_raw32_1 examples/ct_bitcast/raw32_1.ult tests/expected/ct_bitcast_raw32_1.txt)
+        ultima_add_run_test(program_ct_bitcast_raw32_2 examples/ct_bitcast/raw32_2.ult tests/expected/ct_bitcast_raw32_2.txt)
+        ultima_add_run_test(program_ct_bitcast_raw32_3 examples/ct_bitcast/raw32_3.ult tests/expected/ct_bitcast_raw32_3.txt)
+        ultima_add_run_test(program_ct_bitcast_raw32_4 examples/ct_bitcast/raw32_4.ult tests/expected/ct_bitcast_raw32_4.txt)
+        ultima_add_run_test(program_ct_bitcast_raw32_5 examples/ct_bitcast/raw32_5.ult tests/expected/ct_bitcast_raw32_5.txt)
+        ultima_add_run_test(program_ct_bitcast_raw32_6 examples/ct_bitcast/raw32_6.ult tests/expected/ct_bitcast_raw32_6.txt)
+        ultima_add_run_test(program_ct_bitcast_raw32_7 examples/ct_bitcast/raw32_7.ult tests/expected/ct_bitcast_raw32_7.txt)
+        ultima_add_run_test(program_ct_bitcast_raw32_8 examples/ct_bitcast/raw32_8.ult tests/expected/ct_bitcast_raw32_8.txt)
+        ultima_add_run_test(program_ct_bitcast_raw64_0 examples/ct_bitcast/raw64_0.ult tests/expected/ct_bitcast_raw64_0.txt)
+        ultima_add_run_test(program_ct_bitcast_raw64_1 examples/ct_bitcast/raw64_1.ult tests/expected/ct_bitcast_raw64_1.txt)
+        ultima_add_run_test(program_ct_bitcast_raw64_2 examples/ct_bitcast/raw64_2.ult tests/expected/ct_bitcast_raw64_2.txt)
+        ultima_add_run_test(program_ct_bitcast_raw64_3 examples/ct_bitcast/raw64_3.ult tests/expected/ct_bitcast_raw64_3.txt)
+        ultima_add_run_test(program_ct_bitcast_raw64_4 examples/ct_bitcast/raw64_4.ult tests/expected/ct_bitcast_raw64_4.txt)
+        ultima_add_run_test(program_ct_bitcast_raw64_5 examples/ct_bitcast/raw64_5.ult tests/expected/ct_bitcast_raw64_5.txt)
+        ultima_add_run_test(program_ct_bitcast_raw64_6 examples/ct_bitcast/raw64_6.ult tests/expected/ct_bitcast_raw64_6.txt)
+        ultima_add_run_test(program_ct_bitcast_raw64_7 examples/ct_bitcast/raw64_7.ult tests/expected/ct_bitcast_raw64_7.txt)
+        ultima_add_run_test(program_ct_bitcast_raw64_8 examples/ct_bitcast/raw64_8.ult tests/expected/ct_bitcast_raw64_8.txt)
+        ultima_add_run_test(program_ct_bitcast_vector examples/ct_bitcast/vector.ult tests/expected/ct_bitcast_vector.txt)
+        ultima_add_run_test(program_ct_bitcast_reshape examples/ct_bitcast/reshape.ult tests/expected/ct_bitcast_reshape.txt)
+        ultima_add_run_test(program_ct_bitcast_scalar_vector examples/ct_bitcast/scalar_vector.ult tests/expected/ct_bitcast_scalar_vector.txt)
+        ultima_add_run_test(program_ct_bitcast_wide examples/ct_bitcast/wide.ult tests/expected/ct_bitcast_wide.txt)
+        ultima_add_run_test(program_ct_bitcast_function examples/ct_bitcast/function.ult tests/expected/ct_bitcast_function.txt)
+        ultima_add_run_test(program_ct_bitcast_sign_ops examples/ct_bitcast/sign_ops.ult tests/expected/ct_bitcast_sign_ops.txt)
+        ultima_add_run_test(program_ct_bitcast_explicit examples/ct_bitcast/explicit.ult tests/expected/ct_bitcast_explicit.txt)
+        ultima_add_run_test(program_ct_bitcast_aggregate examples/ct_bitcast/aggregate.ult tests/expected/ct_bitcast_aggregate.txt)
+        ultima_add_run_test(program_ct_bitcast_conditional examples/ct_bitcast/conditional.ult tests/expected/ct_bitcast_conditional.txt)
+        ultima_add_error_test(reject_ct_bitcast_runtime examples/ct_bitcast/runtime.ult "comptime")
+        ultima_add_error_test(reject_ct_bitcast_width examples/ct_bitcast/width.ult "bitcast requires equal total bit widths")
+        ultima_add_error_test(reject_ct_bitcast_mask examples/ct_bitcast/mask.ult "bitcast source must be a numeric scalar or vector")
+        ultima_add_error_test(reject_ct_bitcast_budget examples/ct_bitcast/budget.ult "comptime evaluation step limit exceeded")
+        add_test(NAME program_ct_bitcast_separate
+                COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/ct_bitcast/separate"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_ct_bitcast_separate"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|x64)$")
+          ultima_add_run_test(program_asm_immediate_literal examples/asm_immediate/literal.ult tests/expected/asm_immediate_literal.txt)
+          ultima_add_run_test(program_asm_immediate_computed examples/asm_immediate/computed.ult tests/expected/asm_immediate_computed.txt)
+          ultima_add_run_test(program_asm_immediate_narrow examples/asm_immediate/narrow.ult tests/expected/asm_immediate_narrow.txt)
+          ultima_add_run_test(program_asm_immediate_wide examples/asm_immediate/wide.ult tests/expected/asm_immediate_wide.txt)
+          ultima_add_run_test(program_asm_immediate_local_const examples/asm_immediate/local_const.ult tests/expected/asm_immediate_local_const.txt)
+          ultima_add_run_test(program_asm_immediate_layout examples/asm_immediate/layout.ult tests/expected/asm_immediate_layout.txt)
+          ultima_add_run_test(program_asm_immediate_aggregate examples/asm_immediate/aggregate.ult tests/expected/asm_immediate_aggregate.txt)
+          ultima_add_run_test(program_asm_immediate_void examples/asm_immediate/void.ult tests/expected/asm_immediate_void.txt)
+          ultima_add_run_test(program_asm_immediate_outputs examples/asm_immediate/outputs.ult tests/expected/asm_immediate_outputs.txt)
+          ultima_add_run_test(program_asm_immediate_tied_outputs examples/asm_immediate/tied_outputs.ult tests/expected/asm_immediate_tied_outputs.txt)
+          ultima_add_run_test(program_asm_immediate_shuffle examples/asm_immediate/shuffle.ult tests/expected/asm_immediate_shuffle.txt)
+          ultima_add_run_test(program_asm_immediate_wide_shuffle examples/asm_immediate/wide_shuffle.ult tests/expected/asm_immediate_wide_shuffle.txt)
+          ultima_add_run_test(program_asm_immediate_clobber examples/asm_immediate/clobber.ult tests/expected/asm_immediate_clobber.txt)
+          ultima_add_run_test(program_asm_immediate_explicit examples/asm_immediate/explicit.ult tests/expected/asm_immediate_explicit.txt)
+          ultima_add_run_test(program_asm_immediate_eval_order examples/asm_immediate/eval_order.ult tests/expected/asm_immediate_eval_order.txt)
+          ultima_add_error_test(reject_asm_immediate_parameter examples/asm_immediate/parameter.ult "comptime currently requires constant expressions or scalar frame locals")
+          ultima_add_error_test(reject_asm_immediate_local examples/asm_immediate/local.ult "comptime currently requires constant expressions or scalar frame locals")
+          ultima_add_error_test(reject_asm_immediate_global examples/asm_immediate/global.ult "comptime currently requires constant expressions or scalar frame locals")
+          ultima_add_error_test(reject_asm_immediate_call examples/asm_immediate/call.ult "comptime currently requires constant expressions or scalar frame locals")
+          ultima_add_error_test(reject_asm_immediate_float examples/asm_immediate/float.ult "asm i constraint requires a compile-time integer scalar")
+          ultima_add_error_test(reject_asm_immediate_vector examples/asm_immediate/vector.ult "asm i constraint requires a compile-time integer scalar")
+          ultima_add_error_test(reject_asm_immediate_pointer examples/asm_immediate/pointer.ult "asm i constraint requires a compile-time integer scalar")
+          ultima_add_error_test(reject_asm_immediate_null examples/asm_immediate/null.ult "asm i constraint requires a compile-time integer scalar")
+          ultima_add_error_test(reject_asm_immediate_output examples/asm_immediate/output.ult "unsupported asm constraint")
+          ultima_add_error_test(reject_asm_immediate_output_multi examples/asm_immediate/output_multi.ult "unsupported asm constraint")
+          ultima_add_error_test(reject_asm_immediate_clobber_i examples/asm_immediate/clobber_i.ult "unsupported asm constraint")
+          ultima_add_error_test(reject_asm_immediate_missing examples/asm_immediate/missing.ult "asm constraint/input count mismatch")
+          ultima_add_error_test(reject_asm_immediate_extra examples/asm_immediate/extra.ult "asm constraint/input count mismatch")
+          ultima_add_error_test(reject_asm_immediate_zero_div examples/asm_immediate/zero_div.ult "division by zero")
+          ultima_add_error_test(reject_asm_immediate_comptime examples/asm_immediate/comptime.ult "inline assembly cannot execute at compile time")
+          add_test(NAME program_asm_immediate_separate COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_immediate/separate"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_asm_immediate_separate"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+          if(ULTIMA_TEST_OBJDUMP)
+            add_test(NAME asm_immediate_instructions COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_immediate/instructions.ult"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/asm_immediate_instructions"
+                "-DOBJDUMP=${ULTIMA_TEST_OBJDUMP}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_asm_immediate_instructions.cmake")
+          endif()
+          ultima_add_run_test(program_asm_pure_volatile_unused examples/asm_pure/volatile_unused.ult tests/expected/asm_pure_volatile_unused.txt)
+          ultima_add_error_test(reject_asm_pure_mixed_memory examples/asm_pure/mixed_memory.ult "@pure asm does not support memory operands")
+          ultima_add_run_test(program_asm_naked_constant examples/asm_naked/constant.ult tests/expected/asm_naked_constant.txt)
+          ultima_add_run_test(program_asm_naked_native_abi examples/asm_naked/native_abi.ult tests/expected/asm_naked_native_abi.txt)
+          ultima_add_run_test(program_asm_naked_float32 examples/asm_naked/float32.ult tests/expected/asm_naked_float32.txt)
+          ultima_add_run_test(program_asm_naked_float64 examples/asm_naked/float64.ult tests/expected/asm_naked_float64.txt)
+          ultima_add_run_test(program_asm_naked_pointer examples/asm_naked/pointer.ult tests/expected/asm_naked_pointer.txt)
+          ultima_add_run_test(program_asm_naked_void_store examples/asm_naked/void_store.ult tests/expected/asm_naked_void_store.txt)
+          ultima_add_run_test(program_asm_naked_stack examples/asm_naked/stack.ult tests/expected/asm_naked_stack.txt)
+          ultima_add_run_test(program_asm_naked_branch examples/asm_naked/branch.ult tests/expected/asm_naked_branch.txt)
+          ultima_add_run_test(program_asm_naked_callback examples/asm_naked/callback.ult tests/expected/asm_naked_callback.txt)
+          ultima_add_run_test(program_asm_naked_prefix examples/asm_naked/prefix.ult tests/expected/asm_naked_prefix.txt)
+          ultima_add_run_test(program_asm_naked_prototype examples/asm_naked/prototype.ult tests/expected/asm_naked_prototype.txt)
+          ultima_add_run_test(program_asm_naked_cpu examples/asm_naked/cpu.ult tests/expected/asm_naked_cpu.txt)
+          ultima_add_run_test(program_asm_naked_signed examples/asm_naked/signed.ult tests/expected/asm_naked_signed.txt)
+          ultima_add_run_test(program_asm_naked_stack_argument examples/asm_naked/stack_argument.ult tests/expected/asm_naked_stack_argument.txt)
+          ultima_add_error_test(reject_asm_naked_ordinary_body examples/asm_naked/ordinary_body.ult "@naked requires exactly one native assembly block")
+          ultima_add_error_test(reject_asm_naked_second_block examples/asm_naked/second_block.ult "@naked requires exactly one native assembly block")
+          ultima_add_error_test(reject_asm_naked_extra_statement examples/asm_naked/extra_statement.ult "@naked requires exactly one native assembly block")
+          ultima_add_error_test(reject_asm_naked_pure examples/asm_naked/pure.ult "@naked requires exactly one native assembly block")
+          ultima_add_error_test(reject_asm_naked_string examples/asm_naked/string.ult "@naked requires exactly one native assembly block")
+          ultima_add_error_test(reject_asm_naked_output examples/asm_naked/output.ult "@naked assembly cannot declare operands or clobbers")
+          ultima_add_error_test(reject_asm_naked_input examples/asm_naked/input.ult "@naked assembly cannot declare operands or clobbers")
+          ultima_add_error_test(reject_asm_naked_clobber examples/asm_naked/clobber.ult "@naked assembly cannot declare operands or clobbers")
+          ultima_add_error_test(reject_asm_naked_prototype examples/asm_naked/bad_prototype.ult "@naked requires a function definition")
+          ultima_add_error_test(reject_asm_naked_external examples/asm_naked/external.ult "@naked requires a function definition")
+          ultima_add_error_test(reject_asm_naked_main examples/asm_naked/main.ult "@naked cannot annotate main")
+          ultima_add_error_test(reject_asm_naked_expression examples/asm_naked/expression.ult "@naked cannot be combined with @expression")
+          ultima_add_error_test(reject_asm_naked_duplicate examples/asm_naked/duplicate.ult "Duplicate @naked attribute")
+          ultima_add_error_test(reject_asm_naked_method examples/asm_naked/method.ult "@naked requires a file-scope function")
+          ultima_add_error_test(reject_asm_naked_callback_attribute examples/asm_naked/callback_attribute.ult "@naked requires a function definition")
+          ultima_add_error_test(reject_asm_naked_narrow_return examples/asm_naked/narrow_return.ult "@naked requires 32- or 64-bit scalar or raw pointer ABI types")
+          ultima_add_error_test(reject_asm_naked_narrow_param examples/asm_naked/narrow_param.ult "@naked requires 32- or 64-bit scalar or raw pointer ABI types")
+          ultima_add_error_test(reject_asm_naked_vector examples/asm_naked/vector.ult "@naked requires 32- or 64-bit scalar or raw pointer ABI types")
+          ultima_add_error_test(reject_asm_naked_aggregate examples/asm_naked/aggregate.ult "@naked requires 32- or 64-bit scalar or raw pointer ABI types")
+          ultima_add_error_test(reject_asm_naked_borrowed examples/asm_naked/borrowed.ult "@naked requires 32- or 64-bit scalar or raw pointer ABI types")
+          ultima_add_error_test(reject_asm_naked_ct examples/asm_naked/ct.ult "@naked functions cannot execute at compile time")
+          ultima_add_error_test(reject_asm_naked_nodiscard examples/asm_naked/nodiscard.ult "nodiscard")
+          add_test(NAME program_asm_naked_separate COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_naked/separate"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_asm_naked_separate"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+          if(ULTIMA_TEST_OBJDUMP)
+            add_test(NAME asm_naked_instructions COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_naked/instructions.ult"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/asm_naked_instructions"
+                "-DOBJDUMP=${ULTIMA_TEST_OBJDUMP}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_asm_naked_instructions.cmake")
+          endif()
+          ultima_add_run_test(program_asm_block_inactive_file examples/asm_block/inactive_file.ult tests/expected/asm_block_inactive_file.txt)
+          ultima_add_error_test(reject_asm_block_dollar_outside examples/asm_block/dollar_outside.ult "Unexpected character")
+          ultima_add_run_test(program_asm_block_wide examples/asm_block/wide.ult tests/expected/asm_block_wide.txt)
+          ultima_add_run_test(program_asm_block_fixed_mask examples/asm_block/fixed_mask.ult tests/expected/asm_block_fixed_mask.txt)
+          ultima_add_run_test(program_asm_block_fixed examples/asm_block/fixed.ult tests/expected/asm_block_fixed.txt)
+          ultima_add_run_test(program_asm_block_fixed_input examples/asm_block/fixed_input.ult tests/expected/asm_block_fixed_input.txt)
+          ultima_add_run_test(program_asm_block_named examples/asm_block/named.ult tests/expected/asm_block_named.txt)
+          ultima_add_run_test(program_asm_block_tied examples/asm_block/tied.ult tests/expected/asm_block_tied.txt)
+          ultima_add_run_test(program_asm_block_fixed_tied examples/asm_block/fixed_tied.ult tests/expected/asm_block_fixed_tied.txt)
+          ultima_add_run_test(program_asm_block_multi_tied examples/asm_block/multi_tied.ult tests/expected/asm_block_multi_tied.txt)
+          ultima_add_run_test(program_asm_block_clobber examples/asm_block/clobber.ult tests/expected/asm_block_clobber.txt)
+          ultima_add_run_test(program_asm_block_no_output examples/asm_block/no_output.ult tests/expected/asm_block_no_output.txt)
+          ultima_add_run_test(program_asm_block_memory_input examples/asm_block/memory_input.ult tests/expected/asm_block_memory_input.txt)
+          ultima_add_run_test(program_asm_block_memory_output examples/asm_block/memory_output.ult tests/expected/asm_block_memory_output.txt)
+          ultima_add_run_test(program_asm_block_readwrite examples/asm_block/readwrite.ult tests/expected/asm_block_readwrite.txt)
+          ultima_add_run_test(program_asm_block_mixed examples/asm_block/mixed.ult tests/expected/asm_block_mixed.txt)
+          ultima_add_run_test(program_asm_block_simd examples/asm_block/simd.ult tests/expected/asm_block_simd.txt)
+          ultima_add_run_test(program_asm_block_mask examples/asm_block/mask.ult tests/expected/asm_block_mask.txt)
+          ultima_add_run_test(program_asm_block_hex_and_newlines examples/asm_block/hex_and_newlines.ult tests/expected/asm_block_hex_and_newlines.txt)
+          ultima_add_run_test(program_asm_block_place examples/asm_block/place.ult tests/expected/asm_block_place.txt)
+          ultima_add_run_test(program_asm_block_evaluation_order examples/asm_block/evaluation_order.ult tests/expected/asm_block_evaluation_order.txt)
+          ultima_add_run_test(program_asm_block_conditional examples/asm_block/conditional.ult tests/expected/asm_block_conditional.txt)
+          ultima_add_run_test(program_asm_block_expression_function examples/asm_block/expression_function.ult tests/expected/asm_block_expression_function.txt)
+          ultima_add_run_test(program_asm_block_class_binding examples/asm_block/class_binding.ult tests/expected/asm_block_class_binding.txt)
+          ultima_add_error_test(reject_asm_block_missing_binding examples/asm_block/missing_binding.ult "Unknown named assembly operand")
+          ultima_add_error_test(reject_asm_block_positional examples/asm_block/positional.ult "Expected named assembly operand after '$'")
+          ultima_add_error_test(reject_asm_block_duplicate examples/asm_block/duplicate.ult "Duplicate or invalid tied assembly binding")
+          ultima_add_error_test(reject_asm_block_duplicate_input examples/asm_block/duplicate_input.ult "Duplicate or invalid tied assembly binding")
+          ultima_add_error_test(reject_asm_block_duplicate_tie examples/asm_block/duplicate_tie.ult "Duplicate or invalid tied assembly binding")
+          ultima_add_error_test(reject_asm_block_memory_tie examples/asm_block/memory_tie.ult "Duplicate or invalid tied assembly binding")
+          ultima_add_error_test(reject_asm_block_clause_order examples/asm_block/clause_order.ult "Assembly clauses must appear once")
+          ultima_add_error_test(reject_asm_block_empty_clause examples/asm_block/empty_clause.ult "Empty assembly operand clause")
+          ultima_add_error_test(reject_asm_block_empty examples/asm_block/empty.ult "Empty assembly block")
+          ultima_add_error_test(reject_asm_block_invalid_reg examples/asm_block/invalid_reg.ult "unsupported asm register constraint")
+          ultima_add_error_test(reject_asm_block_overlap examples/asm_block/overlap.ult "overlapping asm fixed register or clobber")
+          ultima_add_error_test(reject_asm_block_bad_width examples/asm_block/bad_width.ult "asm fixed register width mismatch")
+          ultima_add_error_test(reject_asm_block_pure_memory examples/asm_block/pure_memory.ult "@pure asm does not support memory operands")
+          ultima_add_error_test(reject_asm_block_pure_void examples/asm_block/pure_void.ult "@pure asm requires at least one register output")
+          ultima_add_error_test(reject_asm_block_runtime_immediate examples/asm_block/runtime_immediate.ult "comptime")
+          ultima_add_error_test(reject_asm_block_constant_output examples/asm_block/constant_output.ult "constant")
+          ultima_add_error_test(reject_asm_block_non_place examples/asm_block/non_place.ult "expected assignable variable")
+          ultima_add_error_test(reject_asm_block_comptime examples/asm_block/comptime.ult "inline assembly cannot execute at compile time")
+          ultima_add_error_test(reject_asm_block_missing_semi examples/asm_block/missing_semi.ult "Expected ';' after assembly block")
+          ultima_add_error_test(reject_asm_block_immediate_output examples/asm_block/immediate_output.ult "Assembly immediate cannot be an output")
+          ultima_add_error_test(reject_asm_block_readwrite_reg examples/asm_block/readwrite_reg.ult "Assembly +m requires a memory output")
+          ultima_add_error_test(reject_asm_block_mask_feature examples/asm_block/mask_feature.ult "asm mask registers require AVX512F")
+          ultima_add_error_test(reject_asm_block_too_many examples/asm_block/too_many.ult "at most eight outputs")
+          if(ULTIMA_TEST_OBJDUMP)
+            add_test(NAME asm_block_instructions COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_block/instructions.ult"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/asm_block_instructions"
+                "-DOBJDUMP=${ULTIMA_TEST_OBJDUMP}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_asm_block_instructions.cmake")
+          endif()
+          add_test(NAME program_asm_block_separate COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_block/separate"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_asm_block_separate"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+          add_test(NAME asm_block_header_cache COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/asm_block_header_cache"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_asm_block_cache.cmake")
+          add_test(NAME program_asm_mask_separate COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_mask/separate"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_asm_mask_separate"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+          ultima_add_run_test(program_asm_mask_lanes2 examples/asm_mask/lanes2.ult tests/expected/asm_mask_lanes2.txt)
+          ultima_add_run_test(program_asm_mask_lanes4 examples/asm_mask/lanes4.ult tests/expected/asm_mask_lanes4.txt)
+          ultima_add_run_test(program_asm_mask_lanes8 examples/asm_mask/lanes8.ult tests/expected/asm_mask_lanes8.txt)
+          ultima_add_run_test(program_asm_mask_lanes16 examples/asm_mask/lanes16.ult tests/expected/asm_mask_lanes16.txt)
+          ultima_add_run_test(program_asm_mask_lanes32 examples/asm_mask/lanes32.ult tests/expected/asm_mask_lanes32.txt)
+          ultima_add_run_test(program_asm_mask_lanes64 examples/asm_mask/lanes64.ult tests/expected/asm_mask_lanes64.txt)
+          ultima_add_run_test(program_asm_mask_packing examples/asm_mask/packing.ult tests/expected/asm_mask_packing.txt)
+          ultima_add_run_test(program_asm_mask_unpacking examples/asm_mask/unpacking.ult tests/expected/asm_mask_unpacking.txt)
+          ultima_add_run_test(program_asm_mask_fixed examples/asm_mask/fixed.ult tests/expected/asm_mask_fixed.txt)
+          ultima_add_run_test(program_asm_mask_tied examples/asm_mask/tied.ult tests/expected/asm_mask_tied.txt)
+          ultima_add_run_test(program_asm_mask_early examples/asm_mask/early.ult tests/expected/asm_mask_early.txt)
+          ultima_add_run_test(program_asm_mask_clobber examples/asm_mask/clobber.ult tests/expected/asm_mask_clobber.txt)
+          ultima_add_run_test(program_asm_mask_multi examples/asm_mask/multi.ult tests/expected/asm_mask_multi.txt)
+          ultima_add_run_test(program_asm_mask_multi_memory examples/asm_mask/multi_memory.ult tests/expected/asm_mask_multi_memory.txt)
+          ultima_add_run_test(program_asm_mask_predicated examples/asm_mask/predicated.ult tests/expected/asm_mask_predicated.txt)
+          ultima_add_run_test(program_asm_mask_merge examples/asm_mask/merge.ult tests/expected/asm_mask_merge.txt)
+          ultima_add_error_test(reject_asm_mask_disabled examples/asm_mask/disabled.ult "asm mask registers require AVX512F")
+          ultima_add_error_test(reject_asm_mask_bw_disabled examples/asm_mask/bw_disabled.ult "mask registers require AVX512BW")
+          ultima_add_error_test(reject_asm_mask_bw_override examples/asm_mask/bw_override.ult "mask registers require AVX512BW")
+          ultima_add_error_test(reject_asm_mask_f_override examples/asm_mask/f_override.ult "asm mask registers require AVX512F")
+          ultima_add_error_test(reject_asm_mask_bad_operand examples/asm_mask/bad_operand.ult "asm k constraint requires a mask operand")
+          ultima_add_error_test(reject_asm_mask_bad_input examples/asm_mask/bad_input.ult "asm k constraint requires a mask operand")
+          ultima_add_error_test(reject_asm_mask_bad_register examples/asm_mask/bad_register.ult "unsupported asm register constraint")
+          ultima_add_error_test(reject_asm_mask_overlap examples/asm_mask/overlap.ult "overlapping asm fixed register or clobber")
+          ultima_add_error_test(reject_asm_mask_fixed_disabled examples/asm_mask/fixed_disabled.ult "asm mask registers require AVX512F")
+          ultima_add_error_test(reject_asm_mask_clobber_disabled examples/asm_mask/clobber_disabled.ult "asm mask registers require AVX512F")
+          ultima_add_error_test(reject_asm_mask_tied_mismatch examples/asm_mask/tied_mismatch.ult "asm tied input must match")
+          ultima_add_error_test(reject_asm_mask_memory_output examples/asm_mask/memory_output.ult "asm memory outputs do not support masks")
+          ultima_add_error_test(reject_asm_mask_comptime examples/asm_mask/comptime.ult "inline assembly cannot execute at compile time")
+          add_test(NAME asm_mask_profile_v4 COMMAND ${CMAKE_COMMAND}
+            "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_mask/global.ult"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/asm_mask_profile_v4"
+            "-DFLAGS=--cpu;x86-64-v4" "-DFAIL="
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_asm_mask_profile.cmake")
+          add_test(NAME asm_mask_flags COMMAND ${CMAKE_COMMAND}
+            "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_mask/global.ult"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/asm_mask_flags"
+            "-DFLAGS=--features;+avx512f,+avx512bw" "-DFAIL="
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_asm_mask_profile.cmake")
+          add_test(NAME asm_mask_v4_disable_bw COMMAND ${CMAKE_COMMAND}
+            "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_mask/global.ult"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/asm_mask_v4_disable_bw"
+            "-DFLAGS=--cpu;x86-64-v4;--features;-avx512bw" "-DFAIL=AVX512BW"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_asm_mask_profile.cmake")
+          add_test(NAME asm_mask_v4_disable_f COMMAND ${CMAKE_COMMAND}
+            "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_mask/global.ult"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/asm_mask_v4_disable_f"
+            "-DFLAGS=--cpu;x86-64-v4;--features;-avx512f" "-DFAIL=AVX512F"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_asm_mask_profile.cmake")
+          if(ULTIMA_TEST_OBJDUMP)
+            add_test(NAME asm_mask_instructions COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_mask/instructions.ult"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/asm_mask_instructions"
+                "-DOBJDUMP=${ULTIMA_TEST_OBJDUMP}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_asm_mask_instructions.cmake")
+          endif()
+          ultima_add_run_test(program_asm_pure_scalar examples/asm_pure/scalar.ult tests/expected/asm_pure_scalar.txt)
+          ultima_add_run_test(program_asm_pure_immediate examples/asm_pure/immediate.ult tests/expected/asm_pure_immediate.txt)
+          ultima_add_run_test(program_asm_pure_multi examples/asm_pure/multi.ult tests/expected/asm_pure_multi.txt)
+          ultima_add_run_test(program_asm_pure_fixed examples/asm_pure/fixed.ult tests/expected/asm_pure_fixed.txt)
+          ultima_add_run_test(program_asm_pure_early_clobber examples/asm_pure/early_clobber.ult tests/expected/asm_pure_early_clobber.txt)
+          ultima_add_run_test(program_asm_pure_clobber examples/asm_pure/clobber.ult tests/expected/asm_pure_clobber.txt)
+          ultima_add_run_test(program_asm_pure_simd examples/asm_pure/simd.ult tests/expected/asm_pure_simd.txt)
+          ultima_add_run_test(program_asm_pure_precedence examples/asm_pure/precedence.ult tests/expected/asm_pure_precedence.txt)
+          ultima_add_run_test(program_asm_pure_wide examples/asm_pure/wide.ult tests/expected/asm_pure_wide.txt)
+          ultima_add_run_test(program_asm_pure_input_order examples/asm_pure/input_order.ult tests/expected/asm_pure_input_order.txt)
+          ultima_add_run_test(program_asm_pure_destination_order examples/asm_pure/destination_order.ult tests/expected/asm_pure_destination_order.txt)
+          ultima_add_run_test(program_asm_pure_alias examples/asm_pure/alias.ult tests/expected/asm_pure_alias.txt)
+          ultima_add_run_test(program_asm_pure_contextual examples/asm_pure/contextual.ult tests/expected/asm_pure_contextual.txt)
+          ultima_add_run_test(program_asm_pure_volatile_unchanged examples/asm_pure/volatile_unchanged.ult tests/expected/asm_pure_volatile_unchanged.txt)
+          ultima_add_error_test(reject_asm_pure_void examples/asm_pure/void.ult "@pure asm requires at least one register output")
+          ultima_add_error_test(reject_asm_pure_memory_input examples/asm_pure/memory_input.ult "@pure asm does not support memory operands")
+          ultima_add_error_test(reject_asm_pure_memory_output examples/asm_pure/memory_output.ult "@pure asm does not support memory operands")
+          ultima_add_error_test(reject_asm_pure_memory_readwrite examples/asm_pure/memory_readwrite.ult "@pure asm does not support memory operands")
+          ultima_add_error_test(reject_asm_pure_pointer examples/asm_pure/pointer.ult "@pure asm does not support pointer inputs")
+          ultima_add_error_test(reject_asm_pure_null examples/asm_pure/null.ult "@pure asm does not support pointer inputs")
+          ultima_add_error_test(reject_asm_pure_nodiscard examples/asm_pure/nodiscard.ult "cannot discard result of @nodiscard function")
+          ultima_add_error_test(reject_asm_pure_comptime examples/asm_pure/comptime.ult "inline assembly cannot execute at compile time")
+          ultima_add_error_test(reject_asm_pure_comptime_outputs examples/asm_pure/comptime_outputs.ult "inline assembly cannot execute at compile time")
+          ultima_add_error_test(reject_asm_pure_ordinary_function examples/asm_pure/ordinary_function.ult "@pure requires asm or asm_outputs")
+          ultima_add_error_test(reject_asm_pure_function_attribute examples/asm_pure/function_attribute.ult "Unknown function attribute")
+          ultima_add_error_test(reject_asm_pure_wide_disabled examples/asm_pure/wide_disabled.ult "asm 256-bit registers require")
+          add_test(NAME program_asm_pure_separate COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_pure/separate"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_asm_pure_separate"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+          if(ULTIMA_TEST_OBJDUMP)
+            add_test(NAME asm_pure_instructions COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_pure/instructions.ult"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/asm_pure_instructions"
+                "-DOBJDUMP=${ULTIMA_TEST_OBJDUMP}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_asm_pure_instructions.cmake")
+          endif()
+          ultima_add_run_test(program_asm_memory_persistent examples/asm_memory/persistent.ult tests/expected/asm_memory_persistent.txt)
+          ultima_add_run_test(program_asm_memory_local examples/asm_memory/local.ult tests/expected/asm_memory_local.txt)
+          ultima_add_run_test(program_asm_memory_dereference examples/asm_memory/dereference.ult tests/expected/asm_memory_dereference.txt)
+          ultima_add_run_test(program_asm_memory_field examples/asm_memory/field.ult tests/expected/asm_memory_field.txt)
+          ultima_add_run_test(program_asm_memory_array examples/asm_memory/array.ult tests/expected/asm_memory_array.txt)
+          ultima_add_run_test(program_asm_memory_global examples/asm_memory/global.ult tests/expected/asm_memory_global.txt)
+          ultima_add_run_test(program_asm_memory_store examples/asm_memory/store.ult tests/expected/asm_memory_store.txt)
+          ultima_add_run_test(program_asm_memory_readwrite examples/asm_memory/readwrite.ult tests/expected/asm_memory_readwrite.txt)
+          ultima_add_run_test(program_asm_memory_mixed examples/asm_memory/mixed.ult tests/expected/asm_memory_mixed.txt)
+          ultima_add_run_test(program_asm_memory_mixed_reverse examples/asm_memory/mixed_reverse.ult tests/expected/asm_memory_mixed_reverse.txt)
+          ultima_add_run_test(program_asm_memory_multiple_readwrite examples/asm_memory/multiple_readwrite.ult tests/expected/asm_memory_multiple_readwrite.txt)
+          ultima_add_run_test(program_asm_memory_mixed_tied examples/asm_memory/mixed_tied.ult tests/expected/asm_memory_mixed_tied.txt)
+          ultima_add_run_test(program_asm_memory_multiple_reg examples/asm_memory/multiple_reg.ult tests/expected/asm_memory_multiple_reg.txt)
+          ultima_add_run_test(program_asm_memory_simd examples/asm_memory/simd.ult tests/expected/asm_memory_simd.txt)
+          ultima_add_run_test(program_asm_memory_simd_store examples/asm_memory/simd_store.ult tests/expected/asm_memory_simd_store.txt)
+          ultima_add_run_test(program_asm_memory_wide examples/asm_memory/wide.ult tests/expected/asm_memory_wide.txt)
+          ultima_add_run_test(program_asm_memory_order examples/asm_memory/order.ult tests/expected/asm_memory_order.txt)
+          ultima_add_run_test(program_asm_memory_void_read examples/asm_memory/void_read.ult tests/expected/asm_memory_void_read.txt)
+          ultima_add_run_test(program_asm_memory_narrow examples/asm_memory/narrow.ult tests/expected/asm_memory_narrow.txt)
+          ultima_add_run_test(program_asm_memory_unaligned examples/asm_memory/unaligned.ult tests/expected/asm_memory_unaligned.txt)
+          ultima_add_error_test(reject_asm_memory_rvalue examples/asm_memory/rvalue.ult "m requires an addressable place")
+          ultima_add_error_test(reject_asm_memory_constant examples/asm_memory/constant.ult "asm m cannot address constant storage")
+          ultima_add_error_test(reject_asm_memory_constant_lane examples/asm_memory/constant_lane.ult "asm m cannot address constant storage")
+          ultima_add_error_test(reject_asm_memory_array_whole examples/asm_memory/array_whole.ult "asm m requires a numeric scalar")
+          ultima_add_error_test(reject_asm_memory_pointer examples/asm_memory/pointer.ult "asm m requires a numeric scalar")
+          ultima_add_error_test(reject_asm_memory_mask examples/asm_memory/mask.ult "asm m requires a numeric scalar")
+          ultima_add_error_test(reject_asm_memory_single_output examples/asm_memory/single_output.ult "asm memory outputs require asm_outputs")
+          ultima_add_error_test(reject_asm_memory_tied_memory examples/asm_memory/tied_memory.ult "asm tied input must match")
+          ultima_add_error_test(reject_asm_memory_late_output examples/asm_memory/late_output.ult "unsupported asm constraint")
+          ultima_add_error_test(reject_asm_memory_const_dest examples/asm_memory/const_dest.ult "constant has no address")
+          ultima_add_error_test(reject_asm_memory_nonmemory_plus examples/asm_memory/nonmemory_plus.ult "asm requires one output constraint first")
+          if(ULTIMA_TEST_OBJDUMP)
+            add_test(NAME asm_memory_instructions COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_memory/instructions.ult"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/asm_memory_instructions"
+                "-DOBJDUMP=${ULTIMA_TEST_OBJDUMP}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_asm_memory_instructions.cmake")
+          endif()
+          ultima_add_run_test(program_asm_wide_add8 examples/asm_wide/add8.ult tests/expected/asm_wide_add8.txt)
+          ultima_add_run_test(program_asm_wide_add8_fixed examples/asm_wide/add8_fixed.ult tests/expected/asm_wide_add8_fixed.txt)
+          ultima_add_run_test(program_asm_wide_add16 examples/asm_wide/add16.ult tests/expected/asm_wide_add16.txt)
+          ultima_add_run_test(program_asm_wide_add16_fixed examples/asm_wide/add16_fixed.ult tests/expected/asm_wide_add16_fixed.txt)
+          ultima_add_run_test(program_asm_wide_integer examples/asm_wide/integer.ult tests/expected/asm_wide_integer.txt)
+          ultima_add_run_test(program_asm_wide_clobber examples/asm_wide/clobber.ult tests/expected/asm_wide_clobber.txt)
+          ultima_add_run_test(program_asm_wide_mixed examples/asm_wide/mixed.ult tests/expected/asm_wide_mixed.txt)
+          ultima_add_run_test(program_asm_wide_independent examples/asm_wide/independent.ult tests/expected/asm_wide_independent.txt)
+          ultima_add_error_test(reject_asm_wide_wide_input examples/asm_wide/wide_input.ult "asm 256-bit registers require AVX enabled")
+          ultima_add_error_test(reject_asm_wide_zmm_without_f examples/asm_wide/zmm_without_f.ult "asm 512-bit registers require AVX512F enabled")
+          ultima_add_error_test(reject_asm_wide_disabled_avx examples/asm_wide/disabled_avx.ult "asm 256-bit registers require AVX enabled")
+          ultima_add_error_test(reject_asm_wide_disabled_f examples/asm_wide/disabled_f.ult "asm 512-bit registers require AVX512F enabled")
+          ultima_add_error_test(reject_asm_wide_disabled_fma examples/asm_wide/disabled_fma.ult "asm 512-bit registers require AVX512F enabled")
+          ultima_add_error_test(reject_asm_wide_disabled_f16c examples/asm_wide/disabled_f16c.ult "asm 512-bit registers require AVX512F enabled")
+          ultima_add_error_test(reject_asm_wide_fixed_width examples/asm_wide/fixed_width.ult "asm fixed register width mismatch")
+          ultima_add_error_test(reject_asm_wide_fixed_width2 examples/asm_wide/fixed_width2.ult "asm fixed register width mismatch")
+          ultima_add_error_test(reject_asm_wide_alias examples/asm_wide/alias.ult "overlapping asm fixed register or clobber")
+          ultima_add_error_test(reject_asm_wide_alias2 examples/asm_wide/alias2.ult "overlapping asm fixed register or clobber")
+          ultima_add_error_test(reject_asm_wide_output_alias examples/asm_wide/output_alias.ult "overlapping asm fixed register or clobber")
+          ultima_add_error_test(reject_asm_wide_clobber_disabled examples/asm_wide/clobber_disabled.ult "asm 256-bit registers require AVX enabled")
+          ultima_add_error_test(reject_asm_wide_high_register examples/asm_wide/high_register.ult "unsupported asm register constraint")
+          ultima_add_error_test(reject_asm_wide_wrong_tied examples/asm_wide/wrong_tied.ult "asm tied input must match")
+          ultima_add_error_test(reject_asm_wide_wide_mask examples/asm_wide/wide_mask.ult "asm x constraint requires")
+          ultima_add_error_test(reject_asm_wide_no_feature_output examples/asm_wide/no_feature_output.ult "asm 256-bit registers require AVX enabled")
+          add_test(NAME asm_wide_profile_v3 COMMAND ${CMAKE_COMMAND}
+            "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_wide/global_ymm.ult"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/asm_wide_profile_v3"
+            "-DFLAGS=--cpu;x86-64-v3" "-DFAIL=OFF"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_asm_wide_profile.cmake")
+          add_test(NAME asm_wide_profile_v4 COMMAND ${CMAKE_COMMAND}
+            "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_wide/global_zmm.ult"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/asm_wide_profile_v4"
+            "-DFLAGS=--cpu;x86-64-v4" "-DFAIL=OFF"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_asm_wide_profile.cmake")
+          add_test(NAME asm_wide_flag_avx COMMAND ${CMAKE_COMMAND}
+            "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_wide/global_ymm.ult"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/asm_wide_flag_avx"
+            "-DFLAGS=--features;+avx" "-DFAIL=OFF"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_asm_wide_profile.cmake")
+          add_test(NAME asm_wide_flag_f COMMAND ${CMAKE_COMMAND}
+            "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_wide/global_zmm.ult"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/asm_wide_flag_f"
+            "-DFLAGS=--features;+avx512f" "-DFAIL=OFF"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_asm_wide_profile.cmake")
+          add_test(NAME asm_wide_disable COMMAND ${CMAKE_COMMAND}
+            "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_wide/global_zmm.ult"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/asm_wide_disable"
+            "-DFLAGS=--cpu;x86-64-v4;--features;-avx512f" "-DFAIL=ON"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_asm_wide_profile.cmake")
+          add_test(NAME asm_wide_local_disable COMMAND ${CMAKE_COMMAND}
+            "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_wide/override.ult"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/asm_wide_local_disable"
+            "-DFLAGS=--cpu;x86-64-v3" "-DFAIL=ON"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_asm_wide_profile.cmake")
+          if(ULTIMA_TEST_OBJDUMP)
+            add_test(NAME asm_wide_instructions COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_wide/instructions.ult"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/asm_wide_instructions"
+                "-DOBJDUMP=${ULTIMA_TEST_OBJDUMP}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_asm_wide_instructions.cmake")
+          endif()
+          ultima_add_run_test(program_asm_outputs_fixed examples/asm_outputs/fixed.ult tests/expected/asm_outputs_fixed.txt)
+          ultima_add_run_test(program_asm_outputs_four examples/asm_outputs/four.ult tests/expected/asm_outputs_four.txt)
+          ultima_add_run_test(program_asm_outputs_tied examples/asm_outputs/tied.ult tests/expected/asm_outputs_tied.txt)
+          ultima_add_run_test(program_asm_outputs_mixed examples/asm_outputs/mixed.ult tests/expected/asm_outputs_mixed.txt)
+          ultima_add_run_test(program_asm_outputs_single examples/asm_outputs/single.ult tests/expected/asm_outputs_single.txt)
+          ultima_add_run_test(program_asm_outputs_alias examples/asm_outputs/alias.ult tests/expected/asm_outputs_alias.txt)
+          ultima_add_run_test(program_asm_outputs_early examples/asm_outputs/early.ult tests/expected/asm_outputs_early.txt)
+          ultima_add_run_test(program_asm_outputs_clobber examples/asm_outputs/clobber.ult tests/expected/asm_outputs_clobber.txt)
+          ultima_add_run_test(program_asm_outputs_order examples/asm_outputs/order.ult tests/expected/asm_outputs_order.txt)
+          ultima_add_run_test(program_asm_outputs_element examples/asm_outputs/element.ult tests/expected/asm_outputs_element.txt)
+          ultima_add_run_test(program_asm_outputs_field examples/asm_outputs/field.ult tests/expected/asm_outputs_field.txt)
+          ultima_add_run_test(program_asm_outputs_fixed_tied examples/asm_outputs/fixed_tied.ult tests/expected/asm_outputs_fixed_tied.txt)
+          ultima_add_run_test(program_asm_outputs_conditional examples/asm_outputs/conditional.ult tests/expected/asm_outputs_conditional.txt)
+          ultima_add_error_test(reject_asm_outputs_no_output examples/asm_outputs/no_output.ult "asm_outputs requires at least one output constraint")
+          ultima_add_error_test(reject_asm_outputs_missing_destination examples/asm_outputs/missing_destination.ult "asm constraint/input count mismatch")
+          ultima_add_error_test(reject_asm_outputs_invalid_destination examples/asm_outputs/invalid_destination.ult "expected an array or pointer")
+          ultima_add_error_test(reject_asm_outputs_null_destination examples/asm_outputs/null_destination.ult "expected an array or pointer")
+          ultima_add_error_test(reject_asm_outputs_array_destination examples/asm_outputs/array_destination.ult "asm output destination must be a raw pointer")
+          ultima_add_error_test(reject_asm_outputs_pointer_destination examples/asm_outputs/pointer_destination.ult "asm output destination must be a raw pointer")
+          ultima_add_error_test(reject_asm_outputs_constant_destination examples/asm_outputs/constant_destination.ult "constant has no address")
+          ultima_add_error_test(reject_asm_outputs_width examples/asm_outputs/width.ult "asm fixed register width mismatch")
+          ultima_add_error_test(reject_asm_outputs_overlap examples/asm_outputs/overlap.ult "overlapping asm fixed register or clobber")
+          ultima_add_error_test(reject_asm_outputs_tied_index examples/asm_outputs/tied_index.ult "asm tied input must match")
+          ultima_add_error_test(reject_asm_outputs_tied_twice examples/asm_outputs/tied_twice.ult "asm tied input must match")
+          ultima_add_error_test(reject_asm_outputs_tied_type examples/asm_outputs/tied_type.ult "asm tied input must match")
+          ultima_add_error_test(reject_asm_outputs_late_output examples/asm_outputs/late_output.ult "unsupported asm constraint")
+          ultima_add_error_test(reject_asm_outputs_too_many examples/asm_outputs/too_many.ult "asm_outputs supports at most eight outputs")
+          ultima_add_error_test(reject_asm_outputs_comptime examples/asm_outputs/comptime.ult "inline assembly cannot execute at compile time")
+          ultima_add_error_test(reject_asm_outputs_reserved examples/asm_outputs/reserved.ult "Reserved inline assembly function name")
+          ultima_add_error_test(reject_asm_outputs_mask examples/asm_outputs/mask.ult "asm x constraint requires")
+          ultima_add_error_test(reject_asm_outputs_missing_input examples/asm_outputs/missing_input.ult "asm constraint/input count mismatch")
+          ultima_add_run_test(program_asm_outputs_eight examples/asm_outputs/eight.ult tests/expected/asm_outputs_eight.txt)
+          ultima_add_run_test(program_asm_outputs_unaligned examples/asm_outputs/unaligned.ult tests/expected/asm_outputs_unaligned.txt)
+          add_test(NAME program_asm_outputs_separate
+                COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_outputs/separate"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_asm_outputs_separate"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+          ultima_add_run_test(program_inline_asm_bswap examples/inline_asm/bswap.ult tests/expected/inline_asm_bswap.txt)
+          ultima_add_run_test(program_inline_asm_registers examples/inline_asm/registers.ult tests/expected/inline_asm_registers.txt)
+          ultima_add_run_test(program_inline_asm_early examples/inline_asm/early.ult tests/expected/inline_asm_early.txt)
+          ultima_add_run_test(program_inline_asm_mem examples/inline_asm/mem.ult tests/expected/inline_asm_mem.txt)
+          ultima_add_run_test(program_inline_asm_clobber examples/inline_asm/clobber.ult tests/expected/inline_asm_clobber.txt)
+          ultima_add_run_test(program_inline_asm_simd examples/inline_asm/simd.ult tests/expected/inline_asm_simd.txt)
+          ultima_add_run_test(program_inline_asm_float examples/inline_asm/float.ult tests/expected/inline_asm_float.txt)
+          ultima_add_run_test(program_inline_asm_fixed_xmm examples/inline_asm/fixed_xmm.ult tests/expected/inline_asm_fixed_xmm.txt)
+          ultima_add_run_test(program_inline_asm_order examples/inline_asm/order.ult tests/expected/inline_asm_order.txt)
+          ultima_add_run_test(program_inline_asm_small examples/inline_asm/small.ult tests/expected/inline_asm_small.txt)
+          ultima_add_run_test(program_inline_asm_barrier examples/inline_asm/barrier.ult tests/expected/inline_asm_barrier.txt)
+          ultima_add_run_test(program_inline_asm_layout examples/inline_asm/layout.ult tests/expected/inline_asm_layout.txt)
+          ultima_add_error_test(reject_inline_asm_comptime examples/inline_asm/comptime.ult "inline assembly cannot execute at compile time")
+          ultima_add_error_test(reject_inline_asm_comptime_nested examples/inline_asm/comptime_nested.ult "inline assembly cannot execute at compile time")
+          ultima_add_error_test(reject_inline_asm_output examples/inline_asm/output.ult "asm requires one output constraint first")
+          ultima_add_error_test(reject_inline_asm_missing_output examples/inline_asm/missing_output.ult "asm constraint/input count mismatch")
+          ultima_add_error_test(reject_inline_asm_missing_input examples/inline_asm/missing_input.ult "asm constraint/input count mismatch")
+          ultima_add_error_test(reject_inline_asm_extra_input examples/inline_asm/extra_input.ult "asm constraint/input count mismatch")
+          ultima_add_error_test(reject_inline_asm_invalid_constraint examples/inline_asm/invalid_constraint.ult "unsupported asm constraint")
+          ultima_add_error_test(reject_inline_asm_stack examples/inline_asm/stack.ult "unsupported asm register constraint")
+          ultima_add_error_test(reject_inline_asm_register_width examples/inline_asm/register_width.ult "asm fixed register width mismatch")
+          ultima_add_error_test(reject_inline_asm_overlap examples/inline_asm/overlap.ult "overlapping asm fixed register or clobber")
+          ultima_add_error_test(reject_inline_asm_overlap_input examples/inline_asm/overlap_input.ult "overlapping asm fixed register or clobber")
+          ultima_add_error_test(reject_inline_asm_clobber_order examples/inline_asm/clobber_order.ult "asm register clobbers must follow operands")
+          ultima_add_error_test(reject_inline_asm_tied examples/inline_asm/tied.ult "asm tied input must match")
+          ultima_add_error_test(reject_inline_asm_tied_void examples/inline_asm/tied_void.ult "asm tied input must match")
+          ultima_add_error_test(reject_inline_asm_float_gpr examples/inline_asm/float_gpr.ult "asm r constraint requires")
+          ultima_add_error_test(reject_inline_asm_integer_xmm examples/inline_asm/integer_xmm.ult "asm x constraint requires")
+          ultima_add_error_test(reject_inline_asm_wide examples/inline_asm/wide.ult "asm 256-bit registers require AVX enabled")
+          ultima_add_error_test(reject_inline_asm_mask examples/inline_asm/mask.ult "asm x constraint requires")
+          ultima_add_error_test(reject_inline_asm_not_literal examples/inline_asm/not_literal.ult "asm requires literal instruction and constraint strings")
+          ultima_add_error_test(reject_inline_asm_discard examples/inline_asm/discard.ult "cannot discard result")
+          ultima_add_error_test(reject_inline_asm_trailing examples/inline_asm/trailing.ult "empty asm constraint")
+          ultima_add_error_test(reject_inline_asm_reserved examples/inline_asm/reserved.ult "Reserved inline assembly function name")
+          ultima_add_error_test(reject_inline_asm_comptime_statement examples/inline_asm/comptime_statement.ult "inline assembly cannot execute at compile time")
+          ultima_add_run_test(program_inline_asm_conditional examples/inline_asm/conditional.ult tests/expected/inline_asm_conditional.txt)
+          add_test(NAME program_inline_asm_separate
+                COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/inline_asm/separate"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_inline_asm_separate"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+          if(ULTIMA_TEST_OBJDUMP)
+            add_test(NAME inline_asm_instructions COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/inline_asm/instructions.ult"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/inline_asm_instructions"
+                "-DOBJDUMP=${ULTIMA_TEST_OBJDUMP}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_inline_asm_instructions.cmake")
+          endif()
+        endif()
+
+        ultima_add_run_test(program_asm_arm_portable examples/asm_arm/portable.ult tests/expected/asm_arm_portable.txt)
+        ultima_add_error_test(reject_asm_arm_hash_outside examples/asm_arm/hash_outside.ult "Unexpected character")
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|AARCH64|arm64|ARM64)$")
+          ultima_add_run_test(program_asm_arm_integer32 examples/asm_arm/integer32.ult tests/expected/asm_arm_integer32.txt)
+          ultima_add_run_test(program_asm_arm_integer64 examples/asm_arm/integer64.ult tests/expected/asm_arm_integer64.txt)
+          ultima_add_run_test(program_asm_arm_named examples/asm_arm/named.ult tests/expected/asm_arm_named.txt)
+          ultima_add_run_test(program_asm_arm_fixed examples/asm_arm/fixed.ult tests/expected/asm_arm_fixed.txt)
+          ultima_add_run_test(program_asm_arm_immediate examples/asm_arm/immediate.ult tests/expected/asm_arm_immediate.txt)
+          ultima_add_run_test(program_asm_arm_hash examples/asm_arm/hash.ult tests/expected/asm_arm_hash.txt)
+          ultima_add_run_test(program_asm_arm_float32 examples/asm_arm/float32.ult tests/expected/asm_arm_float32.txt)
+          ultima_add_run_test(program_asm_arm_float64 examples/asm_arm/float64.ult tests/expected/asm_arm_float64.txt)
+          ultima_add_run_test(program_asm_arm_fixed_float examples/asm_arm/fixed_float.ult tests/expected/asm_arm_fixed_float.txt)
+          ultima_add_run_test(program_asm_arm_neon128 examples/asm_arm/neon128.ult tests/expected/asm_arm_neon128.txt)
+          ultima_add_run_test(program_asm_arm_neon64 examples/asm_arm/neon64.ult tests/expected/asm_arm_neon64.txt)
+          ultima_add_run_test(program_asm_arm_fixed_vector examples/asm_arm/fixed_vector.ult tests/expected/asm_arm_fixed_vector.txt)
+          ultima_add_run_test(program_asm_arm_fixed_high examples/asm_arm/fixed_high.ult tests/expected/asm_arm_fixed_high.txt)
+          ultima_add_run_test(program_asm_arm_memory_read examples/asm_arm/memory_read.ult tests/expected/asm_arm_memory_read.txt)
+          ultima_add_run_test(program_asm_arm_memory_write examples/asm_arm/memory_write.ult tests/expected/asm_arm_memory_write.txt)
+          ultima_add_run_test(program_asm_arm_memory_readwrite examples/asm_arm/memory_readwrite.ult tests/expected/asm_arm_memory_readwrite.txt)
+          ultima_add_run_test(program_asm_arm_multi examples/asm_arm/multi.ult tests/expected/asm_arm_multi.txt)
+          ultima_add_run_test(program_asm_arm_mixed examples/asm_arm/mixed.ult tests/expected/asm_arm_mixed.txt)
+          ultima_add_run_test(program_asm_arm_pointer examples/asm_arm/pointer.ult tests/expected/asm_arm_pointer.txt)
+          ultima_add_run_test(program_asm_arm_naked examples/asm_arm/naked.ult tests/expected/asm_arm_naked.txt)
+          ultima_add_run_test(program_asm_arm_naked_float examples/asm_arm/naked_float.ult tests/expected/asm_arm_naked_float.txt)
+          ultima_add_run_test(program_asm_arm_naked_pointer examples/asm_arm/naked_pointer.ult tests/expected/asm_arm_naked_pointer.txt)
+          ultima_add_error_test(reject_asm_arm_alias_gpr examples/asm_arm/alias_gpr.ult "overlapping asm fixed register or clobber")
+          ultima_add_error_test(reject_asm_arm_alias_simd examples/asm_arm/alias_simd.ult "overlapping asm fixed register or clobber")
+          ultima_add_error_test(reject_asm_arm_reserved examples/asm_arm/reserved.ult "unsupported asm register constraint")
+          ultima_add_error_test(reject_asm_arm_frame examples/asm_arm/frame.ult "unsupported asm register constraint")
+          ultima_add_error_test(reject_asm_arm_link examples/asm_arm/link.ult "unsupported asm register constraint")
+          ultima_add_error_test(reject_asm_arm_wrong_width examples/asm_arm/wrong_width.ult "asm fixed register width mismatch")
+          ultima_add_error_test(reject_asm_arm_wrong_float examples/asm_arm/wrong_float.ult "asm fixed register width mismatch")
+          ultima_add_error_test(reject_asm_arm_narrow examples/asm_arm/narrow.ult "asm ARM64 r constraint requires a 32- or 64-bit integer or pointer")
+          ultima_add_error_test(reject_asm_arm_wide examples/asm_arm/wide.ult "asm ARM64 SIMD registers require 64- or 128-bit vectors")
+          ultima_add_error_test(reject_asm_arm_x86_constraint examples/asm_arm/x86_constraint.ult "unsupported asm constraint")
+          ultima_add_error_test(reject_asm_arm_mask examples/asm_arm/mask.ult "asm k mask registers are x86-64 only")
+          ultima_add_error_test(reject_asm_arm_pure_memory examples/asm_arm/pure_memory.ult "@pure asm does not support memory operands")
+          ultima_add_error_test(reject_asm_arm_comptime examples/asm_arm/comptime.ult "inline assembly cannot execute at compile time")
+          add_test(NAME program_asm_arm_separate COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_arm/separate"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/program_asm_arm_separate"
+                "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+          if(ULTIMA_TEST_OBJDUMP)
+            add_test(NAME asm_arm_instructions COMMAND ${CMAKE_COMMAND}
+                "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+                "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_arm/instructions.ult"
+                "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/asm_arm_instructions"
+                "-DOBJDUMP=${ULTIMA_TEST_OBJDUMP}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_asm_arm_instructions.cmake")
+          endif()
+        endif()
+
+        # Check each optimization pipeline against ordinary, naked, and precise FP code.
+        foreach(level IN ITEMS O0 O1 O2 O3 Os Oz)
+          foreach(case IN ITEMS kernel naked fma bitcast atomics)
+            if(case STREQUAL "kernel" OR case STREQUAL "naked")
+              set(source examples/optimization/${case}.ult)
+              set(expected tests/expected/optimization_${case}.txt)
+            elseif(case STREQUAL "fma")
+              set(source examples/fma/round_f32.ult)
+              set(expected tests/expected/fma_round_f32.txt)
+            elseif(case STREQUAL "bitcast")
+              set(source examples/ct_bitcast/raw32_7.ult)
+              set(expected tests/expected/ct_bitcast_raw32_7.txt)
+            else()
+              set(source examples/atomics/basic.ult)
+              set(expected tests/expected/atomic_basic.txt)
+            endif()
+            add_test(NAME optimization_${level}_${case} COMMAND ${CMAKE_COMMAND}
+              "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+              "-DOPT_LEVEL=-${level}"
+              "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/${source}"
+              "-DEXPECTED_FILE=${CMAKE_CURRENT_SOURCE_DIR}/${expected}"
+              "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/optimization_${level}_${case}"
+              "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+              -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_ultima_test.cmake")
+          endforeach()
+          foreach(case IN ITEMS bounds division)
+            if(case STREQUAL "bounds")
+              set(source examples/aggregates_runtime_upper.ult)
+              set(expected "array index out of bounds")
+            else()
+              set(source examples/arithmetic_dynamic_zero_div.ult)
+              set(expected "division by zero")
+            endif()
+            add_test(NAME optimization_${level}_${case} COMMAND ${CMAKE_COMMAND}
+              "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+              "-DOPT_LEVEL=-${level}"
+              "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/${source}"
+              "-DEXPECTED_ERROR=${expected}"
+              "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/optimization_${level}_${case}"
+              "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+              -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_arithmetic_runtime_error.cmake")
+          endforeach()
+        endforeach()
+        foreach(mode IN ITEMS bad missing duplicate repeated)
+          add_test(NAME optimization_cli_${mode} COMMAND ${CMAKE_COMMAND}
+            "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+            "-DMODE=${mode}"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/optimization/kernel.ult"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/optimization_cli_${mode}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_optimization_cli.cmake")
+        endforeach()
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|x64|X86_64)$")
+          foreach(case IN ITEMS volatile_unused dispatch)
+            if(case STREQUAL "dispatch")
+              set(source examples/cpu_specialization/dispatch.ult)
+              set(expected tests/expected/cpu_specialization_dispatch.txt)
+            else()
+              set(source examples/asm_pure/volatile_unused.ult)
+              set(expected tests/expected/asm_pure_volatile_unused.txt)
+            endif()
+            add_test(NAME optimization_O2_${case} COMMAND ${CMAKE_COMMAND}
+              "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+              "-DOPT_LEVEL=-O2"
+              "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/${source}"
+              "-DEXPECTED_FILE=${CMAKE_CURRENT_SOURCE_DIR}/${expected}"
+              "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/optimization_O2_${case}"
+              "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+              -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_ultima_test.cmake")
+          endforeach()
+          add_test(NAME optimization_O2_separate COMMAND ${CMAKE_COMMAND}
+            "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+            "-DOPT_LEVEL=-O2"
+            "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/asm_naked/separate"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/optimization_O2_separate"
+            "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+          if(ULTIMA_TEST_OBJDUMP)
+            add_test(NAME optimization_O2_instructions COMMAND ${CMAKE_COMMAND}
+              "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+              "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/optimization/pure.ult"
+              "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/optimization_O2_instructions"
+              "-DOBJDUMP=${ULTIMA_TEST_OBJDUMP}"
+              -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_optimization_instructions.cmake")
+          endif()
+        endif()
+
+        ultima_add_run_test(program_function_optimization_mixed examples/function_optimization/mixed.ult tests/expected/function_optimization_mixed.txt)
+        ultima_add_run_test(program_function_optimization_comptime examples/function_optimization/comptime.ult tests/expected/function_optimization_comptime.txt)
+        ultima_add_run_test(program_function_optimization_methods examples/function_optimization/methods.ult tests/expected/function_optimization_methods.txt)
+        ultima_add_run_test(program_function_optimization_callback examples/function_optimization/callback.ult tests/expected/function_optimization_callback.txt)
+        ultima_add_run_test(program_function_optimization_recursion examples/function_optimization/recursion.ult tests/expected/function_optimization_recursion.txt)
+        ultima_add_run_test(program_function_optimization_loop examples/function_optimization/loop.ult tests/expected/function_optimization_loop.txt)
+        ultima_add_run_test(program_function_optimization_precise examples/function_optimization/precise.ult tests/expected/function_optimization_precise.txt)
+        ultima_add_run_test(program_function_optimization_naked examples/function_optimization/naked.ult tests/expected/function_optimization_naked.txt)
+        ultima_add_run_test(program_function_optimization_global examples/function_optimization/global.ult tests/expected/function_optimization_global.txt)
+        ultima_add_run_test(program_function_optimization_assembly examples/function_optimization/assembly.ult tests/expected/function_optimization_assembly.txt)
+        ultima_add_run_test(program_function_optimization_cpu examples/function_optimization/cpu.ult tests/expected/function_optimization_cpu.txt)
+        ultima_add_error_test(reject_function_optimization_duplicate_inline examples/function_optimization/duplicate_inline.ult "Duplicate or conflicting inlining attributes")
+        ultima_add_error_test(reject_function_optimization_duplicate_noinline examples/function_optimization/duplicate_noinline.ult "Duplicate or conflicting inlining attributes")
+        ultima_add_error_test(reject_function_optimization_conflict examples/function_optimization/conflict.ult "Duplicate or conflicting inlining attributes")
+        ultima_add_error_test(reject_function_optimization_duplicate_level examples/function_optimization/duplicate_level.ult "Duplicate @optimize attribute")
+        ultima_add_error_test(reject_function_optimization_level_large examples/function_optimization/level_large.ult "@optimize requires a literal level from 0 to 3")
+        ultima_add_error_test(reject_function_optimization_level_negative examples/function_optimization/level_negative.ult "@optimize requires a literal level from 0 to 3")
+        ultima_add_error_test(reject_function_optimization_level_float examples/function_optimization/level_float.ult "@optimize requires a literal level from 0 to 3")
+        ultima_add_error_test(reject_function_optimization_level_name examples/function_optimization/level_name.ult "@optimize requires a literal level from 0 to 3")
+        ultima_add_error_test(reject_function_optimization_level_expr examples/function_optimization/level_expr.ult "Expected ')' after @optimize level")
+        ultima_add_error_test(reject_function_optimization_conflict_level examples/function_optimization/conflict_level.ult "@inline conflicts with @cpu or @optimize")
+        ultima_add_error_test(reject_function_optimization_conflict_naked examples/function_optimization/conflict_naked.ult "Optimization attributes cannot annotate @naked functions")
+        ultima_add_error_test(reject_function_optimization_conflict_naked_level examples/function_optimization/conflict_naked_level.ult "Optimization attributes cannot annotate @naked functions")
+        ultima_add_error_test(reject_function_optimization_prototype examples/function_optimization/prototype.ult "Optimization attributes require a function definition")
+        ultima_add_error_test(reject_function_optimization_external examples/function_optimization/external.ult "Optimization attributes require a function definition")
+        ultima_add_error_test(reject_function_optimization_callback_inline examples/function_optimization/callback_inline.ult "Inlining attributes require a function definition")
+        ultima_add_error_test(reject_function_optimization_callback_level examples/function_optimization/callback_level.ult "@optimize requires a function definition")
+        ultima_add_error_test(reject_function_optimization_prefix_duplicate examples/function_optimization/prefix_duplicate.ult "Duplicate or conflicting inlining attributes")
+        ultima_add_error_test(reject_function_optimization_cpu_conflict examples/function_optimization/cpu_conflict.ult "@inline conflicts with @cpu or @optimize")
+        add_test(NAME function_optimization_separate COMMAND ${CMAKE_COMMAND}
+          "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+          "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/function_optimization/separate"
+          "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/function_optimization_separate"
+          "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+        foreach(level IN ITEMS O0 O1 O2 O3 Os Oz)
+          foreach(case IN ITEMS mixed loop assembly naked precise)
+            add_test(NAME function_optimization_${level}_${case} COMMAND ${CMAKE_COMMAND}
+              "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+              "-DOPT_LEVEL=-${level}"
+              "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/function_optimization/${case}.ult"
+              "-DEXPECTED_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/expected/function_optimization_${case}.txt"
+              "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/function_optimization_${level}_${case}"
+              "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+              -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_ultima_test.cmake")
+          endforeach()
+        endforeach()
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|x64|X86_64)$" AND ULTIMA_TEST_OBJDUMP)
+          foreach(mode IN ITEMS legacy O2)
+            add_test(NAME function_optimization_instructions_${mode} COMMAND ${CMAKE_COMMAND}
+              "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+              "-DMODE=${mode}"
+              "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/function_optimization/mixed.ult"
+              "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/function_optimization_instructions_${mode}"
+              "-DOBJDUMP=${ULTIMA_TEST_OBJDUMP}"
+              -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_function_optimization_instructions.cmake")
+          endforeach()
+        endif()
+
+        ultima_add_run_test(program_loop_optimization_machine examples/loop_optimization/machine.ult tests/expected/loop_optimization_machine.txt)
+        ultima_add_run_test(program_loop_optimization_control_flow examples/loop_optimization/control_flow.ult tests/expected/loop_optimization_control_flow.txt)
+        ultima_add_run_test(program_loop_optimization_nested examples/loop_optimization/nested.ult tests/expected/loop_optimization_nested.txt)
+        ultima_add_run_test(program_loop_optimization_comptime examples/loop_optimization/comptime.ult tests/expected/loop_optimization_comptime.txt)
+        ultima_add_run_test(program_loop_optimization_aliases examples/loop_optimization/aliases.ult tests/expected/loop_optimization_aliases.txt)
+        ultima_add_run_test(program_loop_optimization_dependency examples/loop_optimization/dependency.ult tests/expected/loop_optimization_dependency.txt)
+        ultima_add_run_test(program_loop_optimization_optnone examples/loop_optimization/optnone.ult tests/expected/loop_optimization_optnone.txt)
+        ultima_add_run_test(program_loop_optimization_empty_and_return examples/loop_optimization/empty_and_return.ult tests/expected/loop_optimization_empty_and_return.txt)
+        ultima_add_run_test(program_loop_optimization_unbraced examples/loop_optimization/unbraced.ult tests/expected/loop_optimization_unbraced.txt)
+        ultima_add_run_test(program_loop_optimization_for_no_condition examples/loop_optimization/for_no_condition.ult tests/expected/loop_optimization_for_no_condition.txt)
+        ultima_add_run_test(program_loop_optimization_conditional examples/loop_optimization/conditional.ult tests/expected/loop_optimization_conditional.txt)
+        ultima_add_run_test(program_loop_optimization_method examples/loop_optimization/method.ult tests/expected/loop_optimization_method.txt)
+        ultima_add_run_test(program_loop_optimization_literal_limits examples/loop_optimization/literal_limits.ult tests/expected/loop_optimization_literal_limits.txt)
+        ultima_add_error_test(reject_loop_optimization_dup_unroll examples/loop_optimization/dup_unroll.ult "Duplicate or conflicting")
+        ultima_add_error_test(reject_loop_optimization_dup_nounroll examples/loop_optimization/dup_nounroll.ult "Duplicate or conflicting")
+        ultima_add_error_test(reject_loop_optimization_conflict_unroll examples/loop_optimization/conflict_unroll.ult "Duplicate or conflicting")
+        ultima_add_error_test(reject_loop_optimization_dup_vec examples/loop_optimization/dup_vec.ult "Duplicate or conflicting")
+        ultima_add_error_test(reject_loop_optimization_dup_novec examples/loop_optimization/dup_novec.ult "Duplicate or conflicting")
+        ultima_add_error_test(reject_loop_optimization_conflict_vec examples/loop_optimization/conflict_vec.ult "Duplicate or conflicting")
+        ultima_add_error_test(reject_loop_optimization_unroll_zero examples/loop_optimization/unroll_zero.ult "@unroll requires a literal")
+        ultima_add_error_test(reject_loop_optimization_unroll_one examples/loop_optimization/unroll_one.ult "@unroll requires a literal")
+        ultima_add_error_test(reject_loop_optimization_unroll_large examples/loop_optimization/unroll_large.ult "@unroll requires a literal")
+        ultima_add_error_test(reject_loop_optimization_unroll_negative examples/loop_optimization/unroll_negative.ult "@unroll requires a literal")
+        ultima_add_error_test(reject_loop_optimization_unroll_float examples/loop_optimization/unroll_float.ult "@unroll requires a literal")
+        ultima_add_error_test(reject_loop_optimization_unroll_name examples/loop_optimization/unroll_name.ult "@unroll requires a literal")
+        ultima_add_error_test(reject_loop_optimization_unroll_overflow examples/loop_optimization/unroll_overflow.ult "@unroll requires a literal")
+        ultima_add_error_test(reject_loop_optimization_vector_zero examples/loop_optimization/vector_zero.ult "@vectorize requires a literal")
+        ultima_add_error_test(reject_loop_optimization_vector_one examples/loop_optimization/vector_one.ult "@vectorize requires a literal")
+        ultima_add_error_test(reject_loop_optimization_vector_odd examples/loop_optimization/vector_odd.ult "@vectorize requires a literal")
+        ultima_add_error_test(reject_loop_optimization_vector_large examples/loop_optimization/vector_large.ult "@vectorize requires a literal")
+        ultima_add_error_test(reject_loop_optimization_vector_negative examples/loop_optimization/vector_negative.ult "@vectorize requires a literal")
+        ultima_add_error_test(reject_loop_optimization_vector_float examples/loop_optimization/vector_float.ult "@vectorize requires a literal")
+        ultima_add_error_test(reject_loop_optimization_vector_name examples/loop_optimization/vector_name.ult "@vectorize requires a literal")
+        ultima_add_error_test(reject_loop_optimization_count_expr examples/loop_optimization/count_expr.ult "Expected ')' after loop optimization count")
+        ultima_add_error_test(reject_loop_optimization_missing_count examples/loop_optimization/missing_count.ult "@vectorize requires a literal")
+        ultima_add_error_test(reject_loop_optimization_missing_parens examples/loop_optimization/missing_parens.ult "Expected '(' after loop optimization attribute")
+        ultima_add_error_test(reject_loop_optimization_disable_args examples/loop_optimization/disable_args.ult "Loop optimization attributes require a for or while loop")
+        ultima_add_error_test(reject_loop_optimization_placement_decl examples/loop_optimization/placement_decl.ult "Loop optimization attributes require a for or while loop")
+        ultima_add_error_test(reject_loop_optimization_placement_if examples/loop_optimization/placement_if.ult "Loop optimization attributes require a for or while loop")
+        ultima_add_error_test(reject_loop_optimization_placement_block examples/loop_optimization/placement_block.ult "Loop optimization attributes require a for or while loop")
+        ultima_add_error_test(reject_loop_optimization_placement_return examples/loop_optimization/placement_return.ult "Loop optimization attributes require a for or while loop")
+        add_test(NAME loop_optimization_separate COMMAND ${CMAKE_COMMAND}
+          "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+          "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/examples/loop_optimization/separate"
+          "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/loop_optimization_separate"
+          "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_aggregate_separate.cmake")
+        foreach(level IN ITEMS O0 O1 O2 O3 Os Oz)
+          foreach(case IN ITEMS machine control_flow nested aliases dependency optnone)
+            add_test(NAME loop_optimization_${level}_${case} COMMAND ${CMAKE_COMMAND}
+              "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+              "-DOPT_LEVEL=-${level}"
+              "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/loop_optimization/${case}.ult"
+              "-DEXPECTED_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/expected/loop_optimization_${case}.txt"
+              "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/loop_optimization_${level}_${case}"
+              "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+              -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_ultima_test.cmake")
+          endforeach()
+        endforeach()
+        add_test(NAME loop_optimization_bounds_O2 COMMAND ${CMAKE_COMMAND}
+          "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+          "-DOPT_LEVEL=-O2"
+          "-DULTIMA_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/loop_optimization/bounds.ult"
+          "-DEXPECTED_ERROR=array index out of bounds"
+          "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/loop_optimization_bounds_O2"
+          "-DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_arithmetic_runtime_error.cmake")
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|x64|X86_64)$" AND ULTIMA_TEST_OBJDUMP)
+          add_test(NAME loop_optimization_instructions COMMAND ${CMAKE_COMMAND}
+            "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/examples/loop_optimization/machine.ult"
+            "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ultima-tests/loop_optimization_instructions"
+            "-DOBJDUMP=${ULTIMA_TEST_OBJDUMP}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_loop_optimization_instructions.cmake")
+        endif()
+
+        # Python is optional; the compiler profiler has no Python dependency.
+        find_package(Python3 COMPONENTS Interpreter QUIET)
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS disabled text check diagnostic_json layout cache depfile link duplicate invalid failure default local O0 O1 O2 O3 Os Oz Odev)
+            add_test(NAME compile_profile_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_compile_profile.py"
+              "$<TARGET_FILE:Ultima>" "${CMAKE_CURRENT_SOURCE_DIR}" "${case}")
+          endforeach()
+        endif()
+
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS dev_profile legacy_dump force_dump suppress_dump check check_dump duplicate conflict level_duplicate invalid_source runtime local separate cache depfile assembly)
+            add_test(NAME fast_compile_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fast_compile.py"
+              "$<TARGET_FILE:Ultima>" "${CMAKE_CURRENT_SOURCE_DIR}" "${case}")
+          endforeach()
+        endif()
+
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS reuse source compare separate parallel object check duplicate collision depfile_collision alias_collision runtime_error external_c)
+            add_test(NAME runtime_link_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_runtime_link.py"
+              "$<TARGET_FILE:Ultima>" "${CMAKE_CURRENT_SOURCE_DIR}" "${ultima_runtime_object}" "${case}")
+          endforeach()
+        endif()
+
+        add_executable(ultima_compiler_arena_test tests/compiler_arena_test.c src/compiler_arena.c)
+        target_include_directories(ultima_compiler_arena_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+        add_test(NAME compiler_arena_unit COMMAND $<TARGET_FILE:ultima_compiler_arena_test>)
+        add_test(NAME compiler_arena_recycle COMMAND $<TARGET_FILE:ultima_compiler_arena_test> recycle)
+        add_test(NAME compiler_arena_semantic_lifetime COMMAND $<TARGET_FILE:ultima_semantic_test> arena)
+        add_test(NAME compiler_arena_frame_lifetime COMMAND $<TARGET_FILE:ultima_semantic_test> frames)
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS parser prefix scratch repeated_scratch prefix_vectors empty_scratch method semantic_constants semantic_empty semantic_method frame_calls frame_recursive frame_prefix frame_signature)
+            add_test(NAME compiler_arena_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_compiler_arenas.py"
+              "$<TARGET_FILE:Ultima>" "${CMAKE_CURRENT_SOURCE_DIR}" "${case}")
+          endforeach()
+        endif()
+
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS nested_constants aggregate_arrays optimization dependency_growth link_arguments check_empty)
+            add_test(NAME compiler_backend_arena_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_backend_arenas.py"
+              "$<TARGET_FILE:Ultima>" "${CMAKE_CURRENT_SOURCE_DIR}" "${case}")
+          endforeach()
+        endif()
+
+        add_executable(ultima_compiler_strings_test tests/compiler_strings_test.c
+                src/compiler_strings.c src/compiler_arena.c src/parser.c src/token.c src/diagnostic.c)
+        target_include_directories(ultima_compiler_strings_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+        add_test(NAME compiler_strings_unit COMMAND $<TARGET_FILE:ultima_compiler_strings_test>)
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS repeated headers literals)
+            add_test(NAME compiler_strings_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_compiler_strings.py"
+              "$<TARGET_FILE:Ultima>" "${case}")
+          endforeach()
+        endif()
+
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS root nested reuse diagnostic numbers growth)
+            add_test(NAME compiler_sources_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_compiler_sources.py"
+              "$<TARGET_FILE:Ultima>" "${case}")
+          endforeach()
+        endif()
+
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS compact calls methods aggregates blocks assembly)
+            add_test(NAME compiler_arrays_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_compiler_arrays.py"
+              "$<TARGET_FILE:Ultima>" "${case}")
+          endforeach()
+        endif()
+
+        add_test(NAME compiler_ast_layout COMMAND $<TARGET_FILE:ultima_semantic_test> compact_ast)
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS density materialization assembly)
+            add_test(NAME compiler_ast_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_compiler_ast.py"
+              "$<TARGET_FILE:Ultima>" "${case}")
+          endforeach()
+        endif()
+
+        add_test(NAME compiler_context_lifetime COMMAND $<TARGET_FILE:ultima_semantic_test> contexts)
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS parameters scopes deep limit_ok limit_expanded signature)
+            add_test(NAME compiler_context_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_compiler_contexts.py"
+              "$<TARGET_FILE:Ultima>" "${case}")
+          endforeach()
+        endif()
+
+        add_executable(ultima_diagnostic_storage_test tests/diagnostic_storage_test.c
+                src/diagnostic.c src/compiler_arena.c)
+        target_include_directories(ultima_diagnostic_storage_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+        if(Python3_Interpreter_FOUND)
+          add_test(NAME compiler_diagnostic_storage COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_diagnostic_storage.py"
+            "$<TARGET_FILE:ultima_diagnostic_storage_test>")
+          add_test(NAME compiler_no_direct_heap COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_no_compiler_heap.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}")
+        endif()
+
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS functions globals types collision prefix hidden duplicates order header small)
+            add_test(NAME compiler_symbols_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_semantic_symbols.py"
+              "$<TARGET_FILE:Ultima>" "${case}")
+          endforeach()
+        endif()
+
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS shadow collision churn threshold aggregate isolation duplicates expired limit small)
+            add_test(NAME compiler_local_symbols_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_local_symbols.py"
+              "$<TARGET_FILE:Ultima>" "${case}")
+          endforeach()
+        endif()
+
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS fields collision methods constants enums prefix union unknowns duplicates)
+            add_test(NAME compiler_member_symbols_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_member_symbols.py"
+              "$<TARGET_FILE:Ultima>" "${case}")
+          endforeach()
+        endif()
+
+        add_test(NAME compiler_member_ordinals COMMAND $<TARGET_FILE:ultima_semantic_test> member_ordinals)
+
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS functions types globals churn threshold layout callbacks capacity)
+            add_test(NAME compiler_backend_symbols_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_backend_symbols.py"
+              "$<TARGET_FILE:Ultima>" "${case}")
+          endforeach()
+        endif()
+
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS functions methods types optimization prefix duplicates cycle large_check separate)
+            add_test(NAME compiler_declaration_capacity_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_declaration_capacity.py"
+              "$<TARGET_FILE:Ultima>" "${case}")
+          endforeach()
+        endif()
+
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS globals locals recursive shadow collision prefix duplicate expired large_check aggregate)
+            add_test(NAME compiler_binding_capacity_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_binding_capacity.py"
+              "$<TARGET_FILE:Ultima>" "${case}")
+          endforeach()
+        endif()
+
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS native expression nested prefix large_check late_error missing_return budget)
+            add_test(NAME compiler_block_capacity_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_block_capacity.py"
+              "$<TARGET_FILE:Ultima>" "${case}")
+          endforeach()
+        endif()
+
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS native nested comptime constants union prefix large_fields large_constants invalid)
+            add_test(NAME compiler_field_capacity_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_field_capacity.py"
+              "$<TARGET_FILE:Ultima>" "${case}")
+          endforeach()
+        endif()
+
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS native signed aliases large_native duplicate collision overflow prefix separate)
+            add_test(NAME compiler_enum_capacity_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_enum_capacity.py"
+              "$<TARGET_FILE:Ultima>" "${case}")
+          endforeach()
+        endif()
+
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS native methods callbacks comptime nested mixed separate ffi invalid large_check)
+            add_test(NAME compiler_parameter_capacity_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_parameter_capacity.py"
+              "$<TARGET_FILE:Ultima>" "${case}")
+          endforeach()
+        endif()
+
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS enums callbacks mixed underlying nominal duplicate collision prefix separate large_check)
+            add_test(NAME compiler_nominal_capacity_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_nominal_capacity.py"
+              "$<TARGET_FILE:Ultima>" "${case}")
+          endforeach()
+        endif()
+
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS root_nul include_nul oversize long_path deep_include deep_conditions wide_types)
+            if(WIN32 AND (case STREQUAL "oversize" OR case STREQUAL "long_path"))
+              continue()
+            endif()
+            add_test(NAME compiler_capacity_audit_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_capacity_audit.py"
+              "$<TARGET_FILE:Ultima>" "${case}")
+          endforeach()
+        endif()
+
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS basic transitive conditional alias options corruption concurrent errors bypass output_alias cwd toolchain header_cache unavailable)
+            add_test(NAME compiler_object_cache_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_object_cache.py"
+              "$<TARGET_FILE:Ultima>" "${case}")
+          endforeach()
+        endif()
+
+        if(Python3_Interpreter_FOUND)
+          foreach(case IN ITEMS basic cache failure link_failure external concurrent options link_cache link_cache_failure)
+            add_test(NAME compiler_parallel_build_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_parallel_build.py"
+              "$<TARGET_FILE:UltimaBuild>" "${case}")
+          endforeach()
+          foreach(case IN ITEMS object cache reject cross_unit dispatch link_cache failure)
+            add_test(NAME compiler_lto_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lto.py"
+              "$<TARGET_FILE:Ultima>" "$<TARGET_FILE:UltimaBuild>" "${CMAKE_C_COMPILER}" "${case}")
+            set_tests_properties(compiler_lto_${case} PROPERTIES SKIP_RETURN_CODE 77)
+          endforeach()
+          foreach(case IN ITEMS object cache reject cross_unit dispatch link_cache failure backend_cache)
+            add_test(NAME compiler_thinlto_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lto.py"
+              "$<TARGET_FILE:Ultima>" "$<TARGET_FILE:UltimaBuild>" "${CMAKE_C_COMPILER}" "${case}" "--lto=thin")
+            set_tests_properties(compiler_thinlto_${case} PROPERTIES SKIP_RETURN_CODE 77)
+          endforeach()
+          add_executable(ultima_thinlto_serializer_fixture tests/thinlto_serializer_fixture.c
+            src/compiler_thinlto.c src/compiler_arena.c)
+          target_include_directories(ultima_thinlto_serializer_fixture PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+          add_test(NAME compiler_thinlto_serializer COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_thinlto_serializer.py"
+            "$<TARGET_FILE:ultima_thinlto_serializer_fixture>" "${CMAKE_C_COMPILER}")
+          set_tests_properties(compiler_thinlto_serializer PROPERTIES SKIP_RETURN_CODE 77)
+          if(UNIX)
+            add_executable(ultima_build_worker_fixture tests/build_worker_fixture.c)
+            target_compile_definitions(ultima_build_worker_fixture PRIVATE
+                TEST_CLANG="${CMAKE_C_COMPILER}")
+            add_test(NAME compiler_parallel_build_scheduler COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_build_scheduler.py"
+              "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:ultima_build_worker_fixture>")
+            foreach(case IN ITEMS cross_unit cache failure)
+              add_test(NAME compiler_lto_driver_${case} COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lto_driver.py"
+                "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:ultima_build_worker_fixture>"
+                "${CMAKE_C_COMPILER}" "${case}")
+              set_tests_properties(compiler_lto_driver_${case} PROPERTIES SKIP_RETURN_CODE 77)
+            endforeach()
+            foreach(case IN ITEMS backend modes failure)
+              add_test(NAME compiler_thinlto_driver_${case} COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_thinlto_driver.py"
+                "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:ultima_build_worker_fixture>"
+                "${CMAKE_C_COMPILER}" "${case}")
+              set_tests_properties(compiler_thinlto_driver_${case} PROPERTIES SKIP_RETURN_CODE 77)
+            endforeach()
+            foreach(case IN ITEMS basic invalidation output corruption external bypass failure concurrent)
+              add_test(NAME compiler_link_cache_${case} COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_link_cache.py"
+                "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:ultima_build_worker_fixture>"
+                "${CMAKE_C_COMPILER}" "${case}")
+            endforeach()
+          endif()
+        endif()
+
         # Runs only in build profiles with BUILD_TESTING=ON.
         add_custom_target(ultima_check ALL
                 COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure -C $<CONFIG>
-                DEPENDS Ultima
+                DEPENDS Ultima UltimaBuild
+                        ultima_compiler_arena_test
+                        ultima_diagnostic_storage_test
+                        ultima_compiler_strings_test
                         ultima_cpu_detect_test
                         ultima_ffi_fixture
                         ultima_structs_parser_test
@@ -2575,6 +3963,12 @@ if(BUILD_TESTING)
                 COMMENT "Running Ultima lexer, parser, and native program tests"
                 USES_TERMINAL
                 VERBATIM)
+        if(TARGET ultima_thinlto_serializer_fixture)
+                add_dependencies(ultima_check ultima_thinlto_serializer_fixture)
+        endif()
+        if(TARGET ultima_build_worker_fixture)
+                add_dependencies(ultima_check ultima_build_worker_fixture)
+        endif()
         if(TARGET ultima_virtual_memory_test)
                 add_dependencies(ultima_check ultima_virtual_memory_test ultima_memory_protect_test)
         endif()

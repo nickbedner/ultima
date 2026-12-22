@@ -1,0 +1,1 @@
+const A = (vector i32[4])1; const B = (vector i32[2])A; i64 main() {  return 0; }

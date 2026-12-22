@@ -1,0 +1,2 @@
+const N=(u32)sqrt(1764.0);
+u8[N] table();

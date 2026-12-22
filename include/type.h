@@ -19,23 +19,37 @@ enum TypeKind {
   TYPE_CHAR,
   TYPE_STR,
   TYPE_STRUCT,
-  TYPE_CALLBACK_BASE = 256,
-  TYPE_ENUM_BASE = 512,
-  TYPE_MEMORY_ORDER = TYPE_ENUM_BASE + 128 * 32 + TYPE_U8,
-  TYPE_CPU_FEATURE = TYPE_ENUM_BASE + 129 * 32 + TYPE_U8,
-  TYPE_VECTOR_BASE = 8192
+  TYPE_VECTOR_BASE = 8192,
+  // Keep all nominal IDs positive and representable by a signed 32-bit enum.
+  // Enum IDs reserve five low bits for their native integer representation.
+  TYPE_CALLBACK_BASE = 0x20000000,
+  TYPE_ENUM_BASE = 0x40000000,
+  TYPE_MEMORY_ORDER = TYPE_ENUM_BASE + TYPE_U8,
+  TYPE_CPU_FEATURE = TYPE_ENUM_BASE + 32 + TYPE_U8
 };
+
+#define TYPE_CALLBACK_CAPACITY (TYPE_ENUM_BASE - TYPE_CALLBACK_BASE)
+#define TYPE_ENUM_CAPACITY ((INT32_MAX - TYPE_ENUM_BASE) / 32 + 1)
+#define TYPE_ENUM_BUILTINS 2
+
+static inline enum TypeKind type_callback(unsigned ordinal) {
+  return (enum TypeKind)(TYPE_CALLBACK_BASE + ordinal);
+}
+
+static inline enum TypeKind type_enum(unsigned ordinal, enum TypeKind underlying) {
+  return (enum TypeKind)(TYPE_ENUM_BASE + ordinal * 32u + underlying);
+}
 
 static inline b8 type_is_callback(enum TypeKind type) {
   return type >= TYPE_CALLBACK_BASE && type < TYPE_ENUM_BASE;
 }
 
 static inline b8 type_is_enum(enum TypeKind type) {
-  return type >= TYPE_ENUM_BASE && type < TYPE_VECTOR_BASE;
+  return type >= TYPE_ENUM_BASE && (u32)type <= INT32_MAX;
 }
 
 static inline b8 type_is_vector(enum TypeKind type) {
-  return type >= TYPE_VECTOR_BASE;
+  return type >= TYPE_VECTOR_BASE && type < TYPE_CALLBACK_BASE;
 }
 
 static inline enum TypeKind type_vector_element(enum TypeKind type) {

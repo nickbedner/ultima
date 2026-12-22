@@ -1,0 +1,1 @@
+enum choice : u8 { A } i64 main() { print(popcount(choice.A)); return 0; }

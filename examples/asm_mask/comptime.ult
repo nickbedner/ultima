@@ -1,0 +1,3 @@
+void f() @cpu("+avx512f") { const M=asm(mask[4],"nop","=k"); }
+
+i64 main() { return 0; }

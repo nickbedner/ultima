@@ -1,0 +1,2 @@
+include "separate.hult";
+i64 main() { print(mask_count()); return 0; }

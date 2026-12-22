@@ -1,0 +1,1 @@
+i64 main() { u64 a=0; asm { mov w0,#42; } outputs(w0:a); return 0; }

@@ -1,0 +1,3 @@
+void f() { mask[4] m=asm(mask[4],"nop","={k1}"); }
+
+i64 main() { return 0; }

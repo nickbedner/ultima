@@ -1,0 +1,15 @@
+file(MAKE_DIRECTORY "${WORK_DIR}")
+set(object "${WORK_DIR}/asm.obj")
+execute_process(COMMAND "${ULTIMA_COMPILER}" -c "${SOURCE}" -o "${object}"
+  WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 60)
+if(NOT "${result}" STREQUAL "0")
+  message(FATAL_ERROR "Object build failed: ${out}\n${err}")
+endif()
+execute_process(COMMAND "${OBJDUMP}" -d "${object}" RESULT_VARIABLE result OUTPUT_VARIABLE code ERROR_VARIABLE err TIMEOUT 30)
+if(NOT "${result}" STREQUAL "0")
+  message(FATAL_ERROR "Disassembly failed: ${err}")
+endif()
+# Match LLVM and GNU objdump mnemonic spelling, including Mach-O symbol prefix.
+if(NOT code MATCHES "<(_?naked_answer|ltmp0)>:[^\n]*\n[^\n]*mov[^\n]*x0[^\n]*\n[^\n]*ret" OR NOT code MATCHES "(fadd[^\n]*v[0-9]+[.]4s|fadd[.]4s[^\n]*v[0-9]+)")
+  message(FATAL_ERROR "Expected native naked and NEON instructions: ${code}")
+endif()

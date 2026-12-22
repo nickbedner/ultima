@@ -1,0 +1,1 @@
+u32 f() { u32 a=0; @pure asm_outputs("mov $0, 42","=r",&a); return a; } const N=f(); i64 main() { return 0; }

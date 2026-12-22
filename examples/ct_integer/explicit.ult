@@ -1,0 +1,1 @@
+const vector u16[4] A={1,2,3,4}; i64 main() { vector u16[4] b=@comptime byte_swap(A); u16 n=@comptime popcount((u16)255); print(b[3]); print(n); return 0; }

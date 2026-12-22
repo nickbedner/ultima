@@ -1,0 +1,1 @@
+const i8 NEG=-1; const i8 MIN=-128; const P=popcount(NEG); const R=reverse_bits(MIN); const L=count_leading_zeros(MIN); const T=count_trailing_zeros(MIN); i64 main() { print(P); print(R); print(L); print(T); return 0; }

@@ -1,0 +1,1 @@
+i64 main() { u32 result=0; @comptime if (true) { asm { mov eax, 42; } outputs(eax: result); } else { asm { invalid_instruction $unused; } inputs(r unused: (u32)1); } print(result); return 0; }

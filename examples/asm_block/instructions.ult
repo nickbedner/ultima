@@ -1,0 +1,4 @@
+u32 f(u32 value) { u32 result=0; @pure asm { bswap $dst; } outputs(r dst: result) inputs(dst: value); return result; }
+void v(vector f32[4]* a, vector f32[4]* b) { @pure asm { addps $dst, $rhs; } outputs(x dst: *a) inputs(dst: *a, x rhs: *b); }
+void m(u32* p) { asm { mov dword ptr $dst, 42; } outputs(m dst: *p); }
+u64 timestamp() { u32 lo=0; u32 hi=0; asm { rdtsc; } outputs(eax: lo, edx: hi); return ((u64)hi << 32) | (u64)lo; }

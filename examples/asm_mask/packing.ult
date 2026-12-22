@@ -1,0 +1,2 @@
+void calculate(mask[4]* m, u32* dst) @cpu("+avx512f") { *dst=asm(u32,"kmovw $0, $1","=r,k",*m); }
+i64 main() { mask[4] m={true,false,true,false}; u32 result=0; if(cpu_supports(cpu_feature.AVX512F)) { calculate(&m,&result); if(result!=5) return 1; } print(42); return 0; }

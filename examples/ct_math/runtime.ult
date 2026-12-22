@@ -1,0 +1,1 @@
+i64 main() { f32 x=4.0; f32 n=@comptime sqrt(x); return 0; }

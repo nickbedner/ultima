@@ -1,0 +1,6 @@
+struct value alias value {
+  u32 x;
+  u32 get() @inline @expression { x; }
+  @optimize(2) u32 plus(u32 y) @nodiscard { return x+y; }
+}
+i64 main() { value v={19}; print(v.get()+v.plus(4)); return 0; }

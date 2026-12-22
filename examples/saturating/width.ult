@@ -1,0 +1,1 @@
+i64 main() { u8 a = 1; u16 b = 2; print(saturating_sub(a,b)); return 0; }

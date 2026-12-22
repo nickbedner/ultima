@@ -1,0 +1,1 @@
+u32 f(u32 x) { return asm(u32,"mov $0, $1","=r,i",x); } i64 main() { return 0; }

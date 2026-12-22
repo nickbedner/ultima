@@ -1,0 +1,1 @@
+const ENABLE=true; @comptime if (ENABLE) { void f(u32* a,u32* b) { asm_outputs("mov $0, 1\nmov $1, 2","=r,=r",a,b); } } i64 main() { u32 a=0;u32 b=0;f(&a,&b);print(a);print(b); return 0; }

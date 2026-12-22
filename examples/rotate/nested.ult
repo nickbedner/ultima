@@ -1,0 +1,1 @@
+i64 main() { u32 a = 42; print(rotate_right(rotate_left(a,31),31)); return 0; }

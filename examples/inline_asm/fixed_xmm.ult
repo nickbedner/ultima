@@ -1,0 +1,1 @@
+i64 main() { f32 x=asm(f32,"sqrtss xmm0, xmm1","={xmm0},{xmm1}",(f32)25.0); print((i32)x); asm(void,"xorps xmm2, xmm2","~{xmm2}"); return 0; }

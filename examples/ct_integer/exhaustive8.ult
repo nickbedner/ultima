@@ -1,0 +1,12 @@
+bool verify(u8 a, u8 b) {
+  u16 sum = (u16)a + (u16)b;
+  u8 expected = 255;
+  if (sum <= 255) expected = (u8)sum;
+  if (saturating_add(a,b) != expected) return false;
+  expected = 0;
+  if (a >= b) expected = a-b;
+  return saturating_sub(a,b) == expected;
+}
+bool check(u8 a) { for (u16 b=0; b<256; b++) { if (!verify(a,(u8)b)) return false; } return true; }
+const A=check(0); const B=check(1); const C=check(127); const D=check(128); const E=check(254); const F=check(255);
+i64 main() { print(A && B && C && D && E && F); return 0; }

@@ -1,0 +1,1 @@
+i64 main() { u64 c=0; @pure asm { mov $dst, #42; } outputs(r dst:c); print(c); return 0; }

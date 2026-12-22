@@ -1,0 +1,1 @@
+i64 main() { u16 x = 32769; print(rotate_left(x,1)); print(rotate_right(x,1)); print(rotate_left(x,16)); print(rotate_right(x,0)); print(rotate_left(x,-1)); print(rotate_right(x,-1)); return 0; }

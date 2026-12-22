@@ -1,0 +1,1 @@
+global f32 value=@comptime bitcast(f32,(u32)1065353216); global vector f32[2] pair=@comptime bitcast(vector f32[2],(u64)9223372036854775808); i64 main() { print((i32)value); print(bitcast(u64,pair)); return 0; }

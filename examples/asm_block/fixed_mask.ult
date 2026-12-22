@@ -1,0 +1,4 @@
+void f(mask[4]* a) @cpu("+avx512f") {
+ @pure asm { knotw k0, k7; } outputs(k0: *a) inputs(k7: *a);
+}
+i64 main() { mask[4] a={true,false,true,false}; if(cpu_supports(cpu_feature.AVX512F)) { f(&a); if(a[0] || !a[1] || a[2] || !a[3]) return 1; } print(42); return 0; }

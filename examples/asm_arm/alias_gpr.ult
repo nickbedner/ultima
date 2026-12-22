@@ -1,0 +1,1 @@
+i64 main() { u64 a=0; asm { mov x0,#42; } outputs(x0:a) clobbers(w0); return 0; }

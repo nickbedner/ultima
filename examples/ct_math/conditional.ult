@@ -1,0 +1,1 @@
+const N=(u32)sqrt(1024.0); @comptime if (N== (u32)32) { const CAP=N; } else { const CAP=1; } global u8[CAP] buffer=0; i64 main() { print(size(buffer)); return 0; }

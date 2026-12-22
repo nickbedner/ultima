@@ -1,0 +1,4 @@
+i64 main() { u32 result=0;
+ asm { mov dword ptr [$address], 42; } inputs(r address: &result);
+ asm { nop; };
+ print(result); return 0; }

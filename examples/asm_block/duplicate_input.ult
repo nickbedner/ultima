@@ -1,0 +1,1 @@
+void f() { asm { nop; } inputs(r src: (u32)1, r src: (u32)2); }

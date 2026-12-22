@@ -1,0 +1,1 @@
+vector f32[4] add(vector f32[4] a, vector f32[4] b) @expression { asm(vector f32[4],"addps $0, $2","=x,0,x",a,b); } i64 main() { vector f32[4] a={1.0,2.0,3.0,4.0}; vector f32[4] b=add(a,a); print((i32)b[0]); print((i32)b[3]); return 0; }

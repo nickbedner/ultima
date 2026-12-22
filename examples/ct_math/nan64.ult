@@ -1,0 +1,1 @@
+const f64 N=sqrt((f64)-1.0); const A=floor(N); const B=ceil(N); const C=trunc(N); const D=round(N); const E=abs(N); const F=fma(N,(f64)1.0,(f64)2.0); i64 main() { print(A!=A && B!=B && C!=C && D!=D && E!=E && F!=F); return 0; }

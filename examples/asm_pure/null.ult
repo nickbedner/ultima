@@ -1,0 +1,1 @@
+i64 main() { print(@pure asm(u64,"mov $0, $1","=r,r",null)); return 0; }

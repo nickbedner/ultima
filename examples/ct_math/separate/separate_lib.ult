@@ -1,0 +1,2 @@
+include "separate.hult";
+u8[N] table() { return 0; }

@@ -1,0 +1,2 @@
+include "separate.hult";
+u32 answer() @optimize(3) { u32 x=19; return x+23; }

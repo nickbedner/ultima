@@ -1,0 +1,1 @@
+i64 main() { f64 a=@comptime sqrt(81.0); vector f32[4] b=@comptime fma((vector f32[4])2.0,(vector f32[4])3.0,(vector f32[4])4.0); print((i32)a); print((i32)b[3]); return 0; }

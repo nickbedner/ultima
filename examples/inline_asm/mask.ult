@@ -1,0 +1,1 @@
+i64 main() { mask[4] x=asm(mask[4],"nop","=x"); return 0; }

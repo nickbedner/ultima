@@ -1,0 +1,2 @@
+u32 sum(u32 n) @optimize(2) { if(n==0) return 0; return n+sum(n-1); }
+i64 main() { print(sum(10)); return 0; }

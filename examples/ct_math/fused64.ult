@@ -1,0 +1,1 @@
+const f64 A=1.0000000000000002220446049250313080847263336181640625; const f64 B=0.9999999999999997779553950749686919152736663818359375; const f64 C=-1.0; const D=fma(A,B,C); const E=A*B+C; f64 native(f64 a,f64 b,f64 c) @expression { fma(a,b,c); } i64 main() { print(bitcast(u64,D)); print(bitcast(u64,E)); print(D==native(A,B,C)); return 0; }

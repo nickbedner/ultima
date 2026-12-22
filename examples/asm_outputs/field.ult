@@ -1,0 +1,1 @@
+struct pair alias pair { u32 a,b; } i64 main() { pair p={0,0}; asm_outputs("mov $0, 1\nmov $1, 2", "=r,=r", &p.a,&p.b); print(p.a);print(p.b); return 0; }

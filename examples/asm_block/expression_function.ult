@@ -1,0 +1,2 @@
+u32 f(u32 a) @expression { u32 result=0; @pure asm { mov $dst, $src; add $dst, 23; } outputs(r dst: result) inputs(r src: a); result; }
+i64 main() { print(f(19)); return 0; }

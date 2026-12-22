@@ -1,0 +1,1 @@
+void calculate(u32* low, u32* high);

@@ -1,0 +1,7 @@
+include "separate.hult";
+i64 main() {
+  u32 low = 0; u32 high = 0;
+  calculate(&low, &high);
+  print(low + high);
+  return 0;
+}

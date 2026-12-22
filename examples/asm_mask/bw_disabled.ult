@@ -1,0 +1,3 @@
+void f() @cpu("+avx512f") { mask[32] m=asm(mask[32],"knotd $0, $0","=k"); }
+
+i64 main() { return 0; }

@@ -1,0 +1,1 @@
+i64 main() { @nounroll @nounroll for(u32 i=0;i<1;i++) {} return 0; }

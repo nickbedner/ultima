@@ -1,0 +1,1 @@
+i64 main() { u64 a=42; u64* p=&a; u64 c=asm(u64,"ldr $0, [$1]","=&r,r",p); print(c); return 0; }

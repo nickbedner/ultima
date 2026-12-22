@@ -1,0 +1,1 @@
+const vector i8[4] A = {-128,127,-4,10}; const X = reduce_min(A); const Y = reduce_max(A); const Z = reduce_add(A); const D = dot(A,A); i64 main() { print(X); print(Y); print(Z); print(D); return 0; }

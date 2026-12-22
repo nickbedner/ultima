@@ -1,0 +1,1 @@
+i64 main() { u32 x=20; asm_outputs("add dword ptr $0, $1","+m,r",&x,(u32)22); print(x); return 0; }

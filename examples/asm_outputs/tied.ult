@@ -1,0 +1,1 @@
+i64 main() { u32 a=10; u32 b=20; asm_outputs("add $0, 1\nadd $1, 2", "=r,=r,0,1", &a, &b, a, b); print(a); print(b); return 0; }

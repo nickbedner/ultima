@@ -1,0 +1,1 @@
+i64 main() { u32 a=0; asm(void,"mov dword ptr [$0], $1","r,i",&a,42); print(a); return 0; }

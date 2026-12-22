@@ -1,0 +1,1 @@
+const vector i32[4] A = {1,2,3,4}; @comptime if (all(A > (vector i32[4])0)) { const N = reduce_add(A); } else { const N = 1; } global u8[N] a = 0; i64 main() { print(size(a)); return 0; }

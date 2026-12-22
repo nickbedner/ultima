@@ -1,0 +1,1 @@
+i64 main() { u32 a=19; u32 b=23; u32 c=0; @pure asm { add $dst:w, $lhs:w, $rhs:w; } outputs(r dst:c) inputs(r lhs:a,r rhs:b); print(c); return 0; }

@@ -1,0 +1,1 @@
+const i16 HI = 32767; const i16 LO = -32768; const i16 ONE = 1; const i16 NEG = -1; const A = saturating_add(HI,ONE); const B = saturating_add(LO,NEG); const C = saturating_sub(HI,NEG); const D = saturating_sub(LO,ONE); const E = saturating_sub(LO,LO); const F = saturating_add(HI,LO); i64 main() { print(A); print(B); print(C); print(D); print(E); print(F); return 0; }

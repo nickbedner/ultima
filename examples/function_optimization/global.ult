@@ -1,0 +1,4 @@
+global u32 stored=0;
+void write(u32 v) @optimize(3) { stored=v; }
+u32 read() @optimize(0) { return stored; }
+i64 main() { write(42); print(read()); return 0; }

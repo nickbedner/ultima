@@ -1,0 +1,10 @@
+thread_local u32 local=10;
+u32 get() {
+  persist u32 x=20;
+  asm_outputs("add dword ptr $0, 12", "+m", &x);
+  return asm(u32,"mov $0, $1","=r,m",x);
+}
+i64 main() {
+  asm_outputs("add dword ptr $0, 1", "+m", &local);
+  print(get()+local-1); return 0;
+}

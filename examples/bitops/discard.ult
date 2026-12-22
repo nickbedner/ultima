@@ -1,0 +1,1 @@
+i64 main() { byte_swap(1); return 0; }

@@ -1,0 +1,1 @@
+i64 main() { u64 a=0; u64 v=42; asm { str $src,$dst; } outputs(m dst:a) inputs(r src:v); print(a); return 0; }

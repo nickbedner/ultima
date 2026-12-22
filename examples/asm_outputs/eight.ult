@@ -1,0 +1,11 @@
+i64 main() {
+  u32[8] values = 0;
+  asm_outputs(
+    "mov $0, 1\nmov $1, 2\nmov $2, 3\nmov $3, 4\nmov $4, 5\nmov $5, 6\nmov $6, 7\nmov $7, 8",
+    "=r,=r,=r,=r,=r,=r,=r,=r",
+    &values[0], &values[1], &values[2], &values[3],
+    &values[4], &values[5], &values[6], &values[7]
+  );
+  for (i32 i = 0; i < 8; i++) print(values[i]);
+  return 0;
+}

@@ -1,0 +1,2 @@
+include "separate.hult";
+u32 read_table(i32 index) { return TABLE[index]; }

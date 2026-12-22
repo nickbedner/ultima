@@ -1,0 +1,1 @@
+i64 main() { u8 a=asm(u8,"not $0","=r,0",(u8)15); u16 b=asm(u16,"not $0","=r,0",(u16)255); print(a); print(b); return 0; }

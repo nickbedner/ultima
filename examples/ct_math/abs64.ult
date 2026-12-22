@@ -1,0 +1,1 @@
+const i64 A=-9223372036854775808; const i64 B=-7; const u64 C=18446744073709551615; const D=abs(A); const E=abs(B); const F=abs(C); i64 main() { print(D); print(E); print(F); return 0; }

@@ -1,0 +1,1 @@
+i64 main() { print(@pure asm(u32,"mov eax, 42","={eax}")); return 0; }

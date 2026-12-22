@@ -1,0 +1,1 @@
+const vector i16[4] A = {-2,3,-5,4}; const B = (vector f32[4])A; const C = (vector i32[4])(B / (vector f32[4])2.0); i64 main() { print(B[0]); print(C[1]); print(C[2]); return 0; }

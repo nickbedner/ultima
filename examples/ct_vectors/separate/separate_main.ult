@@ -1,0 +1,2 @@
+include "separate.hult";
+i64 main() { if (TABLE[3] != read_table(3)) return 1; print(read_table(3)); return 0; }

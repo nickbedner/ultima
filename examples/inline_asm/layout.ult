@@ -1,0 +1,1 @@
+const N=size(asm(u32,"nop","=r")); i64 main() { print(N); return 0; }

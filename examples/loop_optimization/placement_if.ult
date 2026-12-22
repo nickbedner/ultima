@@ -1,0 +1,1 @@
+i64 main() { @novectorize if(true) {} return 0; }

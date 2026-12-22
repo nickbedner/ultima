@@ -1,0 +1,1 @@
+i64 main() { vector u32[4] a = (vector u32[4])1; u32 b = 1 << a; return 0; }

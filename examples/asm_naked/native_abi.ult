@@ -1,0 +1,6 @@
+@comptime if (target.os == OS_WINDOWS) {
+  u64 add(u64 a, u64 b) @naked { asm { lea rax, [rcx+rdx]; ret; }; }
+} else {
+  u64 add(u64 a, u64 b) @naked { asm { lea rax, [rdi+rsi]; ret; }; }
+}
+i64 main() { print(add(19,23)); return 0; }

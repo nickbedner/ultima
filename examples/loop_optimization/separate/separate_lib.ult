@@ -1,0 +1,2 @@
+include "separate.hult";
+u32 answer() @optimize(3) { u32 total=0; @unroll(2) @novectorize for(u32 i=0;i<6;i++) total+=7; return total; }

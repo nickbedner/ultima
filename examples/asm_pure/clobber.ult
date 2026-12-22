@@ -1,0 +1,1 @@
+i64 main() { print(@pure asm(u32,"mov ecx, $1\nadd ecx, 2\nmov $0, ecx","=r,r,~{rcx}",(u32)40)); return 0; }

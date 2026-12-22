@@ -1,0 +1,1 @@
+i64 main() { u32 a=asm(u32,"mov eax, 42","={eax}"); u64 b=asm(u64,"mov r10, 123","={r10}"); u32 c=asm(u32,"mov $0, ecx","=r,{ecx}",(u32)17); print(a); print(b); print(c); return 0; }

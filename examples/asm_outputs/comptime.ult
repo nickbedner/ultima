@@ -1,0 +1,1 @@
+u32 f() { u32 a=0; asm_outputs("nop","=r",&a); return a; } const A=f(); i64 main() {  return 0; }

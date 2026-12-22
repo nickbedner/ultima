@@ -1,0 +1,2 @@
+void f() @cpu("+avx512f") { vector f32[8] a=(vector f32[8])0.0; vector f32[16] b=asm(vector f32[16],"nop","=x,0",a); }
+i64 main() { return 0; }

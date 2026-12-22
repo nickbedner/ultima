@@ -1,0 +1,1 @@
+i64 main() { usize a = 0; isize b = -1; print(count_leading_zeros(a)); print(popcount(b)); print(count_trailing_zeros(a)); return 0; }

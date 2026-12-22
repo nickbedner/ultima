@@ -1,0 +1,1 @@
+i64 main() { i32 x = -2147483647; print(rotate_left(x,1)); print(rotate_right(x,1)); print(rotate_left(x,-1)); print(rotate_right(x,32)); return 0; }

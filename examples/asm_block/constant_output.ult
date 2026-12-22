@@ -1,0 +1,1 @@
+void f() { const u32 A=0; asm { mov eax, 42; } outputs(eax: A); }

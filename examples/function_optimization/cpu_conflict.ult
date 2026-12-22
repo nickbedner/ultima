@@ -1,0 +1,7 @@
+@comptime if (target.arch == ARCH_X64) {
+ u32 f() @cpu("+avx2") @inline { return 0; }
+} else {
+ @comptime if (target.arch == ARCH_ARM64) { u32 f() @cpu("+neon") @inline { return 0; } }
+ else { u32 f() @inline @optimize(1) { return 0; } }
+}
+i64 main() { return 0; }

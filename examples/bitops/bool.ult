@@ -1,0 +1,1 @@
+i64 main() { print(count_leading_zeros(true)); return 0; }

@@ -1,0 +1,1 @@
+void f() { u32 a=0; asm { nop; } inputs(r src: a) outputs(eax: a); }

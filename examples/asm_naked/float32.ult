@@ -1,0 +1,2 @@
+f32 add(f32 a,f32 b) @naked { asm { addss xmm0,xmm1; ret; }; }
+i64 main() { if(add(19.0,23.0)!=42.0) return 1; print(42); return 0; }

@@ -1,0 +1,1 @@
+i64 main() { asm(void,"",""); asm(void,"nop",""); print(1); return 0; }

@@ -1,0 +1,1 @@
+i64 main() { vector f32[4] a = (vector f32[4])1.0; vector f32[4] b = reverse_bits(a); return 0; }

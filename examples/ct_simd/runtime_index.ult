@@ -1,0 +1,1 @@
+const vector i32[4] A = {1,2,3,4}; i64 main() { i32 i=1; vector i32[2] v = @comptime shuffle(A,i,0); return 0; }

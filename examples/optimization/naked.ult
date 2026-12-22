@@ -1,0 +1,18 @@
+@comptime if (target.arch == ARCH_X64) {
+  @comptime if (target.os == OS_WINDOWS) {
+    internal u64 take(u64 a) @naked { asm { mov rax,rcx; ret; }; }
+  } else {
+    internal u64 take(u64 a) @naked { asm { mov rax,rdi; ret; }; }
+  }
+  u64 unused_export() @naked { asm { mov eax,42; ret; }; }
+} else {
+  @comptime if (target.arch == ARCH_ARM64) {
+    internal u64 take(u64 a) @naked { asm { ret; }; }
+    u64 unused_export() @naked { asm { mov x0,#42; ret; }; }
+  } else {
+    internal u64 take(u64 a) { return a; }
+    u64 unused_export() { return 42; }
+  }
+}
+callback u64 take_fn(u64 a);
+i64 main() { take_fn cb=take; print(take(19)+cb(23)); return 0; }

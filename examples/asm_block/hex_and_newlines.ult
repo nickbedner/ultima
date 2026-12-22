@@ -1,0 +1,6 @@
+i64 main() { u32 value=0;
+ asm {
+  mov eax, 0x20
+  add eax, 0x0a
+ } outputs(eax: value);
+ print(value); return 0; }

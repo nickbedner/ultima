@@ -1,0 +1,1 @@
+u32 pure(u32 x) @expression { x+1; } i64 main() { u32 pure_value=41; print(pure(pure_value)); return 0; }

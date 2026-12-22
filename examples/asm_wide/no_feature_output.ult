@@ -1,0 +1,2 @@
+void f() { vector f32[8] a=(vector f32[8])0.0; asm_outputs("nop","=x",&a); }
+i64 main() { return 0; }

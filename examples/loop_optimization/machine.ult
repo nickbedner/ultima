@@ -1,0 +1,17 @@
+void wide(u32* p, u32* a, u32* b, u32 n) {
+  @nounroll @vectorize(4)
+  for(u32 i=0;i<n;i++) p[i]=a[i]+b[i];
+}
+void scalar(u32* p, u32* a, u32* b, u32 n) {
+  @nounroll @novectorize
+  for(u32 i=0;i<n;i++) p[i]=a[i]+b[i];
+}
+void expanded(u32* p,u32 n) @optimize(3) {
+  @unroll(4) @novectorize
+  for(u32 i=0;i<n;i++) p[i]=p[i]+3;
+}
+void compact(u32* p,u32 n) @optimize(3) {
+  @nounroll @novectorize
+  for(u32 i=0;i<n;i++) p[i]=p[i]+3;
+}
+i64 main(){ u32[19] a=1; u32[19] b=2; u32[19] c=0; wide(&c[0],&a[0],&b[0],19); expanded(&c[0],19); compact(&c[0],19); print(c[18]); scalar(&c[0],&a[0],&b[0],19); print(c[18]); return 0; }

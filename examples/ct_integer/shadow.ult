@@ -1,0 +1,1 @@
+i32 popcount(i32 x) @expression { x+10; } i32 rotate_left(i32 x,i32 y) @expression { x+y; } i32 saturating_add(i32 x,i32 y) @expression { x-y; } const A=popcount(2); const B=rotate_left(A,5); const C=saturating_add(B,3); i64 main() { print(C); return 0; }

@@ -1,0 +1,7 @@
+u32 calc(u32 n) @optimize(3) {
+  u32 value=1;
+  @vectorize(8) @unroll(2)
+  for(u32 i=0;i<n;i++) value=value*3+1;
+  return value;
+}
+i64 main(){ print(calc(5)); return 0; }

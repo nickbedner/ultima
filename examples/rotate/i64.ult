@@ -1,0 +1,1 @@
+i64 main() { i64 x = -9223372036854775807; print(rotate_left(x,1)); print(rotate_right(x,1)); print(rotate_left(x,-1)); print(rotate_right(x,64)); return 0; }

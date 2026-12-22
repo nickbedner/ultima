@@ -1,0 +1,1 @@
+i64 main() { u32 a=0; u64 b=0; asm_outputs("nop","={eax},={rax}",&a,&b); return 0; }

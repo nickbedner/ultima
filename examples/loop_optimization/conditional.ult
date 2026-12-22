@@ -1,0 +1,2 @@
+u32 f() { u32 x=0; @comptime if (true) { @nounroll @vectorize(2) for(u32 i=0;i<6;i++) x+=7; } else { @unroll(4) while(x<42) x++; } return x; }
+i64 main(){ print(f()); return 0; }

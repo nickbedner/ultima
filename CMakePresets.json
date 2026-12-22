@@ -68,7 +68,8 @@
       "configurePreset": "debug",
       "configuration": "Debug",
       "targets": [
-        "Ultima"
+        "Ultima",
+        "UltimaBuild"
       ]
     },
     {
@@ -76,7 +77,8 @@
       "configurePreset": "release",
       "configuration": "Release",
       "targets": [
-        "Ultima"
+        "Ultima",
+        "UltimaBuild"
       ]
     },
     {
@@ -84,7 +86,8 @@
       "configurePreset": "relwithdebinfo",
       "configuration": "RelWithDebInfo",
       "targets": [
-        "Ultima"
+        "Ultima",
+        "UltimaBuild"
       ]
     },
     {

@@ -1,0 +1,2 @@
+void calculate(vector f32[8]* dst) @cpu("+avx2") { vector f32[8] a=(vector f32[8])21.0; *dst=@pure asm(vector f32[8],"vaddps $0, $1, $1","=x,x",a); }
+i64 main() { if(cpu_supports(cpu_feature.AVX2)) { vector f32[8] a=(vector f32[8])0.0; calculate(&a); if(a[7]!=42.0) return 1; } print(42); return 0; }

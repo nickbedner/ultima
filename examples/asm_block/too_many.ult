@@ -1,0 +1,1 @@
+void f() { u32 a=0; asm { nop; } outputs(r a0:a,r a1:a,r a2:a,r a3:a,r a4:a,r a5:a,r a6:a,r a7:a,r a8:a); }

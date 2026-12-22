@@ -1,0 +1,1 @@
+const f64 X=-2.5; const f64 Y=2.5; const A=floor(X); const B=ceil(X); const C=trunc(X); const D=round(X); const E=round(Y); i64 main() { print((i32)A); print((i32)B); print((i32)C); print((i32)D); print((i32)E); return 0; }

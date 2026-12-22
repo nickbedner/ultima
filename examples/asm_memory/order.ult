@@ -1,0 +1,5 @@
+global u32 count=0; global u32 a=10; global u32 b=20;
+u32* destination() { count=count*10+1; return &a; }
+u32* source() { count=count*10+2; return &b; }
+u32 value() { count=count*10+3; return 12; }
+i64 main() { asm_outputs("mov eax, $1\nadd eax, $2\nadd dword ptr $0, eax","+m,m,r,~{rax}",destination(),*source(),value()); print(count); print(a); return 0; }

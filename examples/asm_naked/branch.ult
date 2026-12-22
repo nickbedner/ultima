@@ -1,0 +1,2 @@
+u32 answer() @naked { asm { xor eax,eax; jmp naked_branch_done; mov eax,19; naked_branch_done: mov eax,42; ret; }; }
+i64 main() { print(answer()); return 0; }

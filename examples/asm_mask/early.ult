@@ -1,0 +1,2 @@
+void calculate(mask[4]* m) @cpu("+avx512f") { *m=asm(mask[4],"knotw $0, $1\nkandw $0, $0, $2","=&k,k,k",*m,*m); }
+i64 main() { mask[4] m={true,false,true,false}; if(cpu_supports(cpu_feature.AVX512F)) { calculate(&m); if(any(m)) return 1; } print(42); return 0; }

@@ -1,0 +1,1 @@
+const vector i32[4] A = {1,2,3,4}; const X = any(A); i64 main() {  return 0; }

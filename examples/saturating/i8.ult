@@ -1,0 +1,1 @@
+i64 main() { i8 a = 127; i8 b = -128; i8 one = 1; print(saturating_add(a,one)); print(saturating_sub(b,one)); print(saturating_sub(a,b)); print(saturating_add(b,b)); print(saturating_add(a,b)); print(saturating_sub(one,one)); return 0; }

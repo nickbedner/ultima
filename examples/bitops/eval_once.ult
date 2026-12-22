@@ -1,0 +1,1 @@
+global i32 calls = 0; u8 next() { calls++; return 2; } i64 main() { print(byte_swap(next())); print(popcount(next())); print(reverse_bits(next())); print(count_leading_zeros(next())); print(count_trailing_zeros(next())); print(calls); return 0; }

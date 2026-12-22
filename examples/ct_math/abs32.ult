@@ -1,0 +1,1 @@
+const i32 A=-2147483648; const i32 B=-7; const u32 C=4294967295; const D=abs(A); const E=abs(B); const F=abs(C); i64 main() { print(D); print(E); print(F); return 0; }

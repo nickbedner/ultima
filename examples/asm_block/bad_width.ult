@@ -1,0 +1,2 @@
+void f() { u64 a=0; asm { nop; } outputs(eax: a); }
+i64 main() { return 0; }

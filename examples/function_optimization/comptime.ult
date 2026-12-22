@@ -1,0 +1,4 @@
+@inline u32 twice(u32 x) @expression { x*2; }
+u32 times(u32 x) @noinline @optimize(3) { return twice(x)*3; }
+const VALUE=times(7);
+i64 main() { print(VALUE); print(times(7)); return 0; }

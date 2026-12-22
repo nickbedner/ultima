@@ -1,0 +1,5 @@
+@comptime if (target.arch == ARCH_X64) {
+  void work(u32* p) @cpu("+avx2") @optimize(3) @noinline { *p=42; }
+  void dispatch(u32* p) { if(cpu_supports(cpu_feature.AVX2)) work(p); else *p=42; }
+} else { void dispatch(u32* p) @optimize(2) { *p=42; } }
+i64 main() { u32 result=0; dispatch(&result); print(result); return 0; }

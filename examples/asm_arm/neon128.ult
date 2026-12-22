@@ -1,0 +1,1 @@
+i64 main() { vector f32[4] a=(vector f32[4])19.0; vector f32[4] b=(vector f32[4])23.0; vector f32[4] c=(vector f32[4])0.0; @pure asm { fadd $dst.4s,$lhs.4s,$rhs.4s; } outputs(w dst:c) inputs(w lhs:a,w rhs:b); if (all(c==(vector f32[4])42.0)) { print(42); return 0; } return 1; }

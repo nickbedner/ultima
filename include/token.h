@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "diagnostic.h"
+#include "compiler_arena.h"
 
 enum TokenKind {
   TOK_INT,
@@ -96,6 +97,8 @@ enum TokenKind {
   TOK_COLON,
   TOK_VECTOR,
   TOK_MASK,
+  TOK_DOLLAR,
+  TOK_HASH,
   TOK_EOF
 };
 
@@ -122,10 +125,12 @@ struct Lexer {
   int token_column;
   struct TokenCache* cache;
   size_t cache_index;
+  bool asm_pending;
+  unsigned asm_depth;
 };
 
 void init_lexer(struct Lexer* l, const char* source);
 struct Token next_token(struct Lexer* l);
 void token_cache_begin(struct Lexer* l, const char* directory, size_t source_length,
-                       struct TokenCacheStats* stats);
+                       struct TokenCacheStats* stats, struct CompilerArena* arena);
 void token_cache_end(struct Lexer* l);

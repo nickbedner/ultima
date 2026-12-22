@@ -1,0 +1,2 @@
+u64 answer() @naked { asm { push rbx; mov ebx,42; mov eax,ebx; pop rbx; ret; }; }
+i64 main() { print(answer()); return 0; }

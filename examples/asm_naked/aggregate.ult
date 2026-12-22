@@ -1,0 +1,3 @@
+struct s alias s {u32 x;}
+s f() @naked { asm { ret; }; }
+i64 main() { return 0; }

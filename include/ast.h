@@ -4,6 +4,7 @@
 #include "type.h"
 #include "diagnostic.h"
 #include "ultima_base.h"
+#include "compiler_member_index.h"
 
 enum BinaryOp {
   BIN_ADD,
@@ -30,7 +31,8 @@ static inline b8 vector_binary_allowed(enum TypeKind type, enum BinaryOp op) {
   if (type_is_mask(type)) return op == BIN_BIT_AND || op == BIN_BIT_OR || op == BIN_BIT_XOR;
   if (op == BIN_ADD || op == BIN_SUB || op == BIN_MUL) return TRUE;
   if (type_is_float(type_vector_element(type))) return op == BIN_DIV;
-  return op == BIN_BIT_AND || op == BIN_BIT_OR || op == BIN_BIT_XOR;
+  return op == BIN_BIT_AND || op == BIN_BIT_OR || op == BIN_BIT_XOR ||
+         op == BIN_SHIFT_LEFT || op == BIN_SHIFT_RIGHT;
 }
 
 enum VectorReduction {
@@ -45,7 +47,9 @@ enum VectorReduction {
 
 enum MathIntrinsic {
   MATH_NONE, MATH_SQRT, MATH_ABS, MATH_FLOOR, MATH_CEIL,
-  MATH_TRUNC, MATH_ROUND, MATH_RECIPROCAL_APPROX, MATH_RSQRT_APPROX
+  MATH_TRUNC, MATH_ROUND, MATH_RECIPROCAL_APPROX, MATH_RSQRT_APPROX,
+  MATH_SATURATING_ADD, MATH_SATURATING_SUB, MATH_ROTATE_LEFT, MATH_ROTATE_RIGHT,
+  MATH_POPCOUNT, MATH_CLZ, MATH_CTZ, MATH_BITREVERSE, MATH_BSWAP
 };
 
 enum UnaryOp {
@@ -181,6 +185,9 @@ struct StructDef {
   struct StructConstant* constants;
   int constant_count;
   b8 is_union;
+  b8 layout_state; // Semantic analysis: unvisited, visiting, complete.
+  struct CompilerMemberIndex field_index, constant_index;
+  struct SemanticNameIndex* method_index; // Analysis-local; rebuilt for each analysis.
 };
 
 // Positive lengths represent fixed array bounds. Nonpositive values encode
@@ -199,9 +206,9 @@ static inline i64 shape_deref(i64 shape) {
 static inline i64 shape_pointer(i64 depth) { return depth ? -depth - 1 : ARRAY_SCALAR; }
 
 struct Parameter {
+  char* name; // First member for the parser's ordinal name index.
   i64 array_length;
   enum TypeKind type;
-  char* name;
   struct SourceSpan span;
   char* struct_name;
   b8 struct_tagged;
@@ -220,6 +227,7 @@ struct EnumDef {
   struct EnumMember* members;
   int member_count;
   struct EnumDef* next;
+  struct CompilerMemberIndex member_index;
 };
 
 struct CallbackType {
@@ -229,18 +237,38 @@ struct CallbackType {
   struct CallbackType* next;
 };
 
+// Only the first function (or an empty-unit sentinel) owns these lists.
+struct AstProgram {
+  struct Ast* globals;
+  struct CallbackType* callbacks;
+  struct EnumDef* enums;
+  struct StructDef* struct_defs;
+};
+
+// Only resolved assembly calls require this metadata. Ordinary calls keep
+// their frequently accessed fields inline in the node.
+struct AstAssembly {
+  enum TypeKind* output_types;
+  enum TypeKind* arg_types; // TYPE_INVALID denotes a pointer operand.
+  char* constraints;
+  int output_count;
+  unsigned memory_inputs;
+  unsigned memory_outputs;
+  unsigned readwrite_outputs;
+};
+
 struct Ast {
-  enum ASTKind kind;
   struct SourceSpan span;
-  u32 explicit_alignment; // Storage minimum alignment, or zero.
   struct Ast* alignment_expr;
+  struct Ast* storage_next; // File-scope declaration list.
+  u64 integer_magnitude; // Full u64 literal magnitude.
+  enum ASTKind kind;
+  u32 explicit_alignment;
+  // Zero inherits LLVM's policy, one disables, >=2 requests a count.
+  u32 loop_unroll;
+  u32 loop_vectorize;
   b8 persistent_storage;
   b8 thread_local_storage;
-  struct Ast* storage_next; // File-scope declaration list.
-
-  // AST_INT stores unsigned magnitude separately for full u64 literals.
-  // int_value remains available for values in the signed 64-bit range.
-  u64 integer_magnitude;
   b8 integer_negative;
 
   union {
@@ -308,12 +336,14 @@ struct Ast {
     struct {
       struct Ast* base;
       char* field;
+      unsigned ordinal; // One-based resolved field index; zero means unresolved.
     } field;
 
     struct {
       struct Ast* base;
       char* field;
       struct Ast* value;
+      unsigned ordinal;
     } field_assign;
 
     // Ordered aggregate literal; checked against its declared struct type.
@@ -321,6 +351,7 @@ struct Ast {
       struct Ast** values;
       int count;
       const char* nominal_name;
+      enum TypeKind vector_type; // Typed folded vector or mask literal.
     } struct_literal;
 
     // AST_INDEX_ASSIGN
@@ -383,23 +414,27 @@ struct Ast {
     struct {
       char* callee;
       struct Ast** args;
-      int arg_count;
       struct Ast* receiver;
       struct Ast* indirect;
       struct Ast* signature;
+      struct AstAssembly* assembly;
+      int arg_count;
       enum TypeKind callback_type;
       enum AtomicOp atomic_op;
       enum TypeKind atomic_type;
-      b8 atomic_pointer;
-      b8 vector_select;
-      u8 vector_shuffle_sources;
       enum VectorReduction vector_reduction;
-      b8 fused_multiply_add;
-      b8 cpu_supports;
+      enum TypeKind asm_type; // Nonzero for contextual inline assembly.
       enum MathIntrinsic math_intrinsic;
       enum TypeKind vector_memory_type;
       unsigned vector_memory_alignment;
       enum MemoryOrder atomic_order, atomic_failure_order;
+      b8 atomic_pointer;
+      b8 vector_select;
+      u8 vector_shuffle_sources;
+      b8 fused_multiply_add;
+      b8 cpu_supports;
+      b8 asm_outputs;
+      b8 asm_pure;
     } call;
 
     // AST_RETURN
@@ -435,27 +470,27 @@ struct Ast {
     // AST_FUNCTION
     struct {
       char* name;
-      enum TypeKind return_type;
-      i64 return_shape;
       struct Ast* return_length_expr;
-      u8 signature_state;
       char* return_struct_name;
-      b8 return_struct_tagged;
       struct Parameter* parameters;
-      int parameter_count;
       struct Ast* body;
-      b8 is_external;
-      b8 is_internal;
-      b8 merged_declaration;
-      struct Ast* globals;
-      struct CallbackType* callbacks;
-      struct EnumDef* enums;
-      b8 nodiscard;
       char* cpu_features; // Optional definition-local ISA overrides.
       char* method_owner;
       char* method_name;
       struct Ast* next;
-      struct StructDef* struct_defs;
+      struct AstProgram* program; // Non-null only at compilation-unit root.
+      i64 return_shape;
+      enum TypeKind return_type;
+      int parameter_count;
+      u8 signature_state;
+      b8 return_struct_tagged;
+      b8 is_external;
+      b8 is_internal;
+      b8 merged_declaration;
+      b8 nodiscard;
+      b8 naked;
+      b8 inline_policy;
+      b8 optimize_policy;
     } function;
   };
 };

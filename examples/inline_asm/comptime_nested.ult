@@ -1,0 +1,1 @@
+u32 f() { return asm(u32,"mov $0, 1","=r"); } const X=f(); i64 main() {  return 0; }

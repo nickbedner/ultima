@@ -1,0 +1,9 @@
+internal u32 scramble(u32 x) @expression {
+  (x ^ (x >> 13)) * (u32)1664525 + (u32)1013904223;
+}
+u32 kernel(u32 n, u32 seed) {
+  u32 x = seed;
+  for (u32 i = 0; i < n; i++) { x = scramble(x); }
+  return x;
+}
+i64 main() { print(kernel(100000000, 42)); return 0; }

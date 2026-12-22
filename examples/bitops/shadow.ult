@@ -1,0 +1,1 @@
+i32 popcount(i32 a) @expression { a + 1; } i64 main() { print(popcount(41)); return 0; }

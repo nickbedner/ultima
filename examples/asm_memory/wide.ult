@@ -1,0 +1,2 @@
+void copy8(vector f32[8]* a,vector f32[8]* b) @cpu("+avx2") { vector f32[8] v=asm(vector f32[8],"vmovups $0, $1","=x,m",*a); asm_outputs("vmovups $0, $1","=m,x",b,v); }
+i64 main() { vector f32[8] a=(vector f32[8])42.0; vector f32[8] b=(vector f32[8])0.0; if(cpu_supports(cpu_feature.AVX2)) { copy8(&a,&b); if(b[7]!=42.0) return 1; } print(42); return 0; }

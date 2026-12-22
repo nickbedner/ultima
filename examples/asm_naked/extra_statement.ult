@@ -1,0 +1,2 @@
+void f() @naked { asm { ret; }; return; }
+i64 main() { return 0; }

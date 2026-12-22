@@ -1,0 +1,4 @@
+void transform(u32* p,u32 n) @optimize(3) {
+  for(u32 i=0;i<n;i++) p[i]=p[i]*3+1;
+}
+i64 main() { u32[64] values=0; for(u32 i=0;i<64;i++) values[i]=i; transform(&values[0],64); u32 sum=0; for(u32 i=0;i<64;i++) sum+=values[i]; print(sum); return 0; }

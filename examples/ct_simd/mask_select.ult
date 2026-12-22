@@ -1,0 +1,1 @@
+const mask[4] M = {true,false,true,false}; const N = select(M,!M,M); i64 main() { print(any(N)); print(all(N)); return 0; }

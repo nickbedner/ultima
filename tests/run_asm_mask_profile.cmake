@@ -1,0 +1,12 @@
+file(MAKE_DIRECTORY "${WORK_DIR}")
+execute_process(COMMAND "${ULTIMA_COMPILER}" -c "${SOURCE}" -o "${WORK_DIR}/wide.obj" ${FLAGS}
+  WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 60)
+if(FAIL)
+  if("${result}" STREQUAL "0" OR NOT err MATCHES "asm [^\n]*registers require ${FAIL}")
+    message(FATAL_ERROR "Expected width rejection: ${out}\n${err}")
+  endif()
+else()
+  if(NOT "${result}" STREQUAL "0" OR NOT EXISTS "${WORK_DIR}/wide.obj")
+    message(FATAL_ERROR "Object build failed: ${out}\n${err}")
+  endif()
+endif()

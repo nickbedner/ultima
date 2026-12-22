@@ -1,0 +1,2 @@
+u32 answer() @naked @cpu("+avx2") { asm { vzeroupper; mov eax,42; ret; }; }
+i64 main() { if(cpu_supports(cpu_feature.AVX2)) { print(answer()); } else { print(42); } return 0; }

@@ -1,0 +1,2 @@
+@inline u32 f() @noinline { return 0; }
+i64 main() { return 0; }

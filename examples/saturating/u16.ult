@@ -1,0 +1,1 @@
+i64 main() { u16 a = 65535; u16 b = 1; print(saturating_add(a,b)); print(saturating_sub(b,a)); print(saturating_add(b,b)); print(saturating_sub(a,b)); print(a+b); return 0; }

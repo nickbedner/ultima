@@ -27,11 +27,11 @@ Boolean, character, pointer, enum, structure and vector elements are excluded.
 A braced initializer must provide exactly one scalar expression per lane.
 Each expression follows ordinary implicit scalar conversion rules.
 
-Binary operands must have identical vector types. Addition, subtraction and
+Except for shift counts, binary operands must have identical vector types. Addition, subtraction and
 multiplication operate independently on all lanes. Floating-point vectors
 also support division. Integer vectors support bitwise AND, OR and XOR.
 Integer arithmetic wraps independently per lane at the element width.
-There is no implicit broadcasting or vector conversion.
+There is no implicit broadcasting or vector conversion except for uniform shift counts.
 
 ## Explicit broadcasts and conversions
 
@@ -53,8 +53,8 @@ truncate toward zero and check every lane before conversion; NaN, infinity,
 and out-of-range results cause the existing arithmetic runtime error.
 To convert a vector to a scalar, select a lane explicitly. Casts cannot
 change the number of lanes or broadcast pointers, booleans or enums.
-Use braced constant initializers for global, persistent and thread-local
-vectors for now; vector casts and broadcasts are not compile-time values.
+Global, persistent and thread-local vectors accept braced constant initializers,
+named vector constants, or explicit `@comptime` vector expressions.
 
 
 Assigning one vector to another copies the value. Native Ultima functions
@@ -140,7 +140,7 @@ repeat. The count determines the result width, subject to existing vector
 and mask limits. Source expressions execute once, left to right. Indices
 never execute at runtime. The result must be used. A user-defined function
 or local named `shuffle` shadows the intrinsic. Shuffles lower to LLVM's
-native shuffle-vector operation; vector values remain runtime-only.
+native shuffle-vector operation; the compile-time evaluator also supports shuffles.
 
 ## Horizontal reductions and dot products
 
@@ -176,17 +176,16 @@ at least one lane is true; `all` is true only if every lane is true.
 Arguments are evaluated once, left to right. Results must be used.
 User-defined functions or locals with these names shadow the intrinsics.
 Reductions use native LLVM shuffle and vector operations, with no required
-runtime library. These intrinsics are not available in the compile-time
-interpreter yet.
+runtime library. The same operations and numerical rules apply in the compile-time interpreter.
 
 ## Current scope
 
-Vector values cannot yet execute in the compile-time evaluator or be
-`const` declarations. Mask comparisons and selection are likewise runtime-only. Layout queries on vector types and static literal
-initializers remain available. Vector integer division,
-shifts, numeric unary operators, compound assignments,
-dedicated memory-load/store
-intrinsics are not yet implemented. Existing arrays retain their original
+Vector and mask values, selection, shuffling, reductions, saturation, rotations
+integer bit manipulation, precise mathematical intrinsics and FMA can execute during compilation (see below).
+Bitcasts, hardware-dependent estimates and raw vector memory operations
+are still runtime-only.
+Layout queries on vector types and static literal initializers remain available. Vector integer division,
+numeric unary operators and compound assignments are not yet implemented. Existing arrays retain their original
 semantics; ordinary `vec3` and `vec4` structures are not vector types.
 
 ## Explicit vector memory access
@@ -244,9 +243,11 @@ native target's endianness. The compiler uses LLVM bitcast directly.
 Masks, enums, pointers, arrays, structs, unions and callbacks are not
 valid bitcast operands or targets. The call spelling `bitcast(...)` is
 contextual syntax like `size(...)`, not an overloadable function call.
-Bitcasts are runtime expressions for now; compile-time evaluation and
-static storage initializers do not support them. Unevaluated layout
-queries can inspect their result type.
+Bitcasts work during runtime and compile-time evaluation. Use `const` or
+`@comptime` to fold a bitcast for static storage initialization. Pure bitcasts
+and copies preserve all bits, including floating-point NaN payloads. Arithmetic
+and numeric conversions do not guarantee payload preservation. Unevaluated
+layout queries can inspect their result type.
 
 ## CPU and instruction-set selection
 
@@ -347,9 +348,10 @@ POSIX; when linking compile-only Ultima objects with an external driver,
 include `-lm` where required. Windows relies on the platform C runtime.
 Hardware-specific object files must only run on compatible CPUs.
 
-FMA is currently a runtime intrinsic; compile-time evaluation and static
-initializers do not execute it. Unevaluated layout queries may inspect
-its result type.
+FMA is also supported during compile-time evaluation, using the host C math
+libraries at the operand precision (`fmaf` for `f32`, `fma` for `f64`).
+Use a `const` declaration or `@comptime` to evaluate it for static initialization.
+Unevaluated layout queries may inspect its result type.
 
 ## Mathematical intrinsics
 
@@ -395,9 +397,10 @@ This fallback is not a hardware estimate and has not been tested on AArch64.
 Use ordinary division and `sqrt` for portable, non-approximate arithmetic.
 
 All intrinsics evaluate their operand exactly once and are `@nodiscard`.
-User-defined callables of the same names take precedence. These are runtime
-intrinsics; compile-time evaluation is not yet supported. The existing system
-math-library fallback linking applies where LLVM needs scalar math calls.
+User-defined callables of the same names take precedence. The six precise
+intrinsics also execute during compilation; hardware-dependent approximation
+intrinsics remain runtime-only. The existing system math-library fallback
+linking applies where LLVM needs scalar math calls.
 
 ## Runtime CPU feature detection
 
@@ -487,3 +490,190 @@ cannot be annotated. Specialized functions cannot execute at compile time.
 Disabling a feature with `@cpu("-avx2,-avx")` can narrow a function's ISA, but
 cannot make a globally specialized executable portable: other functions still
 inherit the global profile. Feature dependencies are resolved by LLVM.
+
+## Integer vector shifts
+
+```ultima
+vector u32[4] values = {1, 2, 3, 4};
+vector u32[4] uniform = values << 3;
+vector u8[4] counts = {0, 1, 2, 3};
+vector u32[4] individual = values << counts;
+```
+
+`<<` and `>>` require an integer vector on the left. The right operand is
+an integer scalar (one count for every lane) or an integer vector with
+the same lane count; its element width and signedness may differ.
+The result has the left operand's type. Left shifts discard high bits,
+signed right shifts extend the sign, and unsigned right shifts insert
+zeroes. Both operands evaluate exactly once, left to right.
+
+Counts must be between zero and the left element width minus one. Literal
+and already-folded scalar counts outside this range are rejected at compile
+time. Other counts, including every lane of a vector count, are checked
+before narrowing; an invalid count triggers the existing arithmetic runtime
+error. Counts never silently wrap or mask. Valid constant counts can have
+their checks eliminated by LLVM. The operations lower to LLVM vector shifts;
+actual instruction selection depends on the configured CPU. Compile-time
+vector evaluation and whole-vector compound shifts remain unsupported.
+
+## Saturating integer arithmetic
+
+```ultima
+vector u8[4] a = {250, 100, 200, 255};
+vector u8[4] b = {10, 20, 100, 1};
+vector u8[4] result = saturating_add(a, b); // {255, 120, 255, 255}
+u8 level = 250;
+u8 brighter = saturating_add(level, 10); // 255
+```
+
+`saturating_add(a, b)` and `saturating_sub(a, b)` accept matching signed or
+unsigned integer scalars or numeric integer vectors. A scalar integer
+literal can adopt the other typed scalar operand's type if it fits. Two
+literal operands use the first literal's inferred integer type; use an
+explicit cast to specify a different width. No implicit vector broadcasts
+or conversions between typed operands are performed. Each argument evaluates
+once, left to right. Results retain the operand type. Overflow and underflow
+clamp to the representable maximum or minimum independently per lane; an
+unsigned subtraction that would be negative clamps to zero. Ordinary `+`
+and `-` still wrap. LLVM's signed and unsigned saturation intrinsics lower
+according to the selected target; packed 8- and 16-bit saturation is native
+on x86-64 SSE2. These intrinsics support both runtime and compile-time
+evaluation, require their results to be used, and may be shadowed by
+user-defined functions. Saturating multiplication is not supported yet.
+
+## Integer bit rotations
+
+```ultima
+u32 hash = rotate_left(value, 13);
+vector u32[4] rotated = rotate_right(values, 7);
+vector u32[4] independent = rotate_left(values, counts);
+```
+
+`rotate_left(value, count)` and `rotate_right(value, count)` operate on the
+bits of integer scalars and integer vectors, signed or unsigned. The result
+retains the value type. Counts can be any integer scalar (broadcast once
+for vectors), or integer vectors with matching lane counts. Count widths
+and signedness may differ. Counts are reduced modulo the value's element
+width, including negative counts: rotating left by -1 is rotating right
+by 1. A zero or full-width rotation is the identity. Unlike shifts, no
+out-of-range count trap is needed. Each argument evaluates once, left to
+right. LLVM funnel shifts with identical source operands implement these
+operations directly. Rotations also support compile-time evaluation and require
+their results to be used; user functions can shadow the intrinsics.
+
+## Integer bit manipulation
+
+```ultima
+u32 n = popcount(bits);
+u32 leading = count_leading_zeros(bits);
+u32 trailing = count_trailing_zeros(bits);
+vector u32[4] reversed = reverse_bits(values);
+vector u32[4] swapped = byte_swap(values);
+```
+
+All five intrinsics accept integer scalars or integer vectors and preserve
+exactly the operand type, including signedness. Each vector lane operates
+independently. `popcount` counts set bits. Leading and trailing zero counts
+return the element bit width for zero (never undefined or poison).
+`reverse_bits` reverses all bits within each element; `byte_swap` reverses
+bytes within each element without changing lane order, and is identity for
+8-bit elements. Signed operands are interpreted as their raw integer bit
+patterns, with no sign conversion. Counts are nonnegative and fit in the
+original element type. Each argument is evaluated once. LLVM lowers these
+operations according to the configured CPU features; unsupported native
+instructions may use equivalent sequences. These intrinsics support compile-time
+evaluation, require their results to be used, and may be shadowed by user functions.
+
+## Compile-time vectors and masks
+
+```ultima
+const vector f32[4] WEIGHTS = {1.0, 2.0, 3.0, 4.0};
+const SCALED = WEIGHTS * (vector f32[4])0.5;
+const mask[4] LARGE = SCALED > (vector f32[4])1.0;
+
+vector u32[4] squares() {
+  vector u32[4] result = (vector u32[4])0;
+  for (u32 i = 0; i < 4; i++) result[i] = i * i;
+  return result;
+}
+const TABLE = squares();
+global vector u32[4] values = TABLE;
+```
+
+Typed literals, inferred constants, explicit `@comptime` vector expressions,
+vector arithmetic, integer bitwise operations and shifts, numeric conversions,
+scalar broadcasts, comparisons and mask AND/OR/XOR/NOT all use the existing
+compile-time evaluator. Vectors and masks can be copied, passed and returned
+by value, and contained in owned arrays and structs. Automatic frame locals
+can be assigned and indexed using checked lane indices. Constants cannot
+capture mutable frame locals or runtime storage. Named vector and mask
+constants cannot be modified or addressed. Copy them into mutable storage
+first. Braced literals require an explicit type, as for other aggregates.
+
+Each vector lane uses one evaluator scalar slot. Floating-point rounding,
+integer wrapping, invalid shift and conversion checks, and the shared
+100,000-step/64-frame evaluation limits follow the scalar evaluator.
+Exact floating-point NaN payloads are not guaranteed. Vector constants are
+materialized as typed literal lanes; runtime reads may create private read-only
+backing data. Compile-time-only constants require no native storage.
+
+Selection, shuffling and reductions also work in constant expressions and
+ordinary functions executed during compilation:
+
+```ultima
+const TOTAL = reduce_add(WEIGHTS);
+const NORMALIZED = WEIGHTS / (vector f32[4])TOTAL;
+const REVERSED = shuffle(NORMALIZED, 3, 2, 1, 0);
+const ACTIVE = NORMALIZED > (vector f32[4])0.2;
+const FILTERED = select(ACTIVE, NORMALIZED, (vector f32[4])0.0);
+const ENERGY = dot(FILTERED, FILTERED);
+const HAS_ACTIVE = any(ACTIVE);
+```
+
+The interpreter uses the same adjacent-pair reduction tree, signedness,
+wrapping rules, NaN propagation and signed-zero selection as native code.
+Both alternatives to `select` are evaluated, even if all mask lanes are
+identical. Shuffle indices obey the existing compile-time integer and bounds
+rules. Source arguments execute once in source order. Each lane operation
+is charged to the shared compile-time evaluation budget. No SIMD support
+is needed on the compiler host to evaluate these operations. Bitcasts, hardware-dependent estimates, and vector memory operations
+remain runtime-only.
+
+Saturating addition/subtraction, rotations and the five integer bit-manipulation
+intrinsics support scalar and vector evaluation during compilation as well:
+
+```ultima
+const vector u32[4] SEEDS = {1, 3, 7, 15};
+const COUNTS = popcount(SEEDS);
+const ROTATED = rotate_left(SEEDS, 13);
+const HASHES = ROTATED ^ reverse_bits(ROTATED);
+const u8 LIMIT = saturating_add((u8)250, 10);
+```
+
+The evaluator uses unsigned integer bit patterns to avoid signed host overflow,
+including at the 64-bit limits. Rotation counts wrap modulo the element width;
+zero counts return the original value. Leading/trailing zero counts on zero
+return the element width. Byte swaps reverse bytes within each lane, not lane
+order. Each evaluated lane is charged to the shared step budget. The native
+LLVM lowering and CPU feature requirements are unchanged. Runtime storage and
+side effects remain unavailable to compile-time evaluation.
+
+Precise mathematical intrinsics and fused multiply-add also support scalar and
+vector compile-time evaluation:
+
+```ultima
+const vector f32[4] DIRECTION = {1.0, 2.0, 2.0, 0.0};
+const LENGTH = sqrt(dot(DIRECTION, DIRECTION));
+const NORMALIZED = DIRECTION / (vector f32[4])LENGTH;
+const SHIFTED = fma(NORMALIZED, (vector f32[4])2.0, (vector f32[4])1.0);
+```
+
+The evaluator invokes precision-specific host C math functions under the
+compiler's ordinary floating-point environment. In particular `fmaf` is used
+for f32 to avoid double rounding. Signed integer absolute value wraps at the
+minimum representable value; floating absolute value clears the sign bit.
+NaNs and signed zero follow the precise operations' rules, but exact NaN
+payloads and floating-point exception flags are not part of the portable
+compile-time contract. Each lane counts toward the existing budget. No host
+SIMD instruction set is required. `reciprocal_approx` and `rsqrt_approx`
+remain runtime-only to avoid processor-specific compile-time estimates.

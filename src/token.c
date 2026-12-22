@@ -24,6 +24,8 @@ void init_lexer(struct Lexer* l, const char* source) {
   l->token_column = 1;
   l->cache = NULL;
   l->cache_index = 0;
+  l->asm_pending = false;
+  l->asm_depth = 0;
 }
 
 static bool is_at_end(struct Lexer* l) {
@@ -242,6 +244,8 @@ static struct Token lex_token(struct Lexer* l) {
 
   switch (c) {
     case '@': return make_token(l, TOK_AT);
+    case '$': if (l->asm_depth) return make_token(l, TOK_DOLLAR); break;
+    case '#': if (l->asm_depth) return make_token(l, TOK_HASH); break;
     case '(': {
       return make_token(l, TOK_LPAREN);
     }
@@ -418,6 +422,8 @@ struct TokenCache {
   char* path;
   bool loaded, failed;
   struct TokenCacheStats* stats;
+  struct CompilerArena* arena;
+  struct CompilerArenaMark mark;
 };
 
 static const char cache_magic[] = "ULTIMA-TOKENS-1:" ULTIMA_LEXER_VERSION;
@@ -445,6 +451,7 @@ static bool cache_read(struct TokenCache* cache, const char* source) {
   if (!file) return false;
   char magic[sizeof(cache_magic)];
   uint64_t source_length, count, checksum;
+  struct CompilerArenaMark mark = compiler_arena_mark(cache->arena);
   struct CachedToken* tokens = NULL;
   bool ok = false;
   if (fread(magic, sizeof(magic), 1, file) != 1 || memcmp(magic, cache_magic, sizeof(magic)) ||
@@ -458,7 +465,7 @@ static bool cache_read(struct TokenCache* cache, const char* source) {
     if (fread(chunk, 1, n, file) != n || memcmp(chunk, source + offset, n)) goto done;
     offset += n;
   }
-  tokens = malloc((size_t)count * sizeof(*tokens));
+  tokens = compiler_arena_alloc(cache->arena, (size_t)count * sizeof(*tokens), FALSE);
   if (!tokens || fread(tokens, sizeof(*tokens), (size_t)count, file) != count ||
       fgetc(file) != EOF || ferror(file) || cache_hash(tokens, (size_t)count * sizeof(*tokens)) != checksum) goto done;
   uint32_t end = 0;
@@ -477,21 +484,24 @@ static bool cache_read(struct TokenCache* cache, const char* source) {
   tokens = NULL;
   ok = true;
 done:
-  free(tokens);
+  if (!ok && tokens) compiler_arena_rewind(cache->arena, mark);
   fclose(file);
   return ok;
 }
 
 void token_cache_begin(struct Lexer* l, const char* directory, size_t source_length,
-                       struct TokenCacheStats* stats) {
+                       struct TokenCacheStats* stats, struct CompilerArena* arena) {
   if (!*directory || source_length > TOKEN_CACHE_MAX_SOURCE ||
       strcmp(ULTIMA_LEXER_VERSION, "unversioned") == 0) return;
-  struct TokenCache* cache = calloc(1, sizeof(*cache));
-  if (!cache) return;
   size_t length = strlen(directory);
-  if (length > SIZE_MAX - 100) { free(cache); return; }
-  cache->path = malloc(length + 100);
-  if (!cache->path) { free(cache); return; }
+  if (length > SIZE_MAX - 100) return;
+  struct CompilerArenaMark mark = compiler_arena_mark(arena);
+  struct TokenCache* cache = compiler_arena_alloc(arena, sizeof(*cache), TRUE);
+  if (!cache) return;
+  cache->arena = arena;
+  cache->mark = mark;
+  cache->path = compiler_arena_alloc(arena, length + 100, FALSE);
+  if (!cache->path) { compiler_arena_rewind(arena, mark); return; }
   snprintf(cache->path, length + 100, "%s/ultima-tokens-%.16s-%016llx.cache", directory,
            ULTIMA_LEXER_VERSION, (unsigned long long)cache_hash(l->source, source_length));
   cache->source_length = source_length;
@@ -503,7 +513,8 @@ void token_cache_begin(struct Lexer* l, const char* directory, size_t source_len
 
 static bool cache_write(struct TokenCache* cache, const char* source) {
   size_t length = strlen(cache->path);
-  char* temp = malloc(length + 64);
+  if (length > SIZE_MAX - 64) return false;
+  char* temp = compiler_arena_alloc(cache->arena, length + 64, FALSE);
   if (!temp) return false;
 #ifdef _WIN32
   unsigned long pid = GetCurrentProcessId();
@@ -516,7 +527,7 @@ static bool cache_write(struct TokenCache* cache, const char* source) {
     file = fopen(temp, "wbx");
     if (file || errno != EEXIST) break;
   }
-  if (!file) { free(temp); return false; }
+  if (!file) return false;
   uint64_t source_length = cache->source_length, count = cache->count;
   uint64_t checksum = cache_hash(cache->tokens, cache->count * sizeof(*cache->tokens));
   bool ok = fwrite(cache_magic, sizeof(cache_magic), 1, file) == 1 &&
@@ -534,7 +545,6 @@ static bool cache_write(struct TokenCache* cache, const char* source) {
 #endif
   }
   if (!ok) remove(temp);
-  free(temp);
   return ok;
 }
 
@@ -544,13 +554,13 @@ void token_cache_end(struct Lexer* l) {
   if (!cache->loaded && !cache->failed && cache->count &&
       cache->tokens[cache->count - 1].kind == TOK_EOF && cache_write(cache, l->source))
     cache->stats->writes++;
-  free(cache->tokens);
-  free(cache->path);
-  free(cache);
+  struct CompilerArena* arena = cache->arena;
+  struct CompilerArenaMark mark = cache->mark;
   l->cache = NULL;
+  compiler_arena_rewind(arena, mark);
 }
 
-struct Token next_token(struct Lexer* l) {
+static struct Token next_token_cached(struct Lexer* l) {
   struct TokenCache* cache = l->cache;
   if (!cache || cache->failed) return lex_token(l);
   if (l->cache_index < cache->count || (cache->count && cache->tokens[cache->count - 1].kind == TOK_EOF)) {
@@ -567,13 +577,30 @@ struct Token next_token(struct Lexer* l) {
   if (cache->count == cache->capacity) {
     size_t capacity = cache->capacity ? cache->capacity * 2 : 256;
     if (capacity > TOKEN_CACHE_MAX_TOKENS) { cache->failed = true; return token; }
-    struct CachedToken* tokens = realloc(cache->tokens, capacity * sizeof(*tokens));
+    struct CachedToken* tokens = compiler_arena_alloc(cache->arena, capacity * sizeof(*tokens), FALSE);
     if (!tokens) { cache->failed = true; return token; }
+    if (cache->count) memcpy(tokens, cache->tokens, cache->count * sizeof(*tokens));
     cache->tokens = tokens;
     cache->capacity = capacity;
   }
   cache->tokens[cache->count++] = (struct CachedToken){token.kind, (uint32_t)(token.start - l->source),
     (uint32_t)token.length, (uint32_t)token.span.line, (uint32_t)token.span.column};
   l->cache_index++;
+  return token;
+}
+
+// Track native assembly braces on both cold lexing and cache replay.
+// Lookahead copies the Lexer, so its contextual state remains independent.
+struct Token next_token(struct Lexer* l) {
+  struct Token token = next_token_cached(l);
+  if (l->asm_depth) {
+    if (token.kind == TOK_LBRACE) l->asm_depth++;
+    else if (token.kind == TOK_RBRACE) l->asm_depth--;
+    l->asm_pending = false;
+  } else {
+    if (l->asm_pending && token.kind == TOK_LBRACE) l->asm_depth = 1;
+    l->asm_pending = token.kind == TOK_IDENT && token.length == 3 &&
+                     !memcmp(token.start, "asm", 3);
+  }
   return token;
 }

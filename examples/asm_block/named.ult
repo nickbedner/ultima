@@ -1,0 +1,6 @@
+i64 main() { u32 a=19; u32 b=23; u32 result=0;
+ @pure asm {
+  mov $sum, $lhs; // do not emit this comment or its braces } {
+  add $sum, $rhs;
+ } outputs(r sum: result) inputs(r lhs: a, r rhs: b);
+ print(result); return 0; }

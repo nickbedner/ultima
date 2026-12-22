@@ -1,0 +1,1 @@
+const AMOUNT=23; i64 main() { u64 a=19; u64 c=0; @pure asm { add $dst, $dst, $n; } outputs(r dst:c) inputs(dst:a,i n:AMOUNT); print(c); return 0; }

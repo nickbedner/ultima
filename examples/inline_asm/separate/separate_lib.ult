@@ -1,0 +1,2 @@
+include "separate.hult";
+u32 calculate(u32 x) { return asm(u32,"add $0, 2","=r,0",x); }

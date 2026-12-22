@@ -1,0 +1,1 @@
+i64 main() { u32 value=0; asm { mov $dst, 42; } outputs(r dst: value); $ return 0; }

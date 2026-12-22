@@ -1,4 +1,5 @@
 #include <limits.h>
+#include <math.h>
 #include <stddef.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -8,6 +9,12 @@
 #include "semantic.h"
 #include "integer.h"
 #include "numeric.h"
+#include "target_options.h"
+
+internal SemanticProfileObserver profile_observer;
+void semantic_set_profile_observer(SemanticProfileObserver observer) {
+  profile_observer = observer;
+}
 
 // Semantic analysis resolves types and lowers source-level member access.
 // It does not depend on LLVM.
@@ -17,10 +24,11 @@ struct SemanticFunction {
   struct Ast* declaration;
 };
 
-struct CtAllocation {
-  struct CtAllocation* next;
-  u64 data[];
-};
+void semantic_scratch_dispose(struct SemanticScratch* scratch) {
+  compiler_arena_dispose(&scratch->prefix);
+  compiler_arena_dispose(&scratch->comptime);
+  compiler_arena_dispose(&scratch->frames);
+}
 
 struct SemanticLocal {
   const char* name;
@@ -34,21 +42,105 @@ struct SemanticLocal {
   u64* ct_data;
   struct Ast* const_value;
   b8 thread_local_storage;
+  b8 file_scope;
+  u32 previous; // One-based shadow link in the private lexical index.
 };
 
-struct PrefixAllocation { struct PrefixAllocation* next; max_align_t align; };
-internal void* prefix_copy(struct PrefixAllocation** allocations, const void* source, size_t size);
+internal void* prefix_copy(struct CompilerArena* allocations, const void* source, size_t size);
+
+// Separate namespaces preserve existing tag/alias and value lookup rules.
+// Keys borrow immutable compilation strings; values are stable declaration or
+// root-binding addresses. No pointer-only identity assumption is required.
+struct SemanticNameEntry {
+  const char* name;
+  void* value;
+  u64 hash;
+};
+struct SemanticNameIndex {
+  struct SemanticNameEntry* entries;
+  size_t count, capacity;
+};
+struct SemanticSymbols {
+  struct SemanticNameIndex functions, globals, tags, aliases, enums, callbacks;
+  struct CallbackType** callback_types;
+  size_t callback_count;
+};
+#define SEM_NAME_INDEX_THRESHOLD 8
+
+internal b8 sem_name_equal(const char* a, const char* b) {
+  return a == b || strcmp(a, b) == 0;
+}
+
+internal u64 sem_name_hash(const char* name) {
+  u64 hash = UINT64_C(14695981039346656037);
+  for (; *name; name++) {
+    hash ^= (unsigned char)*name;
+    hash *= UINT64_C(1099511628211);
+  }
+  return hash;
+}
+
+internal struct SemanticNameEntry* sem_name_slot(struct SemanticNameIndex* index,
+                                                   const char* name, u64 hash) {
+  size_t i = (size_t)hash & (index->capacity - 1);
+  for (;;) {
+    struct SemanticNameEntry* e = &index->entries[i];
+    if (!e->name || (e->hash == hash && sem_name_equal(e->name, name))) return e;
+    i = (i + 1) & (index->capacity - 1);
+  }
+}
+
+internal void* sem_name_get(struct SemanticNameIndex* index, const char* name) {
+  return sem_name_slot(index, name, sem_name_hash(name))->value;
+}
+
+// Keep the first declaration for duplicate type names, just as the original
+// list search did. Function prototype merging updates the canonical record
+// in place, so its index entry never needs replacing.
+internal b8 sem_name_insert(struct CompilerArena* storage, struct SemanticNameIndex* index,
+                            const char* name, void* value) {
+  u64 hash = sem_name_hash(name);
+  if (index->capacity && sem_name_slot(index, name, hash)->name) return TRUE;
+  if (!index->capacity || index->count >= index->capacity - index->capacity / 4) {
+    if (index->capacity > SIZE_MAX / 2) return FALSE;
+    size_t capacity = index->capacity ? index->capacity * 2 : 16;
+    if (capacity > SIZE_MAX / sizeof(struct SemanticNameEntry)) return FALSE;
+    struct SemanticNameEntry* entries = compiler_arena_alloc(storage, capacity * sizeof(*entries), TRUE);
+    if (!entries) return FALSE;
+    struct SemanticNameIndex old = *index;
+    index->entries = entries;
+    index->capacity = capacity;
+    for (size_t i = 0; i < old.capacity; i++) {
+      struct SemanticNameEntry* e = &old.entries[i];
+      if (e->name) *sem_name_slot(index, e->name, e->hash) = *e;
+    }
+  }
+  *sem_name_slot(index, name, hash) = (struct SemanticNameEntry){name, value, hash};
+  index->count++;
+  return TRUE;
+}
+
+// One-based binding ordinals remain valid as record chunks and indexes grow.
+struct SemanticLocalIndex {
+  size_t capacity;
+  u32 slots[];
+};
 
 struct Semantic {
-  struct PrefixAllocation** prefix_allocations;
+  struct SemanticSymbols* symbols;
+  struct CompilerArena* storage;
   struct StructDef* struct_defs;
   struct CallbackType* callbacks;
   struct EnumDef* enums;
   SemanticLayoutQuery layout_query;
   void* layout_context;
-  struct SemanticFunction functions[128];
+  struct SemanticFunction* functions;
   int function_count;
-  struct SemanticLocal locals[256];
+  // The root owns the file-scope bindings and ordinary analysis locals.
+  // Child frames see only the file-scope prefix, never caller locals.
+  struct SemanticLocal* root_locals;
+  b8 isolated;
+  b8 collecting_globals;
   int locals_count;
   int global_count;
   int scope_start;
@@ -59,19 +151,147 @@ struct Semantic {
   struct SourceSpan active_span;
   struct StructDef* method_owner;
   b8 specialized_body;
+  unsigned asm_width;
   b8 ct_frame;
   unsigned ct_depth;
   u64* ct_steps;
-  struct CtAllocation** ct_allocations;
+  struct CompilerArena* ct_allocations;
+  struct CompilerArena* ct_scratch;
+  struct CompilerArena* frame_scratch;
   u64* ct_result;
+  // Keep small calls in one allocation; grow in stable-address chunks.
+  struct SemanticLocalIndex* local_index;
+  struct SemanticLocal** local_chunks;
+  size_t local_chunk_capacity;
+  struct SemanticLocal* inline_chunks[4];
+  struct SemanticLocal inline_locals[8];
 };
 
-internal void* sem_alloc(struct Semantic* sem, size_t size) {
-  return sem->prefix_allocations ? prefix_copy(sem->prefix_allocations, NULL, size) : calloc(1, size);
+internal struct SemanticLocal* sem_local_at(struct Semantic* sem, int index) {
+  if (index < sem->global_count || (!sem->isolated && sem->collecting_globals))
+    return sem->root_locals + index;
+  unsigned slot = (unsigned)(index - sem->global_count);
+  if (slot < 8) return sem->inline_locals + slot;
+  return sem->local_chunks[slot / 8 - 1] + slot % 8;
 }
 
-internal void sem_release(struct Semantic* sem, void* memory) {
-  if (!sem->prefix_allocations) free(memory);
+internal struct CompilerArena* sem_local_arena(struct Semantic* sem) {
+  return sem->isolated ? sem->frame_scratch : sem->storage;
+}
+
+// Allocate a new chunk only when first entering it. The directory can move,
+// but records never do; inactive records are reused across lexical scopes.
+internal struct SemanticLocal* sem_new_local(struct Semantic* sem) {
+  if (!sem->isolated && sem->collecting_globals)
+    return sem->root_locals + sem->locals_count;
+  unsigned slot = (unsigned)(sem->locals_count - sem->global_count);
+  if (slot < 8) return sem->inline_locals + slot;
+  size_t chunk = slot / 8 - 1;
+  if (!sem->local_chunks) {
+    sem->local_chunks = sem->inline_chunks;
+    sem->local_chunk_capacity = 4;
+    memset(sem->inline_chunks, 0, sizeof(sem->inline_chunks));
+  }
+  if (chunk >= sem->local_chunk_capacity) {
+    size_t capacity = sem->local_chunk_capacity;
+    while (chunk >= capacity) {
+      if (capacity > SIZE_MAX / 2) return NULL;
+      capacity *= 2;
+    }
+    if (capacity > SIZE_MAX / sizeof(*sem->local_chunks)) return NULL;
+    struct SemanticLocal** chunks = compiler_arena_alloc(sem_local_arena(sem), capacity * sizeof(*chunks), TRUE);
+    if (!chunks) return NULL;
+    memcpy(chunks, sem->local_chunks, sem->local_chunk_capacity * sizeof(*chunks));
+    sem->local_chunks = chunks;
+    sem->local_chunk_capacity = capacity;
+  }
+  if (!sem->local_chunks[chunk]) {
+    sem->local_chunks[chunk] = compiler_arena_alloc(sem_local_arena(sem), 8 * sizeof(struct SemanticLocal), FALSE);
+    if (!sem->local_chunks[chunk]) return NULL;
+  }
+  return sem_local_at(sem, sem->locals_count);
+}
+
+internal void sem_init_child(struct Semantic* child, const struct Semantic* parent) {
+  // Only copy the small shared-state/control prefix, never private storage.
+  memcpy(child, parent, offsetof(struct Semantic, local_index));
+  child->local_index = NULL;
+  child->local_chunks = NULL;
+  child->local_chunk_capacity = 0;
+  child->isolated = TRUE;
+  child->collecting_globals = FALSE;
+  child->locals_count = child->scope_start = child->global_count;
+  child->method_owner = NULL;
+}
+
+// All indexed bindings are lexical locals, never file-scope entries.
+internal size_t sem_local_slot(struct Semantic* sem, const char* name) {
+  size_t mask = sem->local_index->capacity - 1;
+  size_t slot = (size_t)sem_name_hash(name) & mask;
+  for (;;) {
+    u32 entry = sem->local_index->slots[slot];
+    if (!entry || sem_name_equal(sem_local_at(sem, (int)entry - 1)->name, name)) return slot;
+    slot = (slot + 1) & mask;
+  }
+}
+
+internal int sem_lexical_index(struct Semantic* sem, const char* name) {
+  if (sem->local_index && sem->locals_count - sem->global_count >= SEM_NAME_INDEX_THRESHOLD)
+    return (int)sem->local_index->slots[sem_local_slot(sem, name)] - 1;
+  for (int i = sem->locals_count - 1; i >= sem->global_count; i--)
+    if (sem_name_equal(sem_local_at(sem, i)->name, name)) return i;
+  return -1;
+}
+
+internal void sem_index_local(struct Semantic* sem, int index) {
+  struct SemanticLocal* local = sem_local_at(sem, index);
+  size_t slot = sem_local_slot(sem, local->name);
+  local->previous = sem->local_index->slots[slot];
+  sem->local_index->slots[slot] = (u32)index + 1;
+}
+
+// Rebuild in declaration order so every shadow link is reconstructed.
+internal b8 sem_grow_local_index(struct Semantic* sem) {
+  size_t capacity = sem->local_index ? sem->local_index->capacity : 8;
+  size_t count = (size_t)(sem->locals_count - sem->global_count);
+  while (count > capacity / 2) {
+    if (capacity > SIZE_MAX / 2) return FALSE;
+    capacity *= 2;
+  }
+  if (capacity > (SIZE_MAX - sizeof(struct SemanticLocalIndex)) / sizeof(u32)) return FALSE;
+  struct SemanticLocalIndex* index = compiler_arena_alloc(sem_local_arena(sem), sizeof(*index) + capacity * sizeof(u32), TRUE);
+  if (!index) return FALSE;
+  index->capacity = capacity;
+  sem->local_index = index;
+  for (int i = sem->global_count; i < sem->locals_count; i++) sem_index_local(sem, i);
+  return TRUE;
+}
+
+// Restore shadows in reverse order; backward-shift deletion preserves probe chains.
+internal void sem_restore_locals(struct Semantic* sem, int count) {
+  if (!sem->local_index) { sem->locals_count = count; return; }
+  const size_t mask = sem->local_index->capacity - 1;
+  while (sem->locals_count > count) {
+    int index = --sem->locals_count;
+    struct SemanticLocal* local = sem_local_at(sem, index);
+    size_t hole = sem_local_slot(sem, local->name);
+    u32 previous = local->previous;
+    sem->local_index->slots[hole] = previous;
+    if (previous) continue;
+    for (size_t scan = (hole + 1) & mask; sem->local_index->slots[scan]; scan = (scan + 1) & mask) {
+      u32 entry = sem->local_index->slots[scan];
+      size_t home = (size_t)sem_name_hash(sem_local_at(sem, (int)entry - 1)->name) & mask;
+      if (((hole - home) & mask) < ((scan - home) & mask)) {
+        sem->local_index->slots[hole] = entry;
+        sem->local_index->slots[scan] = 0;
+        hole = scan;
+      }
+    }
+  }
+}
+
+internal void* sem_alloc(struct Semantic* sem, size_t size) {
+  return compiler_arena_alloc(sem->storage, size, TRUE);
 }
 
 internal b8 sem_fail(struct Semantic* sem, const char* message, ...) {
@@ -107,25 +327,29 @@ internal b8 sem_comparison(enum BinaryOp op) {
 
 internal struct SemanticLocal* sem_find_local(struct Semantic* sem,
                                               const char* name) {
-  for (int i = sem->locals_count - 1; i >= 0; i--) {
-    if (strcmp(sem->locals[i].name, name) == 0)
-      return &sem->locals[i];
-  }
+  int index = sem_lexical_index(sem, name);
+  if (index >= 0) return sem_local_at(sem, index);
+  // Child frames share only the visible file-scope prefix, never caller locals.
+  if (sem->symbols->globals.capacity) return sem_name_get(&sem->symbols->globals, name);
+  for (int i = sem->global_count - 1; i >= 0; i--)
+    if (sem_name_equal(sem->root_locals[i].name, name)) return &sem->root_locals[i];
   return NULL;
 }
 
 internal struct SemanticFunction* sem_find_function(struct Semantic* sem,
                                                     const char* name) {
+  if (sem->symbols->functions.capacity) return sem_name_get(&sem->symbols->functions, name);
   for (int i = 0; i < sem->function_count; i++) {
-    if (strcmp(sem->functions[i].name, name) == 0)
+    if (sem_name_equal(sem->functions[i].name, name))
       return &sem->functions[i];
   }
   return NULL;
 }
 
 internal struct EnumDef* sem_enum_name(struct Semantic* sem, const char* name) {
+  if (sem->symbols->enums.capacity) return sem_name_get(&sem->symbols->enums, name);
   for (struct EnumDef* def = sem->enums; def; def = def->next)
-    if (strcmp(def->name, name) == 0) return def;
+    if (sem_name_equal(def->name, name)) return def;
   return NULL;
 }
 
@@ -133,34 +357,53 @@ internal b8 sem_add_local(struct Semantic* sem, const char* name,
                           enum TypeKind type) {
   if (atomic_op(name)) return sem_fail(sem, "reserved atomic intrinsic name: %s", name);
   if (sem_enum_name(sem, name)) return sem_fail(sem, "variable name conflicts with enum type: %s", name);
-  for (int i = sem->scope_start; i < sem->locals_count; i++) {
-    if (strcmp(sem->locals[i].name, name) == 0)
+  if (sem->scope_start < sem->global_count && sem->symbols->globals.capacity) {
+    struct SemanticLocal* existing = sem_name_get(&sem->symbols->globals, name);
+    if (existing && existing - sem->root_locals >= sem->scope_start)
       return sem_fail(sem, "duplicate variable: %s", name);
   }
+  if (!sem->symbols->globals.capacity) {
+    for (int i = sem->scope_start; i < sem->global_count; i++)
+      if (sem_name_equal(sem->root_locals[i].name, name))
+        return sem_fail(sem, "duplicate variable: %s", name);
+  }
+  int existing = sem_lexical_index(sem, name);
+  if (existing >= 0 && existing >= sem->scope_start)
+    return sem_fail(sem, "duplicate variable: %s", name);
 
-  if (sem->locals_count == 256)
-    return sem_fail(sem, "too many local variables");
+  if (sem->locals_count == INT_MAX)
+    return sem_fail(sem, "binding count exceeds addressable index range");
 
-  sem->locals[sem->locals_count++] = (struct SemanticLocal){name, type, 0, NULL, FALSE, FALSE, 0, FALSE};
+  struct SemanticLocal* local = sem_new_local(sem);
+  if (!local) return sem_fail(sem, "out of memory creating semantic local");
+  *local = (struct SemanticLocal){.name = name, .type = type};
+  int index = sem->locals_count++;
+  size_t count = (size_t)(sem->locals_count - sem->global_count);
+  if (sem->local_index && count <= sem->local_index->capacity / 2) sem_index_local(sem, index);
+  else if (count >= SEM_NAME_INDEX_THRESHOLD) {
+    if (!sem_grow_local_index(sem)) return sem_fail(sem, "out of memory indexing local names");
+  }
   return TRUE;
 }
 
 internal b8 sem_add_array(struct Semantic* sem, const char* name,
                           enum TypeKind type, i64 length) {
   if (!sem_add_local(sem, name, type)) return FALSE;
-  sem->locals[sem->locals_count - 1].array_length = length;
+  sem_local_at(sem, sem->locals_count - 1)->array_length = length;
   return TRUE;
 }
 
 internal struct StructDef* sem_find_struct(struct Semantic* sem, const char* name) {
+  if (sem->symbols->tags.capacity) return sem_name_get(&sem->symbols->tags, name);
   for (struct StructDef* def = sem->struct_defs; def; def = def->next)
-    if (strcmp(def->name, name) == 0) return def;
+    if (sem_name_equal(def->name, name)) return def;
   return NULL;
 }
 
 internal struct StructDef* sem_find_struct_alias(struct Semantic* sem, const char* name) {
+  if (sem->symbols->aliases.capacity) return sem_name_get(&sem->symbols->aliases, name);
   for (struct StructDef* def = sem->struct_defs; def; def = def->next)
-    if (def->alias && strcmp(def->alias, name) == 0) return def;
+    if (def->alias && sem_name_equal(def->alias, name)) return def;
   return NULL;
 }
 
@@ -194,15 +437,13 @@ internal b8 sem_infer_expr(struct Semantic* sem, struct Ast* expr,
                            enum TypeKind* result);
 
 internal struct StructField* sem_find_field(struct StructDef* def, const char* name) {
-  for (int i = 0; i < def->field_count; i++)
-    if (strcmp(def->fields[i].name, name) == 0) return &def->fields[i];
-  return NULL;
+  int i = compiler_member_find(def->field_index, def->fields, sizeof(*def->fields),
+    (unsigned)def->field_count, name);
+  return i < 0 ? NULL : &def->fields[i];
 }
 
 internal b8 sem_has_lexical_local(struct Semantic* sem, const char* name) {
-  for (int i = sem->locals_count - 1; i >= sem->global_count; i--)
-    if (strcmp(sem->locals[i].name, name) == 0) return TRUE;
-  return FALSE;
+  return sem_lexical_index(sem, name) >= 0;
 }
 
 // Prefer lexical locals, then instance fields, then file-scope variables.
@@ -212,13 +453,16 @@ internal void sem_lower_implicit_field(struct Semantic* sem, struct Ast* expr) {
     return;
   char* field = expr->name;
   struct Ast* receiver = sem_alloc(sem, sizeof(struct Ast));
+  if (!receiver) { fprintf(stderr, "out of memory lowering implicit field\n"); exit(1); }
   receiver->kind = AST_IDENT;
   receiver->span = expr->span;
   receiver->name = "$self";
   struct Ast* zero = sem_alloc(sem, sizeof(struct Ast));
+  if (!zero) { fprintf(stderr, "out of memory lowering implicit field\n"); exit(1); }
   zero->kind = AST_INT;
   zero->span = expr->span;
   struct Ast* deref = sem_alloc(sem, sizeof(struct Ast));
+  if (!deref) { fprintf(stderr, "out of memory lowering implicit field\n"); exit(1); }
   deref->kind = AST_INDEX;
   deref->span = expr->span;
   deref->index.base = receiver;
@@ -227,18 +471,20 @@ internal void sem_lower_implicit_field(struct Semantic* sem, struct Ast* expr) {
   expr->kind = AST_FIELD;
   expr->field.base = deref;
   expr->field.field = field;
+  expr->field.ordinal = 0;
 }
 
 internal struct StructConstant* sem_find_constant(struct StructDef* def, const char* name) {
-  for (int i = 0; i < def->constant_count; i++)
-    if (strcmp(def->constants[i].name, name) == 0) return &def->constants[i];
-  return NULL;
+  int i = compiler_member_find(def->constant_index, def->constants, sizeof(*def->constants),
+    (unsigned)def->constant_count, name);
+  return i < 0 ? NULL : &def->constants[i];
 }
 
 internal void sem_lower_target(struct Semantic* sem, struct Ast* expr) {
   u64 os = 0;
   if (expr->kind == AST_FIELD && expr->field.base->kind == AST_IDENT &&
-      strcmp(expr->field.base->name, "target") == 0 && strcmp(expr->field.field, "os") == 0 &&
+      strcmp(expr->field.base->name, "target") == 0 &&
+      (!strcmp(expr->field.field, "os") || !strcmp(expr->field.field, "arch")) &&
       !sem_find_local(sem, "target") && !sem_find_struct_alias(sem, "target") &&
       (!sem->method_owner || !sem_find_field(sem->method_owner, "target"))) {
 #ifdef _WIN32
@@ -250,12 +496,16 @@ internal void sem_lower_target(struct Semantic* sem, struct Ast* expr) {
 #else
     os = 4;
 #endif
+    if (!strcmp(expr->field.field, "arch")) os = target_native_arch();
   } else if (expr->kind == AST_IDENT && !sem_find_local(sem, expr->name) &&
              (!sem->method_owner || !sem_find_field(sem->method_owner, expr->name))) {
     if (strcmp(expr->name, "OS_WINDOWS") == 0) os = 1;
     else if (strcmp(expr->name, "OS_LINUX") == 0) os = 2;
     else if (strcmp(expr->name, "OS_MACOS") == 0) os = 3;
     else if (strcmp(expr->name, "OS_OTHER") == 0) os = 4;
+    else if (strcmp(expr->name, "ARCH_X64") == 0) os = NATIVE_ARCH_X64;
+    else if (strcmp(expr->name, "ARCH_ARM64") == 0) os = NATIVE_ARCH_ARM64;
+    else if (strcmp(expr->name, "ARCH_OTHER") == 0) os = NATIVE_ARCH_OTHER;
   }
   if (os) {
     expr->kind = AST_COMPTIME_VALUE;
@@ -268,7 +518,7 @@ internal void sem_lower_target(struct Semantic* sem, struct Ast* expr) {
 internal void sem_lower_scalar_constant(struct Semantic* sem, struct Ast* expr) {
   if (expr->kind != AST_IDENT) return;
   struct SemanticLocal* local = sem_find_local(sem, expr->name);
-  if (!local || !local->immutable || local->array_length || local->type == TYPE_STRUCT) return;
+  if (!local || !local->immutable || local->array_length || local->type == TYPE_STRUCT || type_is_vector(local->type)) return;
   expr->kind = AST_COMPTIME_VALUE;
   expr->comptime.type = local->type;
   expr->comptime.bits = local->ct_bits;
@@ -310,14 +560,20 @@ internal b8 sem_resolve_signature(struct Semantic* sem, struct Ast* fn);
 internal b8 sem_check_cast(struct Semantic* sem, struct Ast* expr);
 
 internal struct CallbackType* sem_callback_type(struct Semantic* sem, enum TypeKind type) {
+  if (!type_is_callback(type)) return NULL;
+  if (sem->symbols->callback_types) {
+    size_t ordinal = (size_t)(type - TYPE_CALLBACK_BASE);
+    return ordinal < sem->symbols->callback_count ? sem->symbols->callback_types[ordinal] : NULL;
+  }
   for (struct CallbackType* cb = sem->callbacks; cb; cb = cb->next)
     if (cb->type == type) return cb;
   return NULL;
 }
 
 internal struct CallbackType* sem_callback_name(struct Semantic* sem, const char* name) {
+  if (sem->symbols->callbacks.capacity) return sem_name_get(&sem->symbols->callbacks, name);
   for (struct CallbackType* cb = sem->callbacks; cb; cb = cb->next)
-    if (strcmp(cb->name, name) == 0) return cb;
+    if (sem_name_equal(cb->name, name)) return cb;
   return NULL;
 }
 
@@ -539,8 +795,16 @@ internal b8 sem_resolve_place(struct Semantic* sem, struct Ast* expr,
     if (length || base_type != TYPE_STRUCT)
       return sem_fail(sem, "field access requires a struct");
     struct StructDef* def = sem_find_struct(sem, base_struct);
-    struct StructField* field = def ? sem_find_field(def, expr->field.field) : NULL;
+    struct StructField* field = NULL;
+    if (def) {
+      unsigned ordinal = expr->field.ordinal;
+      if (ordinal && ordinal <= (unsigned)def->field_count &&
+          sem_name_equal(def->fields[ordinal - 1].name, expr->field.field))
+        field = &def->fields[ordinal - 1];
+      else field = sem_find_field(def, expr->field.field);
+    }
     if (!field) return sem_fail(sem, "unknown struct field: %s", expr->field.field);
+    expr->field.ordinal = (unsigned)(field - def->fields) + 1;
     *type = field->type;
     *array_length = field->array_length ? field->array_length : shape_pointer(field->is_pointer);
     if (field->type == TYPE_STRUCT) {
@@ -579,14 +843,11 @@ internal b8 sem_check_struct_fields(struct Semantic* sem,
 }
 
 // Value containment cannot form a cycle without pointers.
-internal b8 sem_check_struct_layout(struct Semantic* sem, struct StructDef* def,
-    int* state) {
-  int index = 0;
-  for (struct StructDef* it = sem->struct_defs; it != def; it = it->next) index++;
-  if (state[index] == 2) return TRUE;
-  if (state[index] == 1)
+internal b8 sem_check_struct_layout(struct Semantic* sem, struct StructDef* def) {
+  if (def->layout_state == 2) return TRUE;
+  if (def->layout_state == 1)
     return sem_fail(sem, "recursive struct value layout: %s", def->name);
-  state[index] = 1;
+  def->layout_state = 1;
   for (int i = 0; i < def->field_count; i++) {
     struct StructField* field = &def->fields[i];
     if (field->type != TYPE_STRUCT) continue;
@@ -594,9 +855,9 @@ internal b8 sem_check_struct_layout(struct Semantic* sem, struct StructDef* def,
     struct StructDef* nested = sem_resolve_struct(sem,
       field->struct_name, field->struct_tagged);
     if (!nested) return FALSE;
-    if (!field->is_pointer && !sem_check_struct_layout(sem, nested, state)) return FALSE;
+    if (!field->is_pointer && !sem_check_struct_layout(sem, nested)) return FALSE;
   }
-  state[index] = 2;
+  def->layout_state = 2;
   return TRUE;
 }
 
@@ -801,16 +1062,86 @@ internal enum MathIntrinsic math_intrinsic_op(const char* name) {
   if (strcmp(name, "round") == 0) return MATH_ROUND;
   if (strcmp(name, "reciprocal_approx") == 0) return MATH_RECIPROCAL_APPROX;
   if (strcmp(name, "rsqrt_approx") == 0) return MATH_RSQRT_APPROX;
+  if (strcmp(name, "saturating_add") == 0) return MATH_SATURATING_ADD;
+  if (strcmp(name, "saturating_sub") == 0) return MATH_SATURATING_SUB;
+  if (strcmp(name, "rotate_left") == 0) return MATH_ROTATE_LEFT;
+  if (strcmp(name, "rotate_right") == 0) return MATH_ROTATE_RIGHT;
+  if (strcmp(name, "popcount") == 0) return MATH_POPCOUNT;
+  if (strcmp(name, "count_leading_zeros") == 0) return MATH_CLZ;
+  if (strcmp(name, "count_trailing_zeros") == 0) return MATH_CTZ;
+  if (strcmp(name, "reverse_bits") == 0) return MATH_BITREVERSE;
+  if (strcmp(name, "byte_swap") == 0) return MATH_BSWAP;
   return MATH_NONE;
+}
+
+internal b8 sem_check_saturating(struct Semantic* sem, struct Ast* call, enum MathIntrinsic op) {
+  if (call->call.arg_count != 2) return sem_fail(sem, "saturating arithmetic requires 2 arguments");
+  enum TypeKind types[2];
+  for (int i = 0; i < 2; i++) {
+    if (!sem_infer_expr(sem, call->call.args[i], &types[i])) return FALSE;
+    enum TypeKind element = type_is_vector(types[i]) ? type_vector_element(types[i]) : types[i];
+    if (!type_is_integer(element))
+      return sem_fail(sem, "saturating arithmetic requires integer scalars or vectors");
+  }
+  enum TypeKind type = types[0];
+  // A scalar integer literal may adopt the other scalar operand's type.
+  if (type_is_integer(types[1]) && call->call.args[0]->kind == AST_INT &&
+      call->call.args[1]->kind != AST_INT) type = types[1];
+  for (int i = 0; i < 2; i++) {
+    if (types[i] != type && !(type_is_integer(type) && call->call.args[i]->kind == AST_INT))
+      return sem_fail(sem, "saturating arithmetic requires identical integer operand types");
+    if (!sem_check_expr(sem, call->call.args[i], type)) return FALSE;
+  }
+  if (!call->call.signature) {
+    call->call.signature = sem_alloc(sem, sizeof(struct Ast));
+    if (!call->call.signature) return sem_fail(sem, "out of memory resolving saturating arithmetic");
+    call->call.signature->kind = AST_FUNCTION;
+  }
+  call->call.signature->function.return_type = type;
+  call->call.signature->function.nodiscard = TRUE;
+  call->call.math_intrinsic = op;
+  return TRUE;
+}
+
+internal b8 sem_check_rotate(struct Semantic* sem, struct Ast* call, enum MathIntrinsic op) {
+  if (call->call.arg_count != 2) return sem_fail(sem, "rotation requires 2 arguments");
+  enum TypeKind type, count;
+  if (!sem_infer_expr(sem, call->call.args[0], &type) ||
+      !sem_infer_expr(sem, call->call.args[1], &count)) return FALSE;
+  enum TypeKind element = type_is_vector(type) ? type_vector_element(type) : type;
+  enum TypeKind count_element = type_is_vector(count) ? type_vector_element(count) : count;
+  if (!type_is_integer(element) || !type_is_integer(count_element))
+    return sem_fail(sem, "rotation requires integer values and counts");
+  if (type_is_vector(count) && (!type_is_vector(type) ||
+      type_vector_lanes(type) != type_vector_lanes(count)))
+    return sem_fail(sem, "rotation counts require matching lane counts");
+  if (!sem_check_expr(sem, call->call.args[0], type) ||
+      !sem_check_expr(sem, call->call.args[1], count)) return FALSE;
+  if (!call->call.signature) {
+    call->call.signature = sem_alloc(sem, sizeof(struct Ast));
+    if (!call->call.signature) return sem_fail(sem, "out of memory resolving rotation");
+    call->call.signature->kind = AST_FUNCTION;
+  }
+  call->call.signature->function.return_type = type;
+  call->call.signature->function.nodiscard = TRUE;
+  call->call.math_intrinsic = op;
+  return TRUE;
 }
 
 internal b8 sem_check_math(struct Semantic* sem, struct Ast* call, enum MathIntrinsic op) {
   if (call->call.math_intrinsic) return TRUE;
+  if (op == MATH_ROTATE_LEFT || op == MATH_ROTATE_RIGHT)
+    return sem_check_rotate(sem, call, op);
+  if (op == MATH_SATURATING_ADD || op == MATH_SATURATING_SUB)
+    return sem_check_saturating(sem, call, op);
   if (call->call.arg_count != 1) return sem_fail(sem, "math intrinsic requires 1 argument");
   enum TypeKind type;
   if (!sem_infer_expr(sem, call->call.args[0], &type)) return FALSE;
   enum TypeKind element = type_is_vector(type) ? type_vector_element(type) : type;
-  if (op == MATH_RECIPROCAL_APPROX || op == MATH_RSQRT_APPROX) {
+  if (op == MATH_POPCOUNT || op == MATH_CLZ || op == MATH_CTZ ||
+      op == MATH_BITREVERSE || op == MATH_BSWAP) {
+    if (!type_is_integer(element)) return sem_fail(sem, "bit intrinsic requires integer scalars or vectors");
+  } else if (op == MATH_RECIPROCAL_APPROX || op == MATH_RSQRT_APPROX) {
     if (element != TYPE_R32) return sem_fail(sem, "approximate math requires f32 scalars or vectors");
   } else if (!type_is_float(element) && !(op == MATH_ABS && type_is_integer(element))) {
     return sem_fail(sem, "math intrinsic requires floating-point scalars or vectors (abs also accepts integers)");
@@ -885,8 +1216,347 @@ internal b8 sem_cpu_boundary_safe(struct Ast* fn) {
   return TRUE;
 }
 
+// Initially expose only scalar ABI classes with unambiguous native register
+// widths and raw pointers. Aggregate/vector ABI rules differ across targets.
+internal b8 sem_naked_abi_type(enum TypeKind type, i64 shape) {
+  return shape_is_pointer(shape) || (!shape && (type_is_float(type) ||
+    (type_is_integer(type) && type_width(type) >= 32)));
+}
+internal b8 sem_pointer_candidate(struct Semantic* sem, struct Ast* expr, b8* result);
+
+// Register aliases share a group, so fixed inputs, outputs and clobbers
+// cannot accidentally overlap. Stack/frame pointers are not exposed.
+internal int asm_register(const char* name, size_t len, unsigned* width) {
+  static const char* const regs[][2] = {
+    {"eax","rax"}, {"ebx","rbx"}, {"ecx","rcx"}, {"edx","rdx"},
+    {"esi","rsi"}, {"edi","rdi"}, {"r8d","r8"}, {"r9d","r9"},
+    {"r10d","r10"}, {"r11d","r11"}, {"r12d","r12"}, {"r13d","r13"},
+    {"r14d","r14"}, {"r15d","r15"}
+  };
+  for (int i = 0; i < 14; i++) for (int j = 0; j < 2; j++) {
+    if (strlen(regs[i][j]) == len && !strncmp(regs[i][j], name, len)) {
+      *width = j ? 64 : 32;
+      return i;
+    }
+  }
+  // XMM, YMM and ZMM names alias the same physical register.
+  static const char* const prefixes[] = {"xmm", "ymm", "zmm"};
+  for (int i = 0; i < 16; i++) for (int j = 0; j < 3; j++) {
+    char reg[8];
+    snprintf(reg, sizeof(reg), "%s%d", prefixes[j], i);
+    if (strlen(reg) == len && !strncmp(reg, name, len)) {
+      *width = 128u << j;
+      return 14 + i;
+    }
+  }
+  if (len == 2 && name[0] == 'k' && name[1] >= '0' && name[1] <= '7') {
+    *width = 0; // Mask register width is determined by operand type.
+    return 30 + name[1] - '0';
+  }
+  return -1;
+}
+
+// AArch64 W/X and S/D/Q/V aliases share physical register groups.
+// Exclude platform register x18 and frame/link/stack registers from bindings.
+internal int asm_arm_register(const char* name, size_t len, unsigned* width) {
+  if (len < 2 || len > 3) return -1;
+  if (len == 3 && name[1] == '0') return -1;
+  unsigned number = 0;
+  for (size_t i = 1; i < len; i++) {
+    if (name[i] < '0' || name[i] > '9') return -1;
+    number = number * 10 + (unsigned)(name[i] - '0');
+  }
+  if (name[0] == 'w' || name[0] == 'x') {
+    if (number >= 29 || number == 18) return -1;
+    *width = name[0] == 'w' ? 32 : 64;
+    return (int)number;
+  }
+  if (number >= 32) return -1;
+  switch (name[0]) {
+    case 's': *width = 32; break;
+    case 'd': *width = 64; break;
+    case 'q': *width = 128; break;
+    case 'v': *width = 0; break; // vector width determined by operand
+    default: return -1;
+  }
+  return 32 + (int)number;
+}
+
+internal unsigned asm_simd_width(enum TypeKind t) {
+  if (type_is_float(t)) return 128;
+  if (!type_is_vector(t) || type_is_mask(t)) return 0;
+  enum TypeKind element = type_vector_element(t);
+  unsigned width = type_is_float(element) ? (element == TYPE_R32 ? 32 : 64) : (unsigned)type_width(element);
+  width *= type_vector_lanes(t);
+  return width == 128 || width == 256 || width == 512 ||
+    (target_native_arch() == NATIVE_ARCH_ARM64 && width == 64) ? width : 0;
+}
+
+internal b8 sem_asm_width(struct Semantic* sem, unsigned width) {
+  if (target_native_arch() == NATIVE_ARCH_ARM64)
+    return width <= 128 ? TRUE : sem_fail(sem, "asm ARM64 SIMD registers require 64- or 128-bit vectors");
+  if (width <= (sem->asm_width & TARGET_ASM_WIDTH_MASK) || width <= 128) return TRUE;
+  return sem_fail(sem, width == 512 ? "asm 512-bit registers require AVX512F enabled" :
+                                      "asm 256-bit registers require AVX enabled");
+}
+
+internal b8 sem_asm_mask(struct Semantic* sem, enum TypeKind operand) {
+  if (target_native_arch() == NATIVE_ARCH_ARM64) return sem_fail(sem, "asm k mask registers are x86-64 only");
+  if (!type_is_mask(operand)) return sem_fail(sem, "asm k constraint requires a mask operand");
+  if ((sem->asm_width & TARGET_ASM_WIDTH_MASK) < 512)
+    return sem_fail(sem, "asm mask registers require AVX512F enabled");
+  if (type_vector_lanes(operand) > 16 && !(sem->asm_width & TARGET_ASM_BW))
+    return sem_fail(sem, "asm 32- and 64-lane mask registers require AVX512BW enabled");
+  return TRUE;
+}
+
+internal b8 sem_comptime(struct Semantic* sem, struct Ast* expr, enum TypeKind* result);
+internal u64 ct_convert(u64 bits, enum TypeKind from, enum TypeKind to);
+
+internal b8 sem_check_asm(struct Semantic* sem, struct Ast* call) {
+  if (sem->ct_frame) return sem_fail(sem, "inline assembly cannot execute at compile time");
+  b8 arm = target_native_arch() == NATIVE_ARCH_ARM64;
+  if (!arm && target_native_arch() != NATIVE_ARCH_X64)
+    return sem_fail(sem, "inline assembly requires native x86-64 or ARM64");
+  if (call->call.receiver || call->call.indirect)
+    return sem_fail(sem, "asm is not a method or callback");
+  if (call->call.assembly && call->call.assembly->constraints) return TRUE;
+  call->call.assembly = sem_alloc(sem, sizeof(struct AstAssembly));
+  if (!call->call.assembly) return sem_fail(sem, "out of memory resolving asm metadata");
+  enum TypeKind result = call->call.asm_type;
+  if (result != TYPE_VOID && !type_is_integer(result) && !asm_simd_width(result) && !type_is_mask(result))
+    return sem_fail(sem, "asm result must be an integer, floating scalar, 128-, 256-, or 512-bit numeric vector, mask, or void");
+  if (call->call.arg_count < 2 || call->call.args[0]->kind != AST_STRING ||
+      call->call.args[1]->kind != AST_STRING)
+    return sem_fail(sem, "asm requires literal instruction and constraint strings");
+  const char* constraints = call->call.args[1]->string_value;
+  int output_count = result != TYPE_VOID ? 1 : 0;
+  enum TypeKind outputs[8] = {result};
+  if (call->call.asm_outputs) {
+    // Output constraints are the leading contiguous group; destinations
+    // precede ordinary inputs in the source argument list.
+    const char* p = constraints;
+    while (*p == '=' || *p == '+') {
+      if (output_count == 8) return sem_fail(sem, "asm_outputs supports at most eight outputs");
+      size_t n = strcspn(p, ",");
+      if (n == 2 && p[1] == 'm') {
+        call->call.assembly->memory_outputs |= 1u << output_count;
+        if (*p == '+') call->call.assembly->readwrite_outputs |= 1u << output_count;
+      }
+      output_count++;
+      p += n;
+      if (*p) p++;
+    }
+    if (!output_count) return sem_fail(sem, "asm_outputs requires at least one output constraint");
+    if (call->call.arg_count - 2 < output_count) return sem_fail(sem, "asm constraint/input count mismatch");
+    for (int i = 0; i < output_count; i++) {
+      struct Ast* dest = call->call.args[i+2];
+      const char* name;
+      i64 shape;
+      if (!sem_pointer_expr(sem, dest, &outputs[i], &name, &shape)) return FALSE;
+      if (shape != ARRAY_RAW_POINTER || (!type_is_integer(outputs[i]) && !asm_simd_width(outputs[i]) && !type_is_mask(outputs[i])))
+        return sem_fail(sem, "asm output destination must be a raw pointer to an integer, floating scalar, or 128-, 256-, or 512-bit numeric vector, or mask");
+      if (type_is_mask(outputs[i]) && (call->call.assembly->memory_outputs & (1u << i)))
+        return sem_fail(sem, "asm memory outputs do not support masks");
+    }
+  }
+  int dest_count = call->call.asm_outputs ? output_count : 0;
+  int argc = call->call.arg_count - 2 - dest_count;
+  // The assembly metadata uses bit masks and bounded backend operand arrays.
+  if (argc < 0 || argc > 30 - dest_count) return sem_fail(sem, "too many assembly operands");
+  enum TypeKind* types = sem_alloc(sem, (size_t)(argc ? argc : 1) * sizeof(*types));
+  if (!types) return sem_fail(sem, "out of memory resolving asm");
+  // Classify memory operands before ordinary expression inference: an m
+  // operand denotes the address of a place, not its loaded value.
+  int constraint_index = 0;
+  for (const char* p = constraints; *p;) {
+    size_t n = strcspn(p, ",");
+    if (*p == '~') break;
+    int input = constraint_index++ - output_count;
+    if (input >= 0 && input < argc && n == 1 && *p == 'm')
+      call->call.assembly->memory_inputs |= 1u << input;
+    p += n;
+    if (*p) p++;
+  }
+  for (int i = 0; i < argc; i++) {
+    struct Ast* arg = call->call.args[i+2+dest_count];
+    if (call->call.assembly->memory_inputs & (1u << i)) {
+      const char* name;
+      i64 shape;
+      if (arg->kind != AST_IDENT && arg->kind != AST_INDEX && arg->kind != AST_FIELD)
+        return sem_fail(sem, "unsupported asm constraint operand: m requires an addressable place");
+      if (sem_const_root(sem, arg)) return sem_fail(sem, "asm m cannot address constant storage");
+      if (!sem_resolve_place(sem, arg, &types[i], &name, &shape)) return FALSE;
+      if (shape || (!type_is_integer(types[i]) && !asm_simd_width(types[i])))
+        return sem_fail(sem, "asm m requires a numeric scalar or supported numeric vector place");
+      continue;
+    }
+    b8 pointer;
+    if (!sem_pointer_candidate(sem, arg, &pointer)) return FALSE;
+    if (pointer) {
+      enum TypeKind t; const char* name; i64 shape;
+      if (arg->kind != AST_NULL && !sem_pointer_expr(sem, arg, &t, &name, &shape)) return FALSE;
+      types[i] = TYPE_INVALID;
+    } else {
+      if (!sem_infer_expr(sem, arg, &types[i])) return FALSE;
+      if (!type_is_integer(types[i]) && !asm_simd_width(types[i]) && !type_is_mask(types[i])) return sem_fail(sem, "asm inputs must be integer scalars, pointers, floating scalars, 128-, 256-, or 512-bit numeric vectors, or masks");
+      if (!sem_check_expr(sem, arg, types[i])) return FALSE;
+    }
+  }
+  sem->active_span = call->span;
+  int operands = 0, inputs = 0;
+  u64 used_regs = 0;
+  b8 clobbers = FALSE;
+  unsigned tied = 0;
+  for (const char* p = constraints; *p;) {
+    size_t n = strcspn(p, ",");
+    const char* c = p;
+    b8 output = operands < output_count && !clobbers;
+    b8 clobber = n >= 2 && c[0] == '~';
+    if (clobber) {
+      clobbers = TRUE;
+      c++; n--;
+    } else if (clobbers) return sem_fail(sem, "asm register clobbers must follow operands");
+    if (!clobber && output) {
+      if (!n || (*c != '=' && !(*c == '+' && call->call.asm_outputs && n == 2 && c[1] == 'm'))) return sem_fail(sem, "asm requires one output constraint first");
+      c++; n--;
+      if (n && *c == '&') { c++; n--; }
+    } else if (!clobber && inputs >= argc) return sem_fail(sem, "asm constraint/input count mismatch");
+    enum TypeKind operand = clobber ? TYPE_VOID : output ? outputs[operands] : types[inputs];
+    unsigned simd_width = asm_simd_width(operand);
+    unsigned width = operand == TYPE_INVALID ? 64 : type_is_integer(operand) ? (unsigned)type_width(operand) : 0;
+    if (!clobber && n == 1 && *c == 'm') {
+      if (output && !(call->call.assembly->memory_outputs & (1u << operands)))
+        return sem_fail(sem, "asm memory outputs require asm_outputs and a destination pointer");
+    } else if (!clobber && n == 1 && *c == 'r') {
+      if (!width) return sem_fail(sem, "asm r constraint requires an integer or pointer");
+      if (arm && width != 32 && width != 64) return sem_fail(sem, "asm ARM64 r constraint requires a 32- or 64-bit integer or pointer");
+    } else if (!clobber && !output && n == 1 && *c == 'i') {
+      struct Ast* arg = call->call.args[inputs+2+dest_count];
+      sem->active_span = arg->span;
+      if (!type_is_integer(operand))
+        return sem_fail(sem, "asm i constraint requires a compile-time integer scalar");
+      struct Ast folded = {0};
+      folded.kind = AST_COMPTIME;
+      folded.span = arg->span;
+      folded.comptime.operand = arg;
+      enum TypeKind immediate_type;
+      if (!sem_comptime(sem, &folded, &immediate_type)) return FALSE;
+      if (!type_is_integer(immediate_type))
+        return sem_fail(sem, "asm i constraint requires a compile-time integer scalar");
+      // LLVM prints integer immediates as signed values. Extend narrow
+      // operands according to their language type before printing, so e.g.
+      // (u8)255 becomes 255 rather than -1 in a wider instruction.
+      folded.comptime.bits = ct_convert(folded.comptime.bits, immediate_type, TYPE_U64);
+      folded.comptime.type = TYPE_U64;
+      types[inputs] = TYPE_U64;
+      *arg = folded;
+      sem->active_span = call->span;
+    } else if (!clobber && n == 1 && *c == 'k') {
+      if (!sem_asm_mask(sem, operand)) return FALSE;
+    } else if (!clobber && n == 1 && *c == 'w' && arm) {
+      if (!simd_width) return sem_fail(sem, "asm ARM64 w constraint requires a floating scalar or 64- or 128-bit numeric vector");
+      if (!sem_asm_width(sem, simd_width)) return FALSE;
+    } else if (!clobber && n == 1 && *c == 'x' && !arm) {
+      if (!simd_width) return sem_fail(sem, "asm x constraint requires a floating scalar or 128-, 256-, or 512-bit numeric vector");
+      if (!sem_asm_width(sem, simd_width)) return FALSE;
+    } else if (!clobber && !output && n == 1 && *c >= '0' && *c <= '9') {
+      unsigned index = (unsigned)(*c - '0');
+      if (index >= (unsigned)output_count || (call->call.assembly->memory_outputs & (1u << index)) || (tied & (1u << index)) || operand == TYPE_INVALID ||
+          (operand != outputs[index] && !(type_is_integer(operand) && type_is_integer(outputs[index]) && width == (unsigned)type_width(outputs[index]))))
+        return sem_fail(sem, "asm tied input must match an output type or integer width and may only be specified once per output");
+      tied |= 1u << index;
+    } else if (n >= 3 && c[0] == '{' && c[n-1] == '}') {
+      unsigned reg_width = 0;
+      int reg = arm ? asm_arm_register(c+1, n-2, &reg_width) : asm_register(c+1, n-2, &reg_width);
+      if (reg < 0) return sem_fail(sem, "unsupported asm register constraint");
+      if (arm) {
+        if (!clobber) {
+          b8 matches;
+          if (reg < 32) matches = reg_width == width;
+          else if (c[1] == 'v') matches = type_is_vector(operand) && !type_is_mask(operand) && (simd_width == 64 || simd_width == 128);
+          else if (c[1] == 's') matches = operand == TYPE_R32;
+          else if (c[1] == 'd') matches = operand == TYPE_R64 || (type_is_vector(operand) && simd_width == 64);
+          else matches = type_is_vector(operand) && simd_width == 128;
+          if (!matches) return sem_fail(sem, "asm fixed register width mismatch");
+        }
+      } else if (reg >= 30) {
+        if (!sem_asm_mask(sem, clobber ? type_mask(16) : operand)) return FALSE;
+      } else {
+        if (!clobber && (reg >= 14 ? simd_width != reg_width : reg_width != width)) return sem_fail(sem, "asm fixed register width mismatch");
+        if (reg >= 14 && !sem_asm_width(sem, reg_width)) return FALSE;
+      }
+      if (used_regs & (1ULL << reg)) return sem_fail(sem, "overlapping asm fixed register or clobber");
+      used_regs |= 1ULL << reg;
+    } else return sem_fail(sem, "unsupported asm constraint");
+    if (!clobber) { operands++; if (!output) inputs++; }
+    p += strcspn(p, ",");
+    if (*p && !*++p) return sem_fail(sem, "empty asm constraint");
+  }
+  if (inputs != argc || operands != argc + output_count)
+    return sem_fail(sem, "asm constraint/input count mismatch");
+  // Only register-result assembly can opt out of the sideeffect bit and
+  // memory barrier. Explicit memory constraints and pointer inputs are
+  // deliberately excluded in this first, narrow purity contract.
+  if (call->call.asm_pure) {
+    if (!output_count) return sem_fail(sem, "@pure asm requires at least one register output");
+    if (call->call.assembly->memory_inputs || call->call.assembly->memory_outputs)
+      return sem_fail(sem, "@pure asm does not support memory operands");
+    for (int i = 0; i < argc; i++) if (types[i] == TYPE_INVALID)
+      return sem_fail(sem, "@pure asm does not support pointer inputs");
+  }
+  // Flags remain conservatively clobbered even for pure arithmetic.
+  const char* tail = arm ? (call->call.asm_pure ? "~{cc}" : "~{memory},~{cc}")
+    : (call->call.asm_pure ? "~{flags},~{dirflag},~{fpsr}" : "~{memory},~{flags},~{dirflag},~{fpsr}");
+  size_t length = strlen(constraints) * 4 + 8 * 3 + strlen(tail) + 4;
+  char* combined = sem_alloc(sem, length);
+  if (!combined) return sem_fail(sem, "out of memory resolving asm constraints");
+  // LLVM indirect memory operands require *m and an elementtype attribute.
+  // A read/write memory output is represented by =*m plus an additional
+  // *m input at the end, preserving user-visible operand numbering.
+  char* write = combined;
+  const char* p = constraints;
+  while (*p && *p != '~') {
+    size_t n = strcspn(p, ",");
+    if (n == 1 && *p == 'm') { memcpy(write, "*m", 2); write += 2; }
+    else if (n == 2 && (p[0] == '=' || p[0] == '+') && p[1] == 'm') {
+      memcpy(write, "=*m", 3); write += 3;
+    } else if (p[n-1] == 'k' && (n == 1 || (n == 2 && p[0] == '=') ||
+               (n == 3 && p[0] == '=' && p[1] == '&'))) {
+      // LLVM's multi-character constraint ^Yk excludes k0 (unmasked).
+      memcpy(write, p, n-1); write += n-1;
+      memcpy(write, "^Yk", 3); write += 3;
+    } else { memcpy(write, p, n); write += n; }
+    *write++ = ',';
+    p += n;
+    if (*p) p++;
+  }
+  for (int i = 0; i < output_count; i++) if (call->call.assembly->readwrite_outputs & (1u << i)) {
+    memcpy(write, "*m,", 3); write += 3;
+  }
+  if (*p) { size_t n = strlen(p); memcpy(write, p, n); write += n; *write++ = ','; }
+  strcpy(write, tail);
+  if (!call->call.signature) {
+    call->call.signature = sem_alloc(sem, sizeof(struct Ast));
+    if (!call->call.signature) return sem_fail(sem, "out of memory resolving asm");
+    call->call.signature->kind = AST_FUNCTION;
+  }
+  call->call.signature->function.return_type = result;
+  call->call.signature->function.nodiscard = result != TYPE_VOID;
+  if (call->call.asm_outputs) {
+    call->call.assembly->output_types = sem_alloc(sem, (size_t)output_count * sizeof(*outputs));
+    if (!call->call.assembly->output_types) return sem_fail(sem, "out of memory resolving asm outputs");
+    memcpy(call->call.assembly->output_types, outputs, (size_t)output_count * sizeof(*outputs));
+    call->call.assembly->output_count = output_count;
+  }
+  call->call.assembly->arg_types = types;
+  call->call.assembly->constraints = combined;
+  return TRUE;
+}
+
 internal b8 sem_check_call(struct Semantic* sem, struct Ast* call) {
   sem->active_span = call->span;
+  if (call->call.asm_type) return sem_check_asm(sem, call);
   if (!call->call.receiver && !call->call.indirect) {
     enum AtomicOp op = atomic_op(call->call.callee);
     if (op) return sem_check_atomic(sem, call, op);
@@ -953,28 +1623,36 @@ internal b8 sem_check_call(struct Semantic* sem, struct Ast* call) {
       call->call.indirect = target;
       call->call.receiver = NULL;
     } else {
-      struct SemanticFunction* method = NULL;
-      for (int i = 0; i < sem->function_count; i++) {
-        struct Ast* candidate = sem->functions[i].declaration;
-        if (candidate->function.method_owner &&
-            strcmp(candidate->function.method_owner, name) == 0 &&
-            strcmp(candidate->function.method_name, call->call.callee) == 0) {
-          method = &sem->functions[i];
-          break;
+      struct Ast* method = owner->method_index ? sem_name_get(owner->method_index, call->call.callee) : NULL;
+      if (!owner->method_index && sem->function_count < SEM_NAME_INDEX_THRESHOLD) {
+        for (int i = 0; i < sem->function_count; i++) {
+          struct Ast* candidate = sem->functions[i].declaration;
+          if (candidate->function.method_owner &&
+              sem_name_equal(candidate->function.method_owner, name) &&
+              sem_name_equal(candidate->function.method_name, call->call.callee)) {
+            method = candidate;
+            break;
+          }
         }
       }
       if (!method) return sem_fail(sem, "unknown struct method: %s", call->call.callee);
-      if (call->call.arg_count >= 32) return sem_fail(sem, "too many method arguments");
+      if (call->call.arg_count == INT_MAX || (size_t)call->call.arg_count + 1 > SIZE_MAX / sizeof(struct Ast*))
+        return sem_fail(sem, "too many method arguments");
       struct Ast* address = sem_alloc(sem, sizeof(struct Ast));
+      if (!address) return sem_fail(sem, "out of memory lowering method receiver");
       address->kind = AST_UNARY;
       address->span = call->call.receiver->span;
       address->unary.op = UN_ADDRESS_OF;
       address->unary.operand = call->call.receiver;
-      memmove(call->call.args + 1, call->call.args,
-        (size_t)call->call.arg_count * sizeof(struct Ast*));
-      call->call.args[0] = address;
+      // Parsed argument arrays are exact-sized, including zero arguments.
+      struct Ast** args = sem_alloc(sem, ((size_t)call->call.arg_count + 1) * sizeof(*args));
+      if (!args) return sem_fail(sem, "out of memory lowering method arguments");
+      if (call->call.arg_count)
+        memcpy(args + 1, call->call.args, (size_t)call->call.arg_count * sizeof(*args));
+      args[0] = address;
+      call->call.args = args;
       call->call.arg_count++;
-      call->call.callee = (char*)method->name;
+      call->call.callee = method->function.name;
       call->call.receiver = NULL;
     }
   }
@@ -1032,6 +1710,7 @@ internal b8 sem_check_struct_expr(struct Semantic* sem, struct Ast* expr,
   }
   if (expr->kind == AST_COMPTIME) return sem_fold_aggregate(sem, expr, TYPE_STRUCT, expected_name, 0);
   if (expr->kind == AST_STRUCT_LITERAL) {
+    if (type_is_vector(expr->struct_literal.vector_type)) return sem_fail(sem, "incompatible struct types: vector is not a struct");
     if (expr->struct_literal.nominal_name &&
         strcmp(expr->struct_literal.nominal_name, expected_name) != 0)
       return sem_fail(sem, "incompatible struct types: expected %s, got %s",
@@ -1431,15 +2110,30 @@ internal u64 ct_convert(u64 bits, enum TypeKind from, enum TypeKind to) {
   return bits & ct_mask(to);
 }
 
-// Floating values use a double representation in the evaluator. r32 values
-// are rounded at each r32 operation, not merely at the final conversion.
-internal u64 ct_real_bits(double value) {
+// Scalar slots carry the exact native-width representation, including f32
+// NaN payloads. Conversion to a host floating value is for arithmetic only.
+internal u64 ct_float_bits(float value) {
+  u32 bits;
+  memcpy(&bits, &value, sizeof(bits));
+  return bits;
+}
+
+internal float ct_float(u64 bits) {
+  u32 raw = (u32)bits;
+  float value;
+  memcpy(&value, &raw, sizeof(value));
+  return value;
+}
+
+internal u64 ct_real_bits(double value, enum TypeKind type) {
+  if (type == TYPE_R32) return ct_float_bits((float)value);
   u64 bits;
   memcpy(&bits, &value, sizeof(bits));
   return bits;
 }
 
-internal double ct_real(u64 bits) {
+internal double ct_real(u64 bits, enum TypeKind type) {
+  if (type == TYPE_R32) return (double)ct_float(bits);
   double value;
   memcpy(&value, &bits, sizeof(value));
   return value;
@@ -1450,18 +2144,18 @@ internal b8 ct_convert_value(struct Semantic* sem, u64 bits, enum TypeKind from,
   if (from == to) { *out = bits; return TRUE; }
   if (type_is_float(to)) {
     if (type_is_float(from)) {
-      double value = ct_real(bits);
-      *out = ct_real_bits(to == TYPE_R32 ? (double)(float)value : value);
+      double value = ct_real(bits, from);
+      *out = ct_real_bits(value, to);
     } else {
       b8 negative = ct_negative(bits, from);
       u64 magnitude = negative ? (0ULL - bits) & ct_mask(from) : bits;
       double value = to == TYPE_R32 ? (double)(float)magnitude : (double)magnitude;
-      *out = ct_real_bits(negative ? -value : value);
+      *out = ct_real_bits(negative ? -value : value, to);
     }
     return TRUE;
   }
   if (type_is_float(from)) {
-    double value = ct_real(bits);
+    double value = ct_real(bits, from);
     double power = (double)(1ULL << (type_width(to) - 1));
     double minimum = type_is_signed(to) ? -power : 0.0;
     double maximum = type_is_signed(to) ? power : power * 2.0;
@@ -1485,6 +2179,8 @@ internal b8 ct_step(struct Semantic* sem, struct SourceSpan span) {
 
 internal b8 ct_call(struct Semantic* sem, struct Ast* expr, enum TypeKind expected, u64* out);
 internal b8 ct_call_impl(struct Semantic* sem, struct Ast* expr, enum TypeKind expected, u64* out, u64* aggregate);
+internal b8 ct_vector(struct Semantic* sem, struct Ast* expr, enum TypeKind type, u64* out);
+internal b8 ct_aggregate_type(enum TypeKind type) { return type == TYPE_STRUCT || type_is_vector(type); }
 internal b8 ct_eval(struct Semantic* sem, struct Ast* expr, enum TypeKind expected, u64* out);
 internal b8 ct_checked_expr(struct Semantic* sem, struct Ast* expr, enum TypeKind type, u64* out);
 internal b8 sem_check_stmt(struct Semantic* sem, struct Ast* stmt);
@@ -1498,19 +2194,10 @@ internal b8 ct_charge(struct Semantic* sem, u64 count) {
 
 internal u64* ct_alloc(struct Semantic* sem, u64 count) {
   if (!count || !ct_charge(sem, count)) return NULL;
-  struct CtAllocation* allocation = malloc(sizeof(*allocation) + (size_t)count * sizeof(u64));
-  if (!allocation) { sem_fail(sem, "out of memory creating comptime aggregate"); return NULL; }
-  allocation->next = *sem->ct_allocations;
-  *sem->ct_allocations = allocation;
-  return allocation->data;
-}
-
-internal void ct_free_allocations(struct CtAllocation* allocation) {
-  while (allocation) {
-    struct CtAllocation* next = allocation->next;
-    free(allocation);
-    allocation = next;
-  }
+  if (count > SIZE_MAX / sizeof(u64)) { sem_fail(sem, "out of memory creating comptime aggregate"); return NULL; }
+  u64* data = compiler_arena_alloc(sem->ct_allocations, (size_t)count * sizeof(u64), FALSE);
+  if (!data) sem_fail(sem, "out of memory creating comptime aggregate");
+  return data;
 }
 
 // Slots are evaluator scalar values, not target byte layout.
@@ -1531,7 +2218,8 @@ internal b8 ct_slots(struct Semantic* sem, enum TypeKind type, const char* name,
       if (slots > 100000 - count) return sem_fail(sem, "comptime aggregate exceeds slot limit");
       count += slots;
     }
-  } else if (!ct_type(type)) return sem_fail(sem, "comptime aggregate requires scalar fields or elements");
+  } else if (type_is_vector(type)) count = type_vector_lanes(type);
+  else if (!ct_type(type)) return sem_fail(sem, "comptime aggregate requires scalar fields or elements");
   if (!count || (length > 0 && (u64)length > 100000 / count)) return sem_fail(sem, "comptime aggregate exceeds slot limit");
   *out = count * (length > 0 ? (u64)length : 1);
   return TRUE;
@@ -1541,7 +2229,7 @@ internal b8 ct_place(struct Semantic* sem, struct Ast* expr, enum TypeKind* type
   if (!ct_step(sem, expr->span)) return FALSE;
   if (expr->kind == AST_IDENT) {
     struct SemanticLocal* local = sem_find_local(sem, expr->name);
-    if (!local || (!local->immutable && (!sem->ct_frame || local < sem->locals + sem->global_count)) || local->persistent || local->borrowed)
+    if (!local || (!local->immutable && (!sem->ct_frame || local->file_scope)) || local->persistent || local->borrowed)
       return sem_fail(sem, "comptime aggregate requires an automatic frame local");
     *type = local->type; *name = local->struct_name; *shape = local->array_length;
     *data = local->ct_data ? local->ct_data : &local->ct_bits;
@@ -1549,6 +2237,10 @@ internal b8 ct_place(struct Semantic* sem, struct Ast* expr, enum TypeKind* type
   }
   if (expr->kind == AST_INDEX) {
     if (!ct_place(sem, expr->index.base, type, name, shape, data)) return FALSE;
+    if (!*shape && type_is_vector(*type)) {
+      *shape = (i64)type_vector_lanes(*type);
+      *type = type_vector_element(*type);
+    }
     if (*shape <= 0) return sem_fail(sem, "comptime indexing requires an owned array");
     enum TypeKind index_type;
     u64 index, stride;
@@ -1563,14 +2255,16 @@ internal b8 ct_place(struct Semantic* sem, struct Ast* expr, enum TypeKind* type
     if (!ct_place(sem, expr->field.base, type, name, shape, data)) return FALSE;
     if (*type != TYPE_STRUCT || *shape) return sem_fail(sem, "comptime field requires a struct value");
     struct StructDef* def = sem_find_struct(sem, *name);
-    for (int i = 0; i < def->field_count; i++) {
+    struct StructField* member = sem_find_field(def, expr->field.field);
+    if (!member) return sem_fail(sem, "unknown comptime struct field");
+    for (int i = 0; i <= member - def->fields; i++) {
       struct StructField* field = &def->fields[i];
       struct StructDef* nested = field->type == TYPE_STRUCT ? sem_resolve_struct(sem, field->struct_name, field->struct_tagged) : NULL;
       if (field->type == TYPE_STRUCT && !nested) return FALSE;
       const char* field_name = nested ? nested->name : NULL;
       u64 slots;
       if (!ct_slots(sem, field->type, field_name, shape_pointer(field->is_pointer), &slots)) return FALSE;
-      if (strcmp(field->name, expr->field.field) == 0) {
+      if (field == member) {
         *type = field->type; *name = field_name; *shape = 0; return TRUE;
       }
       *data += slots;
@@ -1583,8 +2277,9 @@ internal b8 ct_place(struct Semantic* sem, struct Ast* expr, enum TypeKind* type
 internal b8 ct_aggregate(struct Semantic* sem, struct Ast* expr, enum TypeKind type, const char* name, i64 shape, u64* out) {
   u64 count;
   if (!ct_slots(sem, type, name, shape, &count) || !ct_charge(sem, count)) return FALSE;
+  if (!shape && type_is_vector(type)) return ct_vector(sem, expr, type, out);
   if (shape ? !sem_check_array_value(sem, expr, type, name, shape) : !sem_check_struct_expr(sem, expr, name)) return FALSE;
-  if (expr->kind == AST_CALL && expr->call.signature->function.return_shape == shape &&
+  if (expr->kind == AST_CALL && expr->call.signature && expr->call.signature->function.return_shape == shape &&
       expr->call.signature->function.return_type == type) {
     u64 ignored;
     return ct_call_impl(sem, expr, type, &ignored, out);
@@ -1601,11 +2296,11 @@ internal b8 ct_aggregate(struct Semantic* sem, struct Ast* expr, enum TypeKind t
     if (expr->kind == AST_ARRAY_LITERAL) {
       for (i64 i = 0; i < shape; i++) {
         struct Ast* item = expr->struct_literal.values[i];
-        if (!(type == TYPE_STRUCT ? ct_aggregate(sem, item, type, name, 0, out + i * stride)
+        if (!(ct_aggregate_type(type) ? ct_aggregate(sem, item, type, name, 0, out + i * stride)
                                   : ct_checked_expr(sem, item, type, out + i * stride))) return FALSE;
       }
     } else {
-      if (!(type == TYPE_STRUCT ? ct_aggregate(sem, expr, type, name, 0, out)
+      if (!(ct_aggregate_type(type) ? ct_aggregate(sem, expr, type, name, 0, out)
                                 : ct_checked_expr(sem, expr, type, out))) return FALSE;
       for (i64 i = 1; i < shape; i++) memcpy(out + i * stride, out, (size_t)stride * sizeof(u64));
     }
@@ -1621,44 +2316,53 @@ internal b8 ct_aggregate(struct Semantic* sem, struct Ast* expr, enum TypeKind t
       u64 slots;
       if (!nested || !ct_slots(sem, TYPE_STRUCT, nested->name, 0, &slots) || !ct_aggregate(sem, item, TYPE_STRUCT, nested->name, 0, out)) return FALSE;
       out += slots;
+    } else if (type_is_vector(field->type)) {
+      if (!ct_aggregate(sem, item, field->type, NULL, 0, out)) return FALSE;
+      out += type_vector_lanes(field->type);
     } else if (!ct_checked_expr(sem, item, field->type, out++)) return FALSE;
   }
   return TRUE;
 }
 
 
+// Intrinsics are fallbacks, just as in ordinary call resolution.
+internal b8 ct_simd_call(struct Semantic* sem, struct Ast* expr) {
+  const char* name = expr->call.callee;
+  if (expr->call.receiver || expr->call.indirect || !name ||
+      sem_find_function(sem, name) || sem_find_local(sem, name) ||
+      (sem->method_owner && sem_find_field(sem->method_owner, name))) return FALSE;
+  enum MathIntrinsic math = math_intrinsic_op(name);
+  return strcmp(name, "select") == 0 || strcmp(name, "shuffle") == 0 || vector_reduction_op(name) ||
+         (math >= MATH_SATURATING_ADD && math <= MATH_BSWAP) ||
+         (math >= MATH_SQRT && math <= MATH_ROUND) || strcmp(name, "fma") == 0;
+}
+
 internal b8 ct_call_target(struct Semantic* sem, struct Ast* expr) {
+  if (expr->call.asm_type) return sem_fail(sem, "inline assembly cannot execute at compile time");
   if (expr->call.receiver || expr->call.indirect || !expr->call.callee)
     return sem_fail(sem, "comptime requires direct scalar function calls");
   if (atomic_op(expr->call.callee)) return sem_fail(sem, "atomic operations cannot execute at compile time");
   struct SemanticFunction* target = sem_find_function(sem, expr->call.callee);
   if (!target && strcmp(expr->call.callee, "cpu_supports") == 0)
     return sem_fail(sem, "CPU feature queries cannot execute at compile time");
-  if (!target && strcmp(expr->call.callee, "select") == 0)
-    return sem_fail(sem, "vector selection cannot execute at compile time");
-  if (!target && strcmp(expr->call.callee, "shuffle") == 0)
-    return sem_fail(sem, "vector shuffle cannot execute at compile time");
-  if (!target && strcmp(expr->call.callee, "fma") == 0)
-    return sem_fail(sem, "fma cannot execute at compile time");
   if (!target && math_intrinsic_op(expr->call.callee))
     return sem_fail(sem, "math intrinsic cannot execute at compile time");
-  if (!target && vector_reduction_op(expr->call.callee))
-    return sem_fail(sem, "vector reduction cannot execute at compile time");
   if (!target && vector_memory_op(expr->call.callee))
     return sem_fail(sem, "vector memory operation cannot execute at compile time");
   if (!target || (sem_find_local(sem, expr->call.callee) &&
       type_is_callback(sem_find_local(sem, expr->call.callee)->type)))
     return sem_fail(sem, "comptime requires a defined Ultima function");
   struct Ast* fn = target->declaration;
+  if (fn->function.naked) return sem_fail(sem, "@naked functions cannot execute at compile time");
   if (fn->function.cpu_features) return sem_fail(sem, "@cpu functions cannot execute at compile time");
   if (!sem_resolve_signature(sem, fn)) return FALSE;
   if (!fn->function.body || fn->function.is_external || fn->function.method_owner)
     return sem_fail(sem, "comptime requires a defined Ultima function");
-  if (fn->function.return_shape < 0 || (!ct_type(fn->function.return_type) && fn->function.return_type != TYPE_STRUCT))
+  if (fn->function.return_shape < 0 || (!ct_type(fn->function.return_type) && !ct_aggregate_type(fn->function.return_type)))
     return sem_fail(sem, "comptime requires a scalar function result");
   for (int i = 0; i < fn->function.parameter_count; i++) {
     struct Parameter* param = &fn->function.parameters[i];
-    if (param->array_length || (!ct_type(param->type) && param->type != TYPE_STRUCT))
+    if (param->array_length || (!ct_type(param->type) && !ct_aggregate_type(param->type)))
       return sem_fail(sem, "comptime requires scalar function parameters or by-value structs");
   }
   return TRUE;
@@ -1670,9 +2374,14 @@ internal b8 ct_validate(struct Semantic* sem, struct Ast* expr) {
   switch (expr->kind) {
     case AST_INT: case AST_FLOAT: case AST_BOOL: case AST_CHAR: case AST_COMPTIME_VALUE:
       return TRUE;
+    case AST_STRUCT_LITERAL:
+      if (!type_is_vector(expr->struct_literal.vector_type)) return sem_fail(sem, "comptime aggregate literal requires a type");
+      for (int i = 0; i < expr->struct_literal.count; i++)
+        if (!ct_validate(sem, expr->struct_literal.values[i])) return FALSE;
+      return TRUE;
     case AST_IDENT: {
       struct SemanticLocal* local = sem_find_local(sem, expr->name);
-      if (!local || (!local->immutable && (!sem->ct_frame || local < sem->locals + sem->global_count)) || local->persistent || local->array_length || !ct_type(local->type))
+      if (!local || (!local->immutable && (!sem->ct_frame || local->file_scope)) || local->persistent || local->array_length || (!ct_type(local->type) && !type_is_vector(local->type)))
         return sem_fail(sem, "comptime currently requires constant expressions or scalar frame locals");
       return TRUE;
     }
@@ -1684,6 +2393,13 @@ internal b8 ct_validate(struct Semantic* sem, struct Ast* expr) {
         (expr->index.base->kind == AST_IDENT || ct_validate(sem, expr->index.base));
       return expr->field.base->kind == AST_IDENT || ct_validate(sem, expr->field.base);
     case AST_CALL:
+      if (ct_simd_call(sem, expr)) {
+        if (!sem_check_call(sem, expr)) return FALSE;
+        int count = expr->call.vector_shuffle_sources ? expr->call.vector_shuffle_sources : expr->call.arg_count;
+        for (int i = 0; i < count; i++)
+          if (!ct_validate(sem, expr->call.args[i])) return FALSE;
+        return TRUE;
+      }
       if (!ct_call_target(sem, expr)) return FALSE;
       {
         struct Ast* fn = sem_find_function(sem, expr->call.callee)->declaration;
@@ -1699,8 +2415,8 @@ internal b8 ct_validate(struct Semantic* sem, struct Ast* expr) {
       return ct_validate(sem, expr->comptime.operand);
     case AST_CAST:
       if (expr->type_expr.reinterpret_bits)
-        return sem_fail(sem, "bitcast cannot execute at compile time");
-      if (expr->type_expr.shape || (!type_is_numeric(expr->type_expr.type) && !type_is_enum(expr->type_expr.type)))
+        return sem_check_bitcast(sem, expr) && ct_validate(sem, expr->type_expr.operand);
+      if (expr->type_expr.shape || (!type_is_numeric(expr->type_expr.type) && !type_is_enum(expr->type_expr.type) && !type_is_vector(expr->type_expr.type)))
         return sem_fail(sem, "comptime currently supports only numeric casts");
       return ct_validate(sem, expr->type_expr.operand);
     case AST_UNARY:
@@ -1719,7 +2435,7 @@ internal b8 ct_binary(struct Semantic* sem, enum BinaryOp op, enum TypeKind actu
                        u64 a, u64 b, u64* out) {
   u64 bits;
   if (type_is_float(actual)) {
-    double x = ct_real(a), y = ct_real(b);
+    double x = ct_real(a, actual), y = ct_real(b, actual);
     if (sem_comparison(op)) {
       switch (op) {
         case BIN_EQUAL: *out = x == y; break;
@@ -1754,8 +2470,7 @@ internal b8 ct_binary(struct Semantic* sem, enum BinaryOp op, enum TypeKind actu
       }
       value = rounded;
     }
-    *out = ct_real_bits(value);
-    return TRUE;
+    return ct_convert_value(sem, ct_real_bits(value, actual), actual, expected, out);
   }
   u64 mask = ct_mask(actual);
   int width = ct_width(actual);
@@ -1805,6 +2520,105 @@ internal b8 ct_binary(struct Semantic* sem, enum BinaryOp op, enum TypeKind actu
   return TRUE;
 }
 
+// Native compilation only: host and target byte order agree. Serialize lane
+// bits explicitly so changing lane widths never performs a floating conversion.
+internal b8 ct_bitcast(struct Semantic* sem, struct Ast* expr, u64* out) {
+  if (!sem_check_bitcast(sem, expr)) return FALSE;
+  struct Ast* operand = expr->type_expr.operand;
+  enum TypeKind source, target = expr->type_expr.type;
+  if (!sem_infer_expr(sem, operand, &source)) return FALSE;
+  u64 values[64];
+  unsigned in_lanes = type_is_vector(source) ? type_vector_lanes(source) : 1;
+  unsigned out_lanes = type_is_vector(target) ? type_vector_lanes(target) : 1;
+  unsigned in_bytes = bitcast_width(source) / in_lanes / 8;
+  unsigned out_bytes = bitcast_width(target) / out_lanes / 8;
+  if (type_is_vector(source)) {
+    if (!ct_aggregate(sem, operand, source, NULL, 0, values)) return FALSE;
+  } else if (!ct_checked_expr(sem, operand, source, values)) return FALSE;
+  sem->active_span = expr->span;
+  if (!ct_charge(sem, in_lanes + out_lanes)) return FALSE;
+  u8 bytes[64];
+  u16 one = 1;
+  u8 first;
+  memcpy(&first, &one, 1);
+  b8 little = first != 0;
+  for (unsigned i = 0; i < in_lanes; i++)
+    for (unsigned j = 0; j < in_bytes; j++) {
+      unsigned shift = 8 * (little ? j : in_bytes - 1 - j);
+      bytes[i * in_bytes + j] = (u8)(values[i] >> shift);
+    }
+  for (unsigned i = 0; i < out_lanes; i++) {
+    u64 bits = 0;
+    for (unsigned j = 0; j < out_bytes; j++) {
+      unsigned shift = 8 * (little ? j : out_bytes - 1 - j);
+      bits |= (u64)bytes[i * out_bytes + j] << shift;
+    }
+    out[i] = bits;
+  }
+  return TRUE;
+}
+
+// Vector values use the same scalar slots and rounding rules as ordinary values.
+internal b8 ct_vector(struct Semantic* sem, struct Ast* expr, enum TypeKind type, u64* out) {
+  if (!ct_step(sem, expr->span) || !sem_check_expr(sem, expr, type)) return FALSE;
+  unsigned lanes = type_vector_lanes(type);
+  enum TypeKind element = type_vector_element(type);
+  if (expr->kind == AST_STRUCT_LITERAL) {
+    for (unsigned i = 0; i < lanes; i++)
+      if (!ct_checked_expr(sem, expr->struct_literal.values[i], element, out + i)) return FALSE;
+    return TRUE;
+  }
+  if (expr->kind == AST_IDENT || expr->kind == AST_INDEX || expr->kind == AST_FIELD) {
+    enum TypeKind actual; const char* name; i64 shape; u64* data;
+    if (!ct_place(sem, expr, &actual, &name, &shape, &data)) return FALSE;
+    if (actual != type || shape) return sem_fail(sem, "incompatible comptime vector value");
+    memcpy(out, data, lanes * sizeof(u64)); return TRUE;
+  }
+  if (expr->kind == AST_CALL) {
+    u64 ignored;
+    return ct_call_impl(sem, expr, type, &ignored, out);
+  }
+  if (expr->kind == AST_CAST) {
+    if (expr->type_expr.reinterpret_bits) return ct_bitcast(sem, expr, out);
+    struct Ast* operand = expr->type_expr.operand;
+    enum TypeKind source;
+    if (!sem_infer_expr(sem, operand, &source)) return FALSE;
+    u64 values[64];
+    if (type_is_vector(source)) {
+      if (!ct_aggregate(sem, operand, source, NULL, 0, values)) return FALSE;
+      source = type_vector_element(source);
+    } else {
+      if (!ct_checked_expr(sem, operand, source, values)) return FALSE;
+      for (unsigned i = 1; i < lanes; i++) values[i] = values[0];
+    }
+    for (unsigned i = 0; i < lanes; i++)
+      if (!ct_convert_value(sem, values[i], source, element, out + i)) return FALSE;
+    return TRUE;
+  }
+  if (expr->kind == AST_UNARY && type_is_mask(type) && expr->unary.op == UN_LOGICAL_NOT) {
+    if (!ct_aggregate(sem, expr->unary.operand, type, NULL, 0, out)) return FALSE;
+    for (unsigned i = 0; i < lanes; i++) out[i] = !out[i];
+    return TRUE;
+  }
+  if (expr->kind == AST_BINARY) {
+    enum TypeKind left, right;
+    u64 a[64], b[64];
+    if (!sem_infer_expr(sem, expr->binary.left, &left) || !sem_infer_expr(sem, expr->binary.right, &right)) return FALSE;
+    if (!ct_aggregate(sem, expr->binary.left, left, NULL, 0, a)) return FALSE;
+    if (type_is_vector(right)) {
+      if (!ct_aggregate(sem, expr->binary.right, right, NULL, 0, b)) return FALSE;
+      right = type_vector_element(right);
+    } else {
+      if (!ct_checked_expr(sem, expr->binary.right, right, b)) return FALSE;
+      for (unsigned i = 1; i < lanes; i++) b[i] = b[0];
+    }
+    for (unsigned i = 0; i < lanes; i++)
+      if (!ct_binary(sem, expr->binary.op, type_vector_element(left), right, element, a[i], b[i], out + i)) return FALSE;
+    return TRUE;
+  }
+  return sem_fail(sem, "unsupported comptime vector expression");
+}
+
 internal b8 ct_eval(struct Semantic* sem, struct Ast* expr, enum TypeKind expected, u64* out) {
   if (!ct_step(sem, expr->span)) return FALSE;
   if (!ct_type(expected)) {
@@ -1818,17 +2632,17 @@ internal b8 ct_eval(struct Semantic* sem, struct Ast* expr, enum TypeKind expect
       if (type_is_float(expected)) {
         double value = expected == TYPE_R32 ? (double)(float)expr->integer_magnitude
                                            : (double)expr->integer_magnitude;
-        *out = ct_real_bits(expr->integer_negative ? -value : value);
+        *out = ct_real_bits(expr->integer_negative ? -value : value, expected);
         return TRUE;
       }
       bits = expr->integer_negative ? 0ULL - expr->integer_magnitude : expr->integer_magnitude;
       break;
     case AST_FLOAT:
-      *out = ct_real_bits(expected == TYPE_R32 ? (double)(float)expr->float_value : expr->float_value);
+      *out = ct_real_bits(expr->float_value, expected);
       return TRUE;
     case AST_IDENT: {
       struct SemanticLocal* local = sem_find_local(sem, expr->name);
-      if (!local || (!local->immutable && (!sem->ct_frame || local < sem->locals + sem->global_count)) || local->persistent || local->array_length || !ct_type(local->type))
+      if (!local || (!local->immutable && (!sem->ct_frame || local->file_scope)) || local->persistent || local->array_length || !ct_type(local->type))
         return sem_fail(sem, "comptime cannot access runtime memory");
       return ct_convert_value(sem, local->ct_bits, local->type, expected, out);
     }
@@ -1851,9 +2665,9 @@ internal b8 ct_eval(struct Semantic* sem, struct Ast* expr, enum TypeKind expect
     case AST_COMPTIME_VALUE:
       return ct_convert_value(sem, expr->comptime.bits, expr->comptime.type, expected, out);
     case AST_CAST:
-      if (expr->type_expr.reinterpret_bits)
-        return sem_fail(sem, "bitcast cannot execute at compile time");
       actual = expr->type_expr.type;
+      if (expr->type_expr.reinterpret_bits)
+        return ct_bitcast(sem, expr, &bits) && ct_convert_value(sem, bits, actual, expected, out);
       if (!sem_infer_expr(sem, expr->type_expr.operand, &left_type) ||
           !ct_eval(sem, expr->type_expr.operand, left_type, &a)) return FALSE;
       sem->active_span = expr->span;
@@ -1864,7 +2678,7 @@ internal b8 ct_eval(struct Semantic* sem, struct Ast* expr, enum TypeKind expect
       if (expr->unary.op == UN_BIT_NOT && !sem_infer_expr(sem, expr, &actual)) return FALSE;
       if (!ct_eval(sem, expr->unary.operand, actual, &a)) return FALSE;
       if (type_is_float(actual)) {
-        *out = ct_real_bits(-ct_real(a));
+        *out = a ^ (1ULL << (actual == TYPE_R32 ? 31 : 63));
         return TRUE;
       }
       if (expr->unary.op == UN_NEGATE) bits = 0ULL - a;
@@ -1912,7 +2726,7 @@ internal b8 ct_checked_expr(struct Semantic* sem, struct Ast* expr,
 
 // Const uses the same bounded evaluation engine as explicit comptime. A
 // declaration cannot capture mutable locals, even in a comptime call frame.
-internal struct Ast* ct_materialize(struct Semantic* sem, struct SourceSpan span, enum TypeKind type, const char* name, i64 shape, u64** data);
+internal struct Ast* ct_materialize(struct Semantic* sem, struct SourceSpan span, enum TypeKind type, const char* name, i64 shape, u64** data, struct Ast* root);
 
 internal b8 sem_const_decl(struct Semantic* sem, struct Ast* stmt) {
   struct Ast* expr = stmt->var_decl.value;
@@ -1920,9 +2734,12 @@ internal b8 sem_const_decl(struct Semantic* sem, struct Ast* stmt) {
   u64 budget = 100000, bits = 0;
   u64* previous_steps = sem->ct_steps;
   b8 previous_frame = sem->ct_frame;
-  struct CtAllocation* allocations = NULL;
-  struct CtAllocation** previous_allocations = sem->ct_allocations;
-  if (!previous_steps) { sem->ct_steps = &budget; sem->ct_allocations = &allocations; }
+  struct CompilerArenaMark mark = compiler_arena_mark(sem->ct_scratch);
+  struct CompilerArena* previous_allocations = sem->ct_allocations;
+  if (!previous_steps) {
+    sem->ct_steps = &budget; sem->ct_allocations = sem->ct_scratch;
+    if (profile_observer) profile_observer(TRUE, 0);
+  }
   sem->ct_frame = FALSE;
   i64 length = stmt->var_decl.length;
   const char* name = NULL;
@@ -1948,7 +2765,7 @@ internal b8 sem_const_decl(struct Semantic* sem, struct Ast* stmt) {
         valid = sem_check_call(sem, operand);
         if (valid) {
           struct Ast* fn = operand->call.signature;
-          if (fn->function.return_shape > 0 || fn->function.return_type == TYPE_STRUCT) {
+          if (fn->function.return_shape > 0 || ct_aggregate_type(fn->function.return_type)) {
             type = fn->function.return_type; length = fn->function.return_shape;
             if (type == TYPE_STRUCT) {
               struct StructDef* def = sem_resolve_struct(sem, fn->function.return_struct_name, fn->function.return_struct_tagged);
@@ -1961,12 +2778,15 @@ internal b8 sem_const_decl(struct Semantic* sem, struct Ast* stmt) {
       } else if (sem_const_root(sem, operand)) {
         enum TypeKind actual; i64 shape; const char* actual_name;
         valid = sem_resolve_place(sem, operand, &actual, &actual_name, &shape);
-        if (valid && (shape > 0 || actual == TYPE_STRUCT)) {
+        if (valid && (shape > 0 || ct_aggregate_type(actual))) {
           type = actual; length = shape; name = actual_name;
         }
       }
     }
-    if (valid && (length > 0 || type == TYPE_STRUCT)) {
+    if (valid && type == TYPE_INVALID) {
+      valid = ct_validate(sem, expr) && sem_infer_expr(sem, expr, &type);
+    }
+    if (valid && (length > 0 || ct_aggregate_type(type))) {
       u64 count;
       valid = sem_check_array_size(sem, type, name, length) && ct_slots(sem, type, name, length, &count);
       u64* data = valid ? ct_alloc(sem, count) : NULL;
@@ -1974,13 +2794,14 @@ internal b8 sem_const_decl(struct Semantic* sem, struct Ast* stmt) {
       valid = data && ct_aggregate(sem, operand, type, name, length, data);
       if (valid) {
         u64* cursor = data;
-        struct Ast* folded = ct_materialize(sem, stmt->span, type, name, length, &cursor);
+        struct Ast temporary = {0};
+        struct Ast* folded = ct_materialize(sem, stmt->span, type, name, length, &cursor, &temporary);
         u64* saved = folded ? sem_alloc(sem, (size_t)count * sizeof(u64)) : NULL;
         if (!saved) valid = sem_fail(sem, "out of memory materializing const aggregate");
         else {
           memcpy(saved, data, (size_t)count * sizeof(u64));
           stmt->var_decl.constant_data = saved;
-          *expr = *folded; sem_release(sem, folded);
+          *expr = *folded;
         }
       }
     } else if (valid) {
@@ -1993,11 +2814,12 @@ internal b8 sem_const_decl(struct Semantic* sem, struct Ast* stmt) {
   sem->ct_frame = previous_frame;
   sem->ct_steps = previous_steps;
   sem->ct_allocations = previous_allocations;
-  ct_free_allocations(allocations);
+  if (!previous_steps) compiler_arena_rewind(sem->ct_scratch, mark);
+  if (!previous_steps && profile_observer) profile_observer(FALSE, 100000 - budget);
   if (!valid) return FALSE;
   sem->active_span = stmt->span;
   if (!sem_add_local(sem, stmt->var_decl.name, type)) return FALSE;
-  struct SemanticLocal* local = &sem->locals[sem->locals_count - 1];
+  struct SemanticLocal* local = sem_local_at(sem, sem->locals_count - 1);
   local->immutable = TRUE;
   local->ct_bits = bits;
   stmt->var_decl.type = type;
@@ -2029,7 +2851,7 @@ internal b8 ct_scoped_stmt(struct Semantic* sem, struct Ast* stmt, enum CtFlow* 
   int count = sem->locals_count, start = sem->scope_start;
   sem->scope_start = count;
   b8 valid = ct_stmt(sem, stmt, flow, out);
-  sem->locals_count = count;
+  sem_restore_locals(sem, count);
   sem->scope_start = start;
   return valid;
 }
@@ -2038,7 +2860,7 @@ internal b8 ct_assign(struct Semantic* sem, struct Ast* stmt) {
   struct SemanticLocal* local = sem_find_local(sem, stmt->assign.name);
   if (local && local->immutable)
     return sem_fail(sem, "cannot modify constant: %s", local->name);
-  if (local && local->ct_data && local >= sem->locals + sem->global_count && !local->persistent && !local->borrowed) {
+  if (local && local->ct_data && !local->file_scope && !local->persistent && !local->borrowed) {
     if (stmt->assign.op != ASSIGN_SET) return sem_fail(sem, "comptime aggregate assignment requires '='");
     u64 count;
     if (!ct_slots(sem, local->type, local->struct_name, local->array_length, &count)) return FALSE;
@@ -2047,7 +2869,7 @@ internal b8 ct_assign(struct Semantic* sem, struct Ast* stmt) {
     memcpy(local->ct_data, tmp, (size_t)count * sizeof(u64));
     return TRUE;
   }
-  if (!local || local < sem->locals + sem->global_count || local->persistent ||
+  if (!local || local->file_scope || local->persistent ||
       local->array_length || !ct_type(local->type))
     return sem_fail(sem, "comptime assignment requires a mutable scalar frame local");
   if (!sem_check_stmt(sem, stmt)) return FALSE;
@@ -2057,7 +2879,7 @@ internal b8 ct_assign(struct Semantic* sem, struct Ast* stmt) {
   if (assign_is_shift(op) && !sem_infer_expr(sem, stmt->assign.value, &amount_type)) return FALSE;
   if (stmt->assign.value) {
     if (!ct_checked_expr(sem, stmt->assign.value, amount_type, &amount)) return FALSE;
-  } else amount = type_is_float(type) ? ct_real_bits(1.0) : 1;
+  } else amount = type_is_float(type) ? ct_real_bits(1.0, type) : 1;
   sem->active_span = stmt->span;
   if (op == ASSIGN_SET) {
     local->ct_bits = amount;
@@ -2109,7 +2931,7 @@ internal b8 ct_loop(struct Semantic* sem, struct Ast* stmt, enum CtFlow* flow, u
       valid = ct_stmt(sem, stmt->for_stmt.increment, flow, out);
   }
   sem->loop_depth--;
-  sem->locals_count = count;
+  sem_restore_locals(sem, count);
   sem->scope_start = start;
   return valid;
 }
@@ -2126,20 +2948,28 @@ internal b8 ct_stmt(struct Semantic* sem, struct Ast* stmt, enum CtFlow* flow, u
       *flow = CT_RETURN;
       return TRUE;
     case AST_VAR_DECL: {
+      if (type_is_vector(stmt->var_decl.type) && !stmt->persistent_storage) {
+        enum TypeKind type = stmt->var_decl.type;
+        u64* data = ct_alloc(sem, type_vector_lanes(type));
+        if (!data || !ct_aggregate(sem, stmt->var_decl.value, type, NULL, 0, data) ||
+            !sem_add_local(sem, stmt->var_decl.name, type)) return FALSE;
+        sem_local_at(sem, sem->locals_count - 1)->ct_data = data;
+        return TRUE;
+      }
       if (stmt->persistent_storage || !ct_type(stmt->var_decl.type))
         return sem_fail(sem, "comptime requires nonpersistent scalar locals");
       u64 bits;
       if (!ct_checked_expr(sem, stmt->var_decl.value, stmt->var_decl.type, &bits) ||
           !sem_add_local(sem, stmt->var_decl.name, stmt->var_decl.type)) return FALSE;
-      sem->locals[sem->locals_count - 1].ct_bits = bits;
+      sem_local_at(sem, sem->locals_count - 1)->ct_bits = bits;
       return TRUE;
     }
     case AST_ARRAY_DECL: case AST_STRUCT_VAR_DECL: {
       if (stmt->persistent_storage) return sem_fail(sem, "comptime requires nonpersistent aggregate locals");
       int before = sem->locals_count;
       if (!sem_check_stmt(sem, stmt)) return FALSE;
-      struct SemanticLocal local = sem->locals[before];
-      sem->locals_count = before;
+      struct SemanticLocal local = *sem_local_at(sem, before);
+      sem_restore_locals(sem, before);
       u64 count;
       if (!ct_slots(sem, local.type, local.struct_name, local.array_length, &count)) return FALSE;
       local.ct_data = ct_alloc(sem, count);
@@ -2159,7 +2989,10 @@ internal b8 ct_stmt(struct Semantic* sem, struct Ast* stmt, enum CtFlow* flow, u
         literal.struct_literal.count = stmt->struct_var.value_count;
       }
       if (!ct_aggregate(sem, init ? init : &literal, local.type, local.struct_name, local.array_length, local.ct_data)) return FALSE;
-      sem->locals[sem->locals_count++] = local;
+      if (!sem_add_local(sem, local.name, local.type)) return FALSE;
+      struct SemanticLocal* installed = sem_local_at(sem, sem->locals_count - 1);
+      local.previous = installed->previous;
+      *installed = local;
       return TRUE;
     }
     case AST_INDEX_ASSIGN: case AST_FIELD_ASSIGN: {
@@ -2174,7 +3007,7 @@ internal b8 ct_stmt(struct Semantic* sem, struct Ast* stmt, enum CtFlow* flow, u
       }
       enum TypeKind type; const char* name; i64 shape; u64* data;
       if (!sem_check_stmt(sem, stmt) || !ct_place(sem, &target, &type, &name, &shape, &data)) return FALSE;
-      if (type == TYPE_STRUCT) {
+      if (ct_aggregate_type(type)) {
         u64 count;
         if (!ct_slots(sem, type, name, shape, &count)) return FALSE;
         u64* tmp = ct_alloc(sem, count);
@@ -2208,13 +3041,222 @@ internal b8 ct_stmt(struct Semantic* sem, struct Ast* stmt, enum CtFlow* flow, u
       b8 valid = TRUE;
       for (int i = 0; i < stmt->block.count && valid && *flow == CT_NORMAL; i++)
         valid = ct_stmt(sem, stmt->block.statements[i], flow, out);
-      sem->locals_count = count;
+      sem_restore_locals(sem, count);
       sem->scope_start = start;
       return valid;
     }
+    case AST_CALL:
+      if (stmt->call.asm_type) return sem_fail(sem, "inline assembly cannot execute at compile time");
+      return sem_fail(sem, "unsupported statement in comptime function");
     default:
       return sem_fail(sem, "unsupported statement in comptime function");
   }
+}
+
+// Work in unsigned bit patterns, including at the signed 64-bit limits.
+internal u64 ct_integer_intrinsic_lane(enum MathIntrinsic op, enum TypeKind type, u64 a, u64 b) {
+  unsigned width = (unsigned)ct_width(type);
+  u64 mask = ct_mask(type), sign = 1ULL << (width - 1);
+  a &= mask;
+  switch (op) {
+    case MATH_SATURATING_ADD: case MATH_SATURATING_SUB: {
+      b &= mask;
+      b8 add = op == MATH_SATURATING_ADD;
+      if (!type_is_signed(type)) {
+        if (add) return b > mask - a ? mask : a + b;
+        return b > a ? 0 : a - b;
+      }
+      u64 result = (add ? a + b : a - b) & mask;
+      b8 overflow = add ? !((a ^ b) & sign) && !!((a ^ result) & sign)
+                        : !!((a ^ b) & sign) && !!((a ^ result) & sign);
+      return overflow ? (a & sign ? sign : sign - 1) : result;
+    }
+    case MATH_ROTATE_LEFT: case MATH_ROTATE_RIGHT: {
+      unsigned count = (unsigned)(b & (width - 1));
+      if (!count) return a;
+      if (op == MATH_ROTATE_RIGHT) count = width - count;
+      return ((a << count) | (a >> (width - count))) & mask;
+    }
+    case MATH_POPCOUNT: {
+      u64 count = 0;
+      while (a) { a &= a - 1; count++; }
+      return count;
+    }
+    case MATH_CLZ: {
+      unsigned count = 0;
+      while (count < width && !(a & (sign >> count))) count++;
+      return count;
+    }
+    case MATH_CTZ: {
+      unsigned count = 0;
+      while (count < width && !(a & (1ULL << count))) count++;
+      return count;
+    }
+    case MATH_BITREVERSE: {
+      u64 result = 0;
+      for (unsigned i = 0; i < width; i++) { result = (result << 1) | (a & 1); a >>= 1; }
+      return result;
+    }
+    case MATH_BSWAP: {
+      u64 result = 0;
+      for (unsigned i = 0; i < width; i += 8) { result = (result << 8) | (a & 255); a >>= 8; }
+      return result;
+    }
+    default: return 0; // Only validated integer intrinsics reach this helper.
+  }
+}
+
+internal b8 ct_integer_intrinsic(struct Semantic* sem, struct Ast* expr, enum TypeKind expected, u64* out, u64* aggregate) {
+  enum MathIntrinsic op = expr->call.math_intrinsic;
+  enum TypeKind result = expr->call.signature->function.return_type;
+  b8 vector = type_is_vector(result);
+  if (!!aggregate != !!vector) return sem_fail(sem, "comptime integer intrinsic requires matching result context");
+  enum TypeKind element = vector ? type_vector_element(result) : result;
+  unsigned lanes = vector ? type_vector_lanes(result) : 1;
+  u64 a[64], b[64] = {0};
+  if (vector) {
+    if (!ct_aggregate(sem, expr->call.args[0], result, NULL, 0, a)) return FALSE;
+  } else if (!ct_checked_expr(sem, expr->call.args[0], result, a)) return FALSE;
+  if (expr->call.arg_count == 2) {
+    enum TypeKind count = result;
+    if ((op == MATH_ROTATE_LEFT || op == MATH_ROTATE_RIGHT) &&
+        !sem_infer_expr(sem, expr->call.args[1], &count)) return FALSE;
+    if (type_is_vector(count)) {
+      if (!ct_aggregate(sem, expr->call.args[1], count, NULL, 0, b)) return FALSE;
+    } else {
+      if (!ct_checked_expr(sem, expr->call.args[1], count, b)) return FALSE;
+      for (unsigned i = 1; i < lanes; i++) b[i] = b[0];
+    }
+  }
+  sem->active_span = expr->span;
+  if (!ct_charge(sem, lanes)) return FALSE;
+  for (unsigned i = 0; i < lanes; i++) a[i] = ct_integer_intrinsic_lane(op, element, a[i], b[i]);
+  if (vector) { memcpy(aggregate, a, lanes * sizeof(u64)); return TRUE; }
+  return ct_convert_value(sem, a[0], result, expected, out);
+}
+
+// Use the precision-specific C math entry points, especially fmaf: a
+// double FMA followed by a float conversion can round twice. No approximate
+// hardware operations are evaluated here.
+internal b8 ct_precise_math(struct Semantic* sem, struct Ast* expr, enum TypeKind expected, u64* out, u64* aggregate) {
+  enum TypeKind result = expr->call.signature->function.return_type;
+  b8 vector = type_is_vector(result);
+  if (!!aggregate != !!vector) return sem_fail(sem, "comptime math intrinsic requires matching result context");
+  enum TypeKind element = vector ? type_vector_element(result) : result;
+  unsigned lanes = vector ? type_vector_lanes(result) : 1;
+  u64 args[3][64];
+  for (int j = 0; j < expr->call.arg_count; j++) {
+    if (vector) {
+      if (!ct_aggregate(sem, expr->call.args[j], result, NULL, 0, args[j])) return FALSE;
+    } else if (!ct_checked_expr(sem, expr->call.args[j], result, args[j])) return FALSE;
+  }
+  sem->active_span = expr->span;
+  if (!ct_charge(sem, lanes)) return FALSE;
+  for (unsigned i = 0; i < lanes; i++) {
+    u64 bits = args[0][i];
+    enum MathIntrinsic op = expr->call.math_intrinsic;
+    if (op == MATH_ABS) {
+      if (type_is_float(element)) bits &= element == TYPE_R32 ? UINT32_MAX >> 1 : UINT64_MAX >> 1;
+      else if (ct_negative(bits, element)) bits = (0ULL - bits) & ct_mask(element);
+    } else if (element == TYPE_R32) {
+      float x = ct_float(bits), y;
+      if (expr->call.fused_multiply_add)
+        y = fmaf(x, ct_float(args[1][i]), ct_float(args[2][i]));
+      else switch (op) {
+        case MATH_SQRT: y = sqrtf(x); break;
+        case MATH_FLOOR: y = floorf(x); break;
+        case MATH_CEIL: y = ceilf(x); break;
+        case MATH_TRUNC: y = truncf(x); break;
+        case MATH_ROUND: y = roundf(x); break;
+        default: return sem_fail(sem, "unsupported comptime math intrinsic");
+      }
+      bits = ct_float_bits(y);
+    } else {
+      double x = ct_real(bits, element), y;
+      if (expr->call.fused_multiply_add)
+        y = fma(x, ct_real(args[1][i], element), ct_real(args[2][i], element));
+      else switch (op) {
+        case MATH_SQRT: y = sqrt(x); break;
+        case MATH_FLOOR: y = floor(x); break;
+        case MATH_CEIL: y = ceil(x); break;
+        case MATH_TRUNC: y = trunc(x); break;
+        case MATH_ROUND: y = round(x); break;
+        default: return sem_fail(sem, "unsupported comptime math intrinsic");
+      }
+      bits = ct_real_bits(y, element);
+    }
+    args[0][i] = bits;
+  }
+  if (vector) { memcpy(aggregate, args[0], lanes * sizeof(u64)); return TRUE; }
+  return ct_convert_value(sem, args[0][0], result, expected, out);
+}
+
+// Evaluate operands in source order, then perform the same adjacent-pair
+// reduction tree used by native code generation. Charge every lane operation.
+internal b8 ct_simd_eval(struct Semantic* sem, struct Ast* expr, enum TypeKind expected, u64* out, u64* aggregate) {
+  if (!sem_check_call(sem, expr)) return FALSE;
+  if (expr->call.fused_multiply_add ||
+      (expr->call.math_intrinsic >= MATH_SQRT && expr->call.math_intrinsic <= MATH_ROUND))
+    return ct_precise_math(sem, expr, expected, out, aggregate);
+  if (expr->call.math_intrinsic) return ct_integer_intrinsic(sem, expr, expected, out, aggregate);
+  enum TypeKind source;
+  if (!sem_infer_expr(sem, expr->call.args[0], &source)) return FALSE;
+  unsigned lanes = type_vector_lanes(source);
+  enum TypeKind element = type_vector_element(source);
+  enum TypeKind result = expr->call.signature->function.return_type;
+  if (!!aggregate != !!type_is_vector(result))
+    return sem_fail(sem, "comptime SIMD result requires matching context");
+  u64 a[64], b[64], c[64];
+  if (!ct_aggregate(sem, expr->call.args[0], source, NULL, 0, a)) return FALSE;
+  if (expr->call.vector_select) {
+    if (!ct_aggregate(sem, expr->call.args[1], result, NULL, 0, b) ||
+        !ct_aggregate(sem, expr->call.args[2], result, NULL, 0, c) || !ct_charge(sem, lanes)) return FALSE;
+    for (unsigned i = 0; i < lanes; i++) aggregate[i] = a[i] ? b[i] : c[i];
+    return TRUE;
+  }
+  if (expr->call.vector_shuffle_sources) {
+    unsigned sources = expr->call.vector_shuffle_sources;
+    if (sources == 2 && !ct_aggregate(sem, expr->call.args[1], source, NULL, 0, b)) return FALSE;
+    unsigned count = type_vector_lanes(result);
+    if (!ct_charge(sem, count)) return FALSE;
+    for (unsigned i = 0; i < count; i++) {
+      u64 index = expr->call.args[sources + i]->comptime.bits;
+      if (index >= (u64)lanes * sources) return sem_fail(sem, "shuffle lane index out of bounds");
+      aggregate[i] = index < lanes ? a[index] : b[index - lanes];
+    }
+    return TRUE;
+  }
+  enum VectorReduction op = expr->call.vector_reduction;
+  if (op == VECTOR_REDUCE_DOT) {
+    if (!ct_aggregate(sem, expr->call.args[1], source, NULL, 0, b) || !ct_charge(sem, lanes)) return FALSE;
+    for (unsigned i = 0; i < lanes; i++)
+      if (!ct_binary(sem, BIN_MUL, element, element, element, a[i], b[i], a + i)) return FALSE;
+    op = VECTOR_REDUCE_ADD;
+  }
+  sem->active_span = expr->span;
+  while (lanes > 1) {
+    lanes /= 2;
+    if (!ct_charge(sem, lanes)) return FALSE;
+    for (unsigned i = 0; i < lanes; i++) {
+      u64 x = a[2*i], y = a[2*i+1], choose;
+      if (op == VECTOR_REDUCE_ADD) {
+        if (!ct_binary(sem, BIN_ADD, element, element, element, x, y, a + i)) return FALSE;
+      } else if (op == VECTOR_REDUCE_ANY) a[i] = !!(x | y);
+      else if (op == VECTOR_REDUCE_ALL) a[i] = !!(x & y);
+      else {
+        b8 min = op == VECTOR_REDUCE_MIN;
+        if (type_is_float(element)) {
+          double dx = ct_real(x, element), dy = ct_real(y, element);
+          if (dx != dx) { a[i] = x; continue; }
+          if (dy != dy) { a[i] = y; continue; }
+          if (dx == dy) { a[i] = min ? x | y : x & y; continue; }
+        }
+        if (!ct_binary(sem, min ? BIN_LESS : BIN_GREATER, element, element, TYPE_BOOL, x, y, &choose)) return FALSE;
+        a[i] = choose ? x : y;
+      }
+    }
+  }
+  return ct_convert_value(sem, a[0], element, expected, out);
 }
 
 internal b8 ct_call(struct Semantic* sem, struct Ast* expr, enum TypeKind expected, u64* out) {
@@ -2223,27 +3265,28 @@ internal b8 ct_call(struct Semantic* sem, struct Ast* expr, enum TypeKind expect
 
 internal b8 ct_call_impl(struct Semantic* sem, struct Ast* expr, enum TypeKind expected, u64* out, u64* aggregate) {
   sem->active_span = expr->span;
+  if (ct_simd_call(sem, expr)) return ct_simd_eval(sem, expr, expected, out, aggregate);
   if (!ct_call_target(sem, expr)) return FALSE;
   if (sem->ct_depth >= 64) return sem_fail(sem, "comptime call depth limit exceeded");
   struct Ast* fn = sem_find_function(sem, expr->call.callee)->declaration;
-  if (!!aggregate != (fn->function.return_shape > 0 || fn->function.return_type == TYPE_STRUCT))
+  if (!!aggregate != (fn->function.return_shape > 0 || ct_aggregate_type(fn->function.return_type)))
     return sem_fail(sem, "comptime aggregate result requires an aggregate context");
   if (expr->call.arg_count != fn->function.parameter_count)
     return sem_fail(sem, "incorrect comptime function argument count");
   // Keep the caller's lexical scope isolated. Compiler-side storage only;
   // this frame never appears in the compiled program.
-  struct Semantic* frame = malloc(sizeof(*frame));
+  // Contexts only: returned aggregate payloads live in the outer evaluation arena.
+  struct CompilerArenaMark mark = compiler_arena_mark(sem->frame_scratch);
+  struct Semantic* frame = compiler_arena_alloc(sem->frame_scratch, sizeof(*frame), FALSE);
   if (!frame) return sem_fail(sem, "out of memory creating comptime frame");
-  *frame = *sem;
-  frame->locals_count = frame->scope_start = frame->global_count;
-  frame->method_owner = NULL;
+  sem_init_child(frame, sem);
   frame->return_type = fn->function.return_type;
   frame->return_shape = fn->function.return_shape;
   frame->return_struct_name = NULL;
   frame->ct_result = aggregate;
   if (fn->function.return_type == TYPE_STRUCT) {
     struct StructDef* def = sem_resolve_struct(sem, fn->function.return_struct_name, fn->function.return_struct_tagged);
-    if (!def) { free(frame); return FALSE; }
+    if (!def) { compiler_arena_rewind(sem->frame_scratch, mark); return FALSE; }
     frame->return_struct_name = def->name;
   }
   frame->ct_frame = TRUE;
@@ -2262,44 +3305,51 @@ internal b8 ct_call_impl(struct Semantic* sem, struct Ast* expr, enum TypeKind e
       valid = data && ct_aggregate(sem, expr->call.args[i], TYPE_STRUCT, def->name, 0, data) &&
               sem_add_local(frame, param->name, TYPE_STRUCT);
       if (valid) {
-        frame->locals[frame->locals_count - 1].ct_data = data;
-        frame->locals[frame->locals_count - 1].struct_name = def->name;
+        sem_local_at(frame, frame->locals_count - 1)->ct_data = data;
+        sem_local_at(frame, frame->locals_count - 1)->struct_name = def->name;
       }
+    } else if (type_is_vector(param->type)) {
+      u64* data = ct_alloc(sem, type_vector_lanes(param->type));
+      valid = data && ct_aggregate(sem, expr->call.args[i], param->type, NULL, 0, data) &&
+              sem_add_local(frame, param->name, param->type);
+      if (valid) sem_local_at(frame, frame->locals_count - 1)->ct_data = data;
     } else {
       valid = ct_checked_expr(sem, expr->call.args[i], param->type, &bits) &&
               sem_add_local(frame, param->name, param->type);
-      if (valid) frame->locals[frame->locals_count - 1].ct_bits = bits;
+      if (valid) sem_local_at(frame, frame->locals_count - 1)->ct_bits = bits;
     }
   }
   struct Ast* body = fn->function.body;
   for (int i = 0; i < body->block.count && valid && flow == CT_NORMAL; i++)
     valid = ct_stmt(frame, body->block.statements[i], &flow, &bits);
   if (valid && flow != CT_RETURN) valid = sem_fail(frame, "comptime function did not return a value");
-  free(frame);
+  compiler_arena_rewind(sem->frame_scratch, mark);
   if (!valid) return FALSE;
   sem->active_span = expr->span;
   return aggregate ? TRUE : ct_convert_value(sem, bits, fn->function.return_type, expected, out);
 }
 
-internal struct Ast* ct_materialize(struct Semantic* sem, struct SourceSpan span, enum TypeKind type, const char* name, i64 shape, u64** data) {
-  struct Ast* expr = sem_alloc(sem, sizeof(*expr));
+internal struct Ast* ct_materialize(struct Semantic* sem, struct SourceSpan span, enum TypeKind type, const char* name, i64 shape, u64** data, struct Ast* root) {
+  struct Ast* expr = root ? root : sem_alloc(sem, sizeof(*expr));
   if (!expr) { sem_fail(sem, "out of memory materializing comptime aggregate"); return NULL; }
   expr->span = span;
-  if (shape > 0 || type == TYPE_STRUCT) {
+  if (shape > 0 || ct_aggregate_type(type)) {
     struct StructDef* def = type == TYPE_STRUCT ? sem_find_struct(sem, name) : NULL;
-    int count = shape > 0 ? (int)shape : def->field_count;
+    int count = shape > 0 ? (int)shape : type_is_vector(type) ? (int)type_vector_lanes(type) : def->field_count;
     expr->kind = shape > 0 ? AST_ARRAY_LITERAL : AST_STRUCT_LITERAL;
     expr->struct_literal.count = count;
     expr->struct_literal.nominal_name = name;
+    expr->struct_literal.vector_type = !shape && type_is_vector(type) ? type : TYPE_INVALID;
     expr->struct_literal.values = sem_alloc(sem, (size_t)count * sizeof(struct Ast*));
-    if (!expr->struct_literal.values) { sem_release(sem, expr); sem_fail(sem, "out of memory materializing comptime aggregate"); return NULL; }
+    if (!expr->struct_literal.values) { sem_fail(sem, "out of memory materializing comptime aggregate"); return NULL; }
     for (int i = 0; i < count; i++) {
       enum TypeKind member_type = type; const char* member_name = name;
-      if (!shape) {
+      if (!shape && type_is_vector(type)) member_type = type_vector_element(type);
+      else if (!shape) {
         struct StructField* field = &def->fields[i]; member_type = field->type;
         member_name = member_type == TYPE_STRUCT ? sem_resolve_struct(sem, field->struct_name, field->struct_tagged)->name : NULL;
       }
-      expr->struct_literal.values[i] = ct_materialize(sem, span, member_type, member_name, 0, data);
+      expr->struct_literal.values[i] = ct_materialize(sem, span, member_type, member_name, 0, data, NULL);
       if (!expr->struct_literal.values[i]) return NULL;
     }
   } else {
@@ -2311,21 +3361,26 @@ internal struct Ast* ct_materialize(struct Semantic* sem, struct SourceSpan span
 internal b8 sem_fold_aggregate(struct Semantic* sem, struct Ast* expr, enum TypeKind type, const char* name, i64 length) {
   u64 budget = 100000, count;
   u64* previous_steps = sem->ct_steps;
-  struct CtAllocation* allocations = NULL;
-  struct CtAllocation** previous_allocations = sem->ct_allocations;
+  struct CompilerArenaMark mark = compiler_arena_mark(sem->ct_scratch);
+  struct CompilerArena* previous_allocations = sem->ct_allocations;
   b8 previous_frame = sem->ct_frame;
-  if (!previous_steps) { sem->ct_steps = &budget; sem->ct_allocations = &allocations; }
+  if (!previous_steps) {
+    sem->ct_steps = &budget; sem->ct_allocations = sem->ct_scratch;
+    if (profile_observer) profile_observer(TRUE, 0);
+  }
   sem->ct_frame = FALSE;
   b8 valid = ct_slots(sem, type, name, length, &count);
   u64* data = valid ? ct_alloc(sem, count) : NULL;
   valid = data && ct_aggregate(sem, expr->comptime.operand, type, name, length, data);
   if (valid) {
-    struct Ast* folded = ct_materialize(sem, expr->span, type, name, length, &data);
-    if (folded) { *expr = *folded; sem_release(sem, folded); }
+    struct Ast temporary = {0};
+    struct Ast* folded = ct_materialize(sem, expr->span, type, name, length, &data, &temporary);
+    if (folded) { *expr = *folded; }
     else valid = FALSE;
   }
   sem->ct_frame = previous_frame; sem->ct_steps = previous_steps; sem->ct_allocations = previous_allocations;
-  ct_free_allocations(allocations);
+  if (!previous_steps) compiler_arena_rewind(sem->ct_scratch, mark);
+  if (!previous_steps && profile_observer) profile_observer(FALSE, 100000 - budget);
   return valid;
 }
 
@@ -2334,13 +3389,31 @@ internal b8 sem_comptime(struct Semantic* sem, struct Ast* expr, enum TypeKind* 
   u64 budget = 100000, bits = 0;
   u64* previous_steps = sem->ct_steps;
   b8 previous_frame = sem->ct_frame;
-  struct CtAllocation* allocations = NULL;
-  struct CtAllocation** previous_allocations = sem->ct_allocations;
-  if (!previous_steps) { sem->ct_steps = &budget; sem->ct_allocations = &allocations; }
+  struct CompilerArenaMark mark = compiler_arena_mark(sem->ct_scratch);
+  struct CompilerArena* previous_allocations = sem->ct_allocations;
+  if (!previous_steps) {
+    sem->ct_steps = &budget; sem->ct_allocations = sem->ct_scratch;
+    if (profile_observer) profile_observer(TRUE, 0);
+  }
   // An explicit comptime expression in a runtime function cannot capture
   // parameters, even if that function happens to be called at comptime.
   sem->ct_frame = FALSE;
   b8 valid = ct_validate(sem, operand) && sem_infer_expr(sem, operand, result);
+  if (valid && type_is_vector(*result)) {
+    u64 values[64];
+    valid = ct_aggregate(sem, operand, *result, NULL, 0, values);
+    if (valid) {
+      u64* cursor = values;
+      struct Ast temporary = {0};
+      struct Ast* folded = ct_materialize(sem, expr->span, *result, NULL, 0, &cursor, &temporary);
+      if (folded) { *expr = *folded; }
+      else valid = FALSE;
+    }
+    sem->ct_frame = previous_frame; sem->ct_steps = previous_steps; sem->ct_allocations = previous_allocations;
+    if (!previous_steps) compiler_arena_rewind(sem->ct_scratch, mark);
+    if (!previous_steps && profile_observer) profile_observer(FALSE, 100000 - budget);
+    return valid;
+  }
   if (valid && !ct_type(*result)) {
     sem->active_span = expr->span;
     valid = sem_fail(sem, "unsupported comptime result type");
@@ -2349,7 +3422,8 @@ internal b8 sem_comptime(struct Semantic* sem, struct Ast* expr, enum TypeKind* 
   sem->ct_frame = previous_frame;
   sem->ct_steps = previous_steps;
   sem->ct_allocations = previous_allocations;
-  ct_free_allocations(allocations);
+  if (!previous_steps) compiler_arena_rewind(sem->ct_scratch, mark);
+  if (!previous_steps && profile_observer) profile_observer(FALSE, 100000 - budget);
   if (!valid) return FALSE;
   expr->kind = AST_COMPTIME_VALUE;
   expr->comptime.type = *result;
@@ -2521,11 +3595,10 @@ internal b8 sem_resolve_signature(struct Semantic* sem, struct Ast* fn) {
   if (!pending) { fn->function.signature_state = 2; return TRUE; }
 
   fn->function.signature_state = 1;
-  struct Semantic* scope = malloc(sizeof(*scope));
+  struct CompilerArenaMark mark = compiler_arena_mark(sem->frame_scratch);
+  struct Semantic* scope = compiler_arena_alloc(sem->frame_scratch, sizeof(*scope), FALSE);
   if (!scope) return sem_fail(sem, "out of memory resolving function signature");
-  *scope = *sem;
-  scope->locals_count = scope->scope_start = scope->global_count;
-  scope->method_owner = NULL;
+  sem_init_child(scope, sem);
   scope->ct_frame = FALSE;
   b8 ok = sem_resolve_signature_bound(scope, fn->function.return_type,
     fn->function.return_struct_name, fn->function.return_struct_tagged,
@@ -2535,7 +3608,7 @@ internal b8 sem_resolve_signature(struct Semantic* sem, struct Ast* fn) {
     ok = sem_resolve_signature_bound(scope, param->type, param->struct_name,
       param->struct_tagged, param->length_expr, &param->array_length);
   }
-  free(scope);
+  compiler_arena_rewind(sem->frame_scratch, mark);
   if (!ok) return FALSE;
   fn->function.signature_state = 2;
   return TRUE;
@@ -2561,6 +3634,9 @@ internal b8 sem_infer_expr(struct Semantic* sem, struct Ast* expr,
   switch (expr->kind) {
     case AST_COMPTIME:
       return sem_comptime(sem, expr, result);
+    case AST_STRUCT_LITERAL:
+      if (!type_is_vector(expr->struct_literal.vector_type)) return sem_fail(sem, "aggregate literal requires an explicit type");
+      *result = expr->struct_literal.vector_type; return TRUE;
     case AST_COMPTIME_VALUE:
       *result = expr->comptime.type;
       return TRUE;
@@ -2674,6 +3750,24 @@ internal b8 sem_infer_expr(struct Semantic* sem, struct Ast* expr,
         return FALSE;
 
       if (type_is_vector(left) || type_is_vector(right)) {
+        if (binary_is_shift(expr->binary.op)) {
+          if (!type_is_vector(left) || !type_is_integer(type_vector_element(left)))
+            return sem_fail(sem, "vector shift requires an integer vector on the left");
+          enum TypeKind element = type_vector_element(left);
+          *result = left;
+          if (type_is_vector(right)) {
+            if (!type_is_integer(type_vector_element(right)))
+              return sem_fail(sem, "vector shift counts require integers");
+            if (type_vector_lanes(left) != type_vector_lanes(right))
+              return sem_fail(sem, "vector shift counts require matching lane counts");
+            return TRUE;
+          }
+          // Uniform counts retain their original width until checked.
+          if (expr->binary.right->kind == AST_COMPTIME_VALUE && type_is_integer(right) &&
+              (expr->binary.right->comptime.bits & ct_mask(right)) >= (u64)type_width(element))
+            return sem_fail(sem, "shift count out of range");
+          return sem_check_shift_amount(sem, expr->binary.right, right, element);
+        }
         if (left != right || !type_is_vector(left))
           return sem_fail(sem, "vector operands require identical element types and lane counts");
         if (sem_comparison(expr->binary.op) && !type_is_mask(left)) {
@@ -2782,6 +3876,8 @@ internal b8 sem_check_expr(struct Semantic* sem, struct Ast* expr,
   sem_lower_target(sem, expr);
   if (type_is_vector(expected)) {
     if (expr->kind == AST_STRUCT_LITERAL) {
+      if (expr->struct_literal.nominal_name || (type_is_vector(expr->struct_literal.vector_type) && expr->struct_literal.vector_type != expected))
+        return sem_fail(sem, "incompatible vector types");
       if (expr->struct_literal.count != (int)type_vector_lanes(expected))
         return sem_fail(sem, "vector initializer must contain exactly the declared number of lanes");
       for (int i = 0; i < expr->struct_literal.count; i++)
@@ -3049,12 +4145,19 @@ internal b8 sem_check_scoped(struct Semantic* sem, struct Ast* stmt) {
   int previous_start = sem->scope_start;
   sem->scope_start = previous_count;
   b8 valid = sem_check_stmt(sem, stmt);
-  sem->locals_count = previous_count;
+  sem_restore_locals(sem, previous_count);
   sem->scope_start = previous_start;
   return valid;
 }
 
 internal b8 sem_storage_constant(struct Semantic* sem, struct Ast* value) {
+  if (value->kind == AST_IDENT) {
+    struct SemanticLocal* local = sem_find_local(sem, value->name);
+    if (local && local->immutable && !local->array_length && type_is_vector(local->type)) {
+      struct SourceSpan span = value->span;
+      *value = *local->const_value; value->span = span;
+    }
+  }
   if ((value->kind == AST_INDEX || value->kind == AST_FIELD) && sem_const_root(sem, value)) {
     enum TypeKind type; const char* name; i64 shape;
     if (!sem_resolve_place(sem, value, &type, &name, &shape)) return FALSE;
@@ -3106,8 +4209,8 @@ internal b8 sem_check_stmt(struct Semantic* sem, struct Ast* stmt) {
         return FALSE;
       sem->active_span = stmt->span;
       if (!sem_add_local(sem, stmt->var_decl.name, stmt->var_decl.type)) return FALSE;
-      sem->locals[sem->locals_count - 1].persistent = stmt->persistent_storage;
-      sem->locals[sem->locals_count - 1].thread_local_storage = stmt->thread_local_storage;
+      sem_local_at(sem, sem->locals_count - 1)->persistent = stmt->persistent_storage;
+      sem_local_at(sem, sem->locals_count - 1)->thread_local_storage = stmt->thread_local_storage;
       return TRUE;
 
     case AST_STRUCT_VAR_DECL: {
@@ -3127,9 +4230,9 @@ internal b8 sem_check_stmt(struct Semantic* sem, struct Ast* stmt) {
       }
       sem->active_span = stmt->span;
       if (!sem_add_local(sem, stmt->struct_var.name, TYPE_STRUCT)) return FALSE;
-      sem->locals[sem->locals_count - 1].struct_name = def->name;
-      sem->locals[sem->locals_count - 1].persistent = stmt->persistent_storage;
-      sem->locals[sem->locals_count - 1].thread_local_storage = stmt->thread_local_storage;
+      sem_local_at(sem, sem->locals_count - 1)->struct_name = def->name;
+      sem_local_at(sem, sem->locals_count - 1)->persistent = stmt->persistent_storage;
+      sem_local_at(sem, sem->locals_count - 1)->thread_local_storage = stmt->thread_local_storage;
       return TRUE;
     }
 
@@ -3144,6 +4247,7 @@ internal b8 sem_check_stmt(struct Semantic* sem, struct Ast* stmt) {
       i64 length;
       if (sem_const_root(sem, &target)) return sem_fail(sem, "cannot modify constant");
       if (!sem_resolve_place(sem, &target, &field_type, &struct_name, &length)) return FALSE;
+      stmt->field_assign.ordinal = target.field.ordinal;
       if (length > 0) return sem_fail(sem, "whole-array field assignment is not supported yet");
       if (shape_is_pointer(length))
         return sem_check_pointer(sem, stmt->field_assign.value, field_type, struct_name, length);
@@ -3187,9 +4291,9 @@ internal b8 sem_check_stmt(struct Semantic* sem, struct Ast* stmt) {
       sem->active_span = stmt->span;
       if (!sem_add_array(sem, stmt->array_decl.name,
           stmt->array_decl.type, stmt->array_decl.length)) return FALSE;
-      if (def) sem->locals[sem->locals_count - 1].struct_name = def->name;
-      sem->locals[sem->locals_count - 1].persistent = stmt->persistent_storage;
-      sem->locals[sem->locals_count - 1].thread_local_storage = stmt->thread_local_storage;
+      if (def) sem_local_at(sem, sem->locals_count - 1)->struct_name = def->name;
+      sem_local_at(sem, sem->locals_count - 1)->persistent = stmt->persistent_storage;
+      sem_local_at(sem, sem->locals_count - 1)->thread_local_storage = stmt->thread_local_storage;
       return TRUE;
     }
 
@@ -3323,12 +4427,12 @@ internal b8 sem_check_stmt(struct Semantic* sem, struct Ast* stmt) {
       sem->scope_start = previous_count;
       for (int i = 0; i < stmt->block.count; i++) {
         if (!sem_check_stmt(sem, stmt->block.statements[i])) {
-          sem->locals_count = previous_count;
+          sem_restore_locals(sem, previous_count);
           sem->scope_start = previous_start;
           return FALSE;
         }
       }
-      sem->locals_count = previous_count;
+      sem_restore_locals(sem, previous_count);
       sem->scope_start = previous_start;
       return TRUE;
     }
@@ -3367,7 +4471,7 @@ internal b8 sem_check_stmt(struct Semantic* sem, struct Ast* stmt) {
       }
       if (valid && stmt->for_stmt.increment)
         valid = sem_check_stmt(sem, stmt->for_stmt.increment);
-      sem->locals_count = previous_count;
+      sem_restore_locals(sem, previous_count);
       sem->scope_start = previous_start;
       return valid;
     }
@@ -3414,8 +4518,8 @@ internal b8 external_scalar_type(enum TypeKind type) {
          type == TYPE_I64 || type == TYPE_U64 || type_is_float(type) || type_is_callback(type);
 }
 
-b8 semantic_analyze(struct Ast* program) {
-  return semantic_analyze_unit(program, TRUE);
+b8 semantic_analyze(struct Ast* program, struct CompilerArena* storage) {
+  return semantic_analyze_unit(program, TRUE, storage);
 }
 
 internal b8 sem_declaration_matches(struct Semantic* sem, struct Ast* a, struct Ast* b) {
@@ -3434,22 +4538,81 @@ internal b8 sem_declaration_matches(struct Semantic* sem, struct Ast* a, struct 
   return TRUE;
 }
 
-b8 semantic_analyze_unit(struct Ast* program, b8 require_main) {
-  return semantic_analyze_unit_with_layout(program, require_main, NULL, NULL);
+b8 semantic_analyze_unit(struct Ast* program, b8 require_main, struct CompilerArena* storage) {
+  return semantic_analyze_unit_with_layout(program, require_main, NULL, NULL, storage);
 }
 
 internal b8 sem_analyze(struct Ast* program, b8 require_main,
                        SemanticLayoutQuery query, void* context,
                        struct Ast* condition, b8* selected,
-                       struct PrefixAllocation** prefix_allocations) {
+                       struct CompilerArena* storage,
+                       unsigned base_asm_width, struct SemanticScratch* scratch) {
+  struct SemanticFunction small_functions[SEM_NAME_INDEX_THRESHOLD];
+  struct SemanticLocal small_globals[SEM_NAME_INDEX_THRESHOLD];
   struct Semantic sem = {0};
-  sem.prefix_allocations = prefix_allocations;
+  struct SemanticSymbols symbols = {0};
+  sem.symbols = &symbols;
+  // Count declarations (including prototypes and methods) before registration.
+  // Stable records are required because the name index borrows their addresses.
+  sem.functions = small_functions;
+  sem.root_locals = small_globals;
+  sem.ct_scratch = &scratch->comptime;
+  sem.frame_scratch = &scratch->frames;
+  sem.asm_width = base_asm_width;
+  sem.storage = storage;
   sem.layout_query = query;
   sem.layout_context = context;
   b8 found_main = FALSE;
-  sem.struct_defs = program ? program->function.struct_defs : NULL;
-  sem.callbacks = program ? program->function.callbacks : NULL;
-  sem.enums = program ? program->function.enums : NULL;
+  size_t function_capacity = 0;
+  for (struct Ast* fn = program; fn; fn = fn->function.next) {
+    if (fn->function.merged_declaration) continue;
+    if (function_capacity == INT_MAX) return sem_fail(&sem, "function record count exceeds addressable index range");
+    function_capacity++;
+  }
+  if (function_capacity > SEM_NAME_INDEX_THRESHOLD) {
+    if (function_capacity > SIZE_MAX / sizeof(*sem.functions))
+      return sem_fail(&sem, "function record storage exceeds addressable range");
+    sem.functions = compiler_arena_alloc(storage, function_capacity * sizeof(*sem.functions), FALSE);
+    if (!sem.functions) return sem_fail(&sem, "out of memory allocating function records");
+  }
+  sem.struct_defs = program && program->function.program ? program->function.program->struct_defs : NULL;
+  sem.callbacks = program && program->function.program ? program->function.program->callbacks : NULL;
+  sem.enums = program && program->function.program ? program->function.program->enums : NULL;
+  // Type lists are immutable for this analysis, including a copied conditional
+  // prefix. Build each namespace independently only above the small-list cutoff.
+  size_t tags = 0, aliases = 0, enums = 0, callbacks = 0;
+  for (struct StructDef* def = sem.struct_defs; def; def = def->next) {
+    tags++;
+    def->method_index = NULL;
+    def->layout_state = 0;
+    if (def->alias) aliases++;
+  }
+  for (struct EnumDef* def = sem.enums; def; def = def->next) enums++;
+  for (struct CallbackType* cb = sem.callbacks; cb; cb = cb->next) callbacks++;
+  for (struct StructDef* def = sem.struct_defs; def; def = def->next) {
+    if ((tags >= SEM_NAME_INDEX_THRESHOLD && !sem_name_insert(storage, &symbols.tags, def->name, def)) ||
+        (def->alias && aliases >= SEM_NAME_INDEX_THRESHOLD && !sem_name_insert(storage, &symbols.aliases, def->alias, def)))
+      return sem_fail(&sem, "out of memory indexing struct names");
+  }
+  if (enums >= SEM_NAME_INDEX_THRESHOLD)
+    for (struct EnumDef* def = sem.enums; def; def = def->next)
+      if (!sem_name_insert(storage, &symbols.enums, def->name, def))
+        return sem_fail(&sem, "out of memory indexing enum names");
+  if (callbacks >= SEM_NAME_INDEX_THRESHOLD) {
+    if (callbacks > SIZE_MAX / sizeof(*symbols.callback_types))
+      return sem_fail(&sem, "callback table exceeds addressable range");
+    symbols.callback_types = compiler_arena_alloc(storage, callbacks * sizeof(*symbols.callback_types), TRUE);
+    if (!symbols.callback_types) return sem_fail(&sem, "out of memory indexing callback types");
+    symbols.callback_count = callbacks;
+    for (struct CallbackType* cb = sem.callbacks; cb; cb = cb->next) {
+      size_t ordinal = (size_t)(cb->type - TYPE_CALLBACK_BASE);
+      if (!type_is_callback(cb->type) || ordinal >= callbacks || symbols.callback_types[ordinal])
+        return sem_fail(&sem, "invalid callback type ID");
+      symbols.callback_types[ordinal] = cb;
+      if (!sem_name_insert(storage, &symbols.callbacks, cb->name, cb))
+        return sem_fail(&sem, "out of memory indexing callback names");
+    }
+  }
   for (struct EnumDef* def = sem.enums; def; def = def->next) {
     sem.active_span = def->span;
     if (sem_find_struct(&sem, def->name) || sem_find_struct_alias(&sem, def->name) || sem_callback_name(&sem, def->name))
@@ -3475,21 +4638,18 @@ internal b8 sem_analyze(struct Ast* program, b8 require_main,
   }
   for (struct StructDef* def = sem.struct_defs; def; def = def->next) {
     sem.active_span = def->span;
-    for (struct StructDef* previous = sem.struct_defs; previous != def; previous = previous->next) {
-      if (strcmp(previous->name, def->name) == 0)
-        return sem_fail(&sem, "duplicate struct: %s", def->name);
-      if (def->alias && previous->alias && strcmp(previous->alias, def->alias) == 0)
-        return sem_fail(&sem, "duplicate struct alias: %s", def->alias);
-    }
+    if (sem_find_struct(&sem, def->name) != def)
+      return sem_fail(&sem, "duplicate struct: %s", def->name);
+    if (def->alias && sem_find_struct_alias(&sem, def->alias) != def)
+      return sem_fail(&sem, "duplicate struct alias: %s", def->alias);
     if (def->alias && strcmp(def->alias, "print") == 0)
       return sem_fail(&sem, "reserved struct alias: print");
     if (strcmp(def->name, "print") == 0)
       return sem_fail(&sem, "reserved struct name: print");
   }
 
-  int layout_state[128] = {0};
   for (struct StructDef* def = sem.struct_defs; def; def = def->next)
-    if (!sem_check_struct_layout(&sem, def, layout_state)) return FALSE;
+    if (!sem_check_struct_layout(&sem, def)) return FALSE;
 
   for (struct StructDef* def = sem.struct_defs; def; def = def->next) {
     if (def->is_union) {
@@ -3582,8 +4742,15 @@ internal b8 sem_analyze(struct Ast* program, b8 require_main,
         previous->declaration = fn;
       } else fn->function.merged_declaration = TRUE;
     } else {
-      if (sem.function_count == 128) return sem_fail(&sem, "too many functions");
       sem.functions[sem.function_count++] = (struct SemanticFunction){fn->function.name, fn};
+      if (symbols.functions.capacity) {
+        if (!sem_name_insert(storage, &symbols.functions, fn->function.name, &sem.functions[sem.function_count - 1]))
+          return sem_fail(&sem, "out of memory indexing function names");
+      } else if (sem.function_count == SEM_NAME_INDEX_THRESHOLD) {
+        for (int i = 0; i < sem.function_count; i++)
+          if (!sem_name_insert(storage, &symbols.functions, sem.functions[i].name, &sem.functions[i]))
+            return sem_fail(&sem, "out of memory indexing function names");
+      }
     }
   }
   if (require_main && !found_main) {
@@ -3591,8 +4758,36 @@ internal b8 sem_analyze(struct Ast* program, b8 require_main,
     return sem_fail(&sem, "missing main function");
   }
 
+  // Index canonical method declarations only after prototype merging. The
+  // index borrows compilation ASTs, never stack-local SemanticFunction records.
+  if (sem.function_count >= SEM_NAME_INDEX_THRESHOLD) {
+    for (int i = 0; i < sem.function_count; i++) {
+      struct Ast* method = sem.functions[i].declaration;
+      if (!method->function.method_owner) continue;
+      struct StructDef* owner = sem_find_struct(&sem, method->function.method_owner);
+      if (!owner->method_index) {
+        owner->method_index = compiler_arena_alloc(storage, sizeof(*owner->method_index), TRUE);
+        if (!owner->method_index) return sem_fail(&sem, "out of memory indexing methods");
+      }
+      if (!sem_name_insert(storage, owner->method_index, method->function.method_name, method))
+        return sem_fail(&sem, "out of memory indexing methods");
+    }
+  }
+
   // File-scope storage is visible in every function; initializers are constant.
-  for (struct Ast* decl = program->function.globals; decl; decl = decl->storage_next) {
+  size_t global_capacity = 0;
+  for (struct Ast* decl = program->function.program->globals; decl; decl = decl->storage_next) {
+    if (global_capacity == INT_MAX) return sem_fail(&sem, "binding count exceeds addressable index range");
+    global_capacity++;
+  }
+  if (global_capacity > SEM_NAME_INDEX_THRESHOLD) {
+    if (global_capacity > SIZE_MAX / sizeof(*sem.root_locals))
+      return sem_fail(&sem, "global binding storage exceeds addressable range");
+    sem.root_locals = compiler_arena_alloc(storage, global_capacity * sizeof(*sem.root_locals), FALSE);
+    if (!sem.root_locals) return sem_fail(&sem, "out of memory allocating global bindings");
+  }
+  sem.collecting_globals = TRUE;
+  for (struct Ast* decl = program->function.program->globals; decl; decl = decl->storage_next) {
     const char* name = (decl->kind == AST_VAR_DECL || decl->kind == AST_CONST_DECL) ? decl->var_decl.name :
       decl->kind == AST_ARRAY_DECL ? decl->array_decl.name : decl->struct_var.name;
     sem.active_span = decl->span;
@@ -3600,9 +4795,20 @@ internal b8 sem_analyze(struct Ast* program, b8 require_main,
         sem_find_struct_alias(&sem, name) || sem_callback_name(&sem, name) || sem_enum_name(&sem, name))
       return sem_fail(&sem, "duplicate file-scope name: %s", name);
     if (!sem_check_stmt(&sem, decl)) return FALSE;
+    sem_local_at(&sem, sem.locals_count - 1)->file_scope = TRUE;
     sem.global_count = sem.locals_count;
+    if (symbols.globals.capacity) {
+      struct SemanticLocal* local = &sem.root_locals[sem.global_count - 1];
+      if (!sem_name_insert(storage, &symbols.globals, local->name, local))
+        return sem_fail(&sem, "out of memory indexing file-scope names");
+    } else if (sem.global_count == SEM_NAME_INDEX_THRESHOLD) {
+      for (int i = 0; i < sem.global_count; i++)
+        if (!sem_name_insert(storage, &symbols.globals, sem.root_locals[i].name, &sem.root_locals[i]))
+          return sem_fail(&sem, "out of memory indexing file-scope names");
+    }
   }
 
+  sem.collecting_globals = FALSE;
   if (condition) return sem_select_condition(&sem, condition, selected);
 
   // Resolve every signature against file-scope constants, then compare all
@@ -3611,6 +4817,21 @@ internal b8 sem_analyze(struct Ast* program, b8 require_main,
   for (struct Ast* fn = program; fn; fn = fn->function.next) {
     if (!fn->function.name) continue;
     if (!sem_resolve_signature(&sem, fn)) return FALSE;
+    if (fn->function.naked) {
+      sem.active_span = fn->span;
+      if (target_native_arch() == NATIVE_ARCH_OTHER)
+        return sem_fail(&sem, "@naked requires native x86-64 or ARM64");
+      if (!(fn->function.return_type == TYPE_VOID && !fn->function.return_shape) &&
+          !sem_naked_abi_type(fn->function.return_type, fn->function.return_shape))
+        return sem_fail(&sem, "@naked requires 32- or 64-bit scalar or raw pointer ABI types");
+      for (int i = 0; i < fn->function.parameter_count; i++) {
+        struct Parameter* param = &fn->function.parameters[i];
+        if (!sem_naked_abi_type(param->type, param->array_length)) {
+          sem.active_span = param->span;
+          return sem_fail(&sem, "@naked requires 32- or 64-bit scalar or raw pointer ABI types");
+        }
+      }
+    }
     if (fn->function.cpu_features && !sem_cpu_boundary_safe(fn)) {
       sem.active_span = fn->span;
       return sem_fail(&sem, "@cpu functions require scalar or pointer call boundaries");
@@ -3629,9 +4850,13 @@ internal b8 sem_analyze(struct Ast* program, b8 require_main,
   for (int f = 0; f < sem.function_count; f++) {
     struct Ast* fn = sem.functions[f].declaration;
     if (!fn->function.body) continue;
+    // The parser has checked the assembly-only body; no Ultima locals,
+    // expression evaluation or implicit return are permitted here.
+    if (fn->function.naked) continue;
     sem.specialized_body = fn->function.cpu_features != NULL;
+    sem.asm_width = target_asm_width(base_asm_width, fn->function.cpu_features);
     sem.method_owner = fn->function.method_owner ? sem_find_struct(&sem, fn->function.method_owner) : NULL;
-    sem.locals_count = sem.global_count;
+    sem_restore_locals(&sem, sem.global_count);
     sem.scope_start = sem.global_count;
     sem.loop_depth = 0;
     sem.return_type = fn->function.return_type;
@@ -3651,12 +4876,12 @@ internal b8 sem_analyze(struct Ast* program, b8 require_main,
       sem.active_span = param->span;
       if (!sem_add_array(&sem, param->name, param->type, param->array_length))
         return FALSE;
-      sem.locals[sem.locals_count - 1].borrowed = param->array_length != 0;
+      sem_local_at(&sem, sem.locals_count - 1)->borrowed = param->array_length != 0;
       if (param->type == TYPE_STRUCT) {
         struct StructDef* def = sem_resolve_struct(&sem,
           param->struct_name, param->struct_tagged);
         if (!def) return FALSE;
-        sem.locals[sem.locals_count - 1].struct_name = def->name;
+        sem_local_at(&sem, sem.locals_count - 1)->struct_name = def->name;
       }
     }
 
@@ -3678,31 +4903,45 @@ internal b8 sem_analyze(struct Ast* program, b8 require_main,
 
 
 b8 semantic_analyze_unit_with_layout(struct Ast* program, b8 require_main,
-                                    SemanticLayoutQuery query, void* context) {
-  return sem_analyze(program, require_main, query, context, NULL, NULL, NULL);
+                                    SemanticLayoutQuery query, void* context,
+                                    struct CompilerArena* storage) {
+  return semantic_analyze_unit_with_target(program, require_main, query, context, 128, storage);
+}
+
+b8 semantic_analyze_unit_with_target(struct Ast* program, b8 require_main,
+                                    SemanticLayoutQuery query, void* context,
+                                    unsigned asm_width, struct CompilerArena* storage) {
+  struct SemanticScratch scratch = {0};
+  b8 valid = semantic_analyze_unit_with_scratch(program, require_main, query, context, asm_width, &scratch, storage);
+  semantic_scratch_dispose(&scratch);
+  return valid;
+}
+
+b8 semantic_analyze_unit_with_scratch(struct Ast* program, b8 require_main,
+                                    SemanticLayoutQuery query, void* context,
+                                    unsigned asm_width, struct SemanticScratch* scratch,
+                                    struct CompilerArena* storage) {
+  return sem_analyze(program, require_main, query, context, NULL, NULL, storage, asm_width, scratch);
 }
 
 // Conditional selection must not lower the real program's still-unresolved AST.
 // Copy the parsed prefix, including all mutable child arrays and function bodies.
-internal void* prefix_copy(struct PrefixAllocation** allocations, const void* source, size_t size) {
-  struct PrefixAllocation* entry = malloc(sizeof(*entry) + size);
-  if (!entry) { fprintf(stderr, "out of memory copying conditional prefix\n"); exit(1); }
-  entry->next = *allocations;
-  *allocations = entry;
-  void* data = entry + 1;
+internal void* prefix_copy(struct CompilerArena* allocations, const void* source, size_t size) {
+  void* data = compiler_arena_alloc(allocations, size, FALSE);
+  if (!data) { fprintf(stderr, "out of memory copying conditional prefix\n"); exit(1); }
   if (source) memcpy(data, source, size); else memset(data, 0, size);
   return data;
 }
 
-internal struct Ast* prefix_ast(struct PrefixAllocation** allocations, struct Ast* src);
-internal struct Ast** prefix_values(struct PrefixAllocation** allocations, struct Ast** src, int count, int capacity) {
+internal struct Ast* prefix_ast(struct CompilerArena* allocations, struct Ast* src);
+internal struct Ast** prefix_values(struct CompilerArena* allocations, struct Ast** src, int count, int capacity) {
   if (!src) return NULL;
   struct Ast** dst = prefix_copy(allocations, NULL, sizeof(*dst) * (size_t)capacity);
   for (int i = 0; i < count; i++) dst[i] = prefix_ast(allocations, src[i]);
   return dst;
 }
 
-internal struct Ast* prefix_ast(struct PrefixAllocation** allocations, struct Ast* src) {
+internal struct Ast* prefix_ast(struct CompilerArena* allocations, struct Ast* src) {
   if (!src) return NULL;
   struct Ast* dst = prefix_copy(allocations, src, sizeof(*dst));
 #define CHILD(field) dst->field = prefix_ast(allocations, src->field)
@@ -3730,7 +4969,8 @@ internal struct Ast* prefix_ast(struct PrefixAllocation** allocations, struct As
       VALUES(struct_literal.values, struct_literal.count, src->struct_literal.count); break;
     case AST_CALL:
       CHILD(call.receiver); CHILD(call.indirect);
-      VALUES(call.args, call.arg_count, src->call.arg_count > 32 ? src->call.arg_count : 32); break;
+      if (src->call.assembly) dst->call.assembly = prefix_copy(allocations, src->call.assembly, sizeof(struct AstAssembly));
+      VALUES(call.args, call.arg_count, src->call.arg_count); break;
     case AST_RETURN: CHILD(return_value); break;
     case AST_IF: case AST_COMPTIME_IF:
       CHILD(if_stmt.condition); CHILD(if_stmt.then_branch); CHILD(if_stmt.else_branch); break;
@@ -3739,6 +4979,7 @@ internal struct Ast* prefix_ast(struct PrefixAllocation** allocations, struct As
     case AST_BLOCK: VALUES(block.statements, block.count, src->block.count); break;
     case AST_FUNCTION:
       CHILD(function.body); CHILD(function.return_length_expr);
+      if (src->function.program) dst->function.program = prefix_copy(allocations, src->function.program, sizeof(struct AstProgram));
       if (src->function.parameter_count) {
         dst->function.parameters = prefix_copy(allocations, src->function.parameters,
           sizeof(struct Parameter) * (size_t)src->function.parameter_count);
@@ -3755,38 +4996,46 @@ internal struct Ast* prefix_ast(struct PrefixAllocation** allocations, struct As
 
 b8 semantic_select_file_condition(struct Ast* prefix, struct Ast* condition,
                                   SemanticLayoutQuery query, void* context, b8* selected) {
-  struct PrefixAllocation* allocations = NULL;
-  struct Ast* root = prefix_ast(&allocations, prefix);
+  struct SemanticScratch scratch = {0};
+  b8 valid = semantic_select_file_condition_with_scratch(prefix, condition, query, context, selected, &scratch);
+  semantic_scratch_dispose(&scratch);
+  return valid;
+}
+
+b8 semantic_select_file_condition_with_scratch(struct Ast* prefix, struct Ast* condition,
+                                  SemanticLayoutQuery query, void* context, b8* selected,
+                                  struct SemanticScratch* scratch) {
+  struct CompilerArena* allocations = &scratch->prefix;
+  struct CompilerArenaMark mark = compiler_arena_mark(allocations);
+  struct Ast* root = prefix_ast(allocations, prefix);
   struct Ast** next = &root->function.next;
   for (struct Ast* fn = prefix->function.next; fn; fn = fn->function.next) {
-    *next = prefix_ast(&allocations, fn); next = &(*next)->function.next;
+    *next = prefix_ast(allocations, fn); next = &(*next)->function.next;
   }
   *next = NULL;
-  next = &root->function.globals;
-  for (struct Ast* decl = prefix->function.globals; decl; decl = decl->storage_next) {
-    *next = prefix_ast(&allocations, decl); next = &(*next)->storage_next;
+  next = &root->function.program->globals;
+  for (struct Ast* decl = prefix->function.program->globals; decl; decl = decl->storage_next) {
+    *next = prefix_ast(allocations, decl); next = &(*next)->storage_next;
   }
   *next = NULL;
-  struct StructDef** def_next = &root->function.struct_defs;
-  for (struct StructDef* def = prefix->function.struct_defs; def; def = def->next) {
-    struct StructDef* copy = prefix_copy(&allocations, def, sizeof(*copy));
-    copy->fields = prefix_copy(&allocations, def->fields, sizeof(*def->fields) * (size_t)def->field_count);
-    copy->constants = prefix_copy(&allocations, def->constants, sizeof(*def->constants) * (size_t)def->constant_count);
-    for (int i = 0; i < def->constant_count; i++) copy->constants[i].value = prefix_ast(&allocations, def->constants[i].value);
+  struct StructDef** def_next = &root->function.program->struct_defs;
+  for (struct StructDef* def = prefix->function.program->struct_defs; def; def = def->next) {
+    struct StructDef* copy = prefix_copy(allocations, def, sizeof(*copy));
+    copy->method_index = NULL;
+    copy->fields = prefix_copy(allocations, def->fields, sizeof(*def->fields) * (size_t)def->field_count);
+    copy->constants = prefix_copy(allocations, def->constants, sizeof(*def->constants) * (size_t)def->constant_count);
+    for (int i = 0; i < def->constant_count; i++) copy->constants[i].value = prefix_ast(allocations, def->constants[i].value);
     *def_next = copy; def_next = &copy->next;
   }
   *def_next = NULL;
-  struct CallbackType** cb_next = &root->function.callbacks;
-  for (struct CallbackType* cb = prefix->function.callbacks; cb; cb = cb->next) {
-    struct CallbackType* copy = prefix_copy(&allocations, cb, sizeof(*copy));
-    copy->signature = prefix_ast(&allocations, cb->signature);
+  struct CallbackType** cb_next = &root->function.program->callbacks;
+  for (struct CallbackType* cb = prefix->function.program->callbacks; cb; cb = cb->next) {
+    struct CallbackType* copy = prefix_copy(allocations, cb, sizeof(*copy));
+    copy->signature = prefix_ast(allocations, cb->signature);
     *cb_next = copy; cb_next = &copy->next;
   }
   *cb_next = NULL;
-  b8 valid = sem_analyze(root, FALSE, query, context, prefix_ast(&allocations, condition), selected, &allocations);
-  while (allocations) {
-    struct PrefixAllocation* next_allocation = allocations->next;
-    free(allocations); allocations = next_allocation;
-  }
+  b8 valid = sem_analyze(root, FALSE, query, context, prefix_ast(allocations, condition), selected, allocations, 128, scratch);
+  compiler_arena_rewind(allocations, mark);
   return valid;
 }

@@ -1,0 +1,1 @@
+include "separate.hult"; i64 main() { vector u32[4] a = (vector u32[4])21; vector u32[4] b = rotate(a); print(b[0]); return 0; }

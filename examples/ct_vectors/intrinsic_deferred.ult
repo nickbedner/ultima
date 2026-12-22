@@ -1,0 +1,1 @@
+const A=(vector i32[4])1; const B=popcount(A); i64 main() { print(B[3]); return 0; }

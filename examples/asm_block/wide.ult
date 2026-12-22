@@ -1,0 +1,5 @@
+void f(vector f32[8]* a) @cpu("+avx2") {
+ @pure asm { vaddps $out, $out, $out; } outputs(x out: *a) inputs(out: *a);
+}
+i64 main() { vector f32[8] a=(vector f32[8])21.0;
+ if(cpu_supports(cpu_feature.AVX2)) { f(&a); if(!all(a==(vector f32[8])42.0)) return 1; } print(42); return 0; }

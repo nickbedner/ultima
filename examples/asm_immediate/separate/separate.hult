@@ -1,0 +1,2 @@
+const CONTROL = 6 * 7;
+u32 calculate();

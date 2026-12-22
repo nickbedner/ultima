@@ -1,0 +1,1 @@
+const N=@pure asm(u32,"mov $0, 42","=r"); i64 main() { return 0; }

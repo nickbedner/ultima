@@ -1,0 +1,1 @@
+struct item alias item { vector i32[4] v; i32 x; } const item A = {{1,2,3,4},42}; const B = A.v; i64 main() { print(B[2]); print(A.x); return 0; }

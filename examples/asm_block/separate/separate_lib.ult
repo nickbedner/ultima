@@ -1,0 +1,2 @@
+include "separate.hult";
+u32 calculate(u32 value) { u32 result=0; @pure asm { add $dst, 23; } outputs(r dst: result) inputs(dst: value); return result; }

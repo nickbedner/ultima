@@ -1,0 +1,1 @@
+i64 main() { u32 x=7; u32 n=@comptime popcount(x); return 0; }

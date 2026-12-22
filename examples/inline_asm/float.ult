@@ -1,0 +1,1 @@
+i64 main() { f32 x=asm(f32,"sqrtss $0, $1","=x,x",(f32)9.0); f64 y=asm(f64,"sqrtsd $0, $1","=x,x",(f64)16.0); print((i32)x); print((i32)y); return 0; }

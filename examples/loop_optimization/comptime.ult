@@ -1,0 +1,10 @@
+u32 sum(u32 n) {
+  u32 total=0;
+  @unroll(4) @vectorize(8)
+  for(u32 i=0;i<n;i++) total+=i;
+  @nounroll @novectorize
+  while(total<42) total++;
+  return total;
+}
+const RESULT=sum(5);
+i64 main(){ print(RESULT); print(sum(5)); return 0; }

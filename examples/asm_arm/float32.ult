@@ -1,0 +1,1 @@
+i64 main() { f32 a=19.0; f32 b=23.0; f32 c=0.0; @pure asm { fadd $dst:s, $lhs:s, $rhs:s; } outputs(w dst:c) inputs(w lhs:a,w rhs:b); print((u32)c); return 0; }

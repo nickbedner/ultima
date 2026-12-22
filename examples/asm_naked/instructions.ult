@@ -1,0 +1,1 @@
+u32 naked_constant() @naked { asm { mov eax,42; ret; }; }

@@ -1,0 +1,3 @@
+@comptime if (target.os == OS_WINDOWS) { void set(u32* p) @naked { asm { mov dword ptr [rcx],42; ret; }; } }
+else { void set(u32* p) @naked { asm { mov dword ptr [rdi],42; ret; }; } }
+i64 main() { u32 value=0; set(&value); print(value); return 0; }

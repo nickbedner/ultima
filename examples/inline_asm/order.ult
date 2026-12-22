@@ -1,0 +1,1 @@
+global i32 counter=0; i32 next() { counter+=1; return counter; } i64 main() { i32 v=asm(i32,"mov $0, $1\nimul $0, $2","=&r,r,r",next(),next()); print(v); print(counter); return 0; }

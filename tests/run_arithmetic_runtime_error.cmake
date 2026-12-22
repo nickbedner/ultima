@@ -7,7 +7,7 @@ endforeach()
 file(MAKE_DIRECTORY "${WORK_DIR}")
 set(program "${WORK_DIR}/program${EXE_SUFFIX}")
 execute_process(
-  COMMAND "${ULTIMA_COMPILER}" "${ULTIMA_SOURCE}" -o "${program}"
+  COMMAND "${ULTIMA_COMPILER}" ${OPT_LEVEL} "${ULTIMA_SOURCE}" -o "${program}"
   WORKING_DIRECTORY "${WORK_DIR}"
   RESULT_VARIABLE compile_result
   OUTPUT_VARIABLE compile_output

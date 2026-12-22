@@ -1,0 +1,1 @@
+i64 main() { u64 a=19; u64 b=23; u64 c=0; @pure asm { add x0, x1, x2; } outputs(x0:c) inputs(x1:a,x2:b); print(c); return 0; }

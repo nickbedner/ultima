@@ -1,0 +1,3 @@
+u32 reverse(u32 x) { return asm(u32,"bswap $0","=r,0",x); }
+void packed(f32* p) { vector f32[4] a=vector_load_unaligned(p,4); vector f32[4] b=asm(vector f32[4],"addps $0, $0","=x,0",a); vector_store_unaligned(p,b); }
+void barrier() { asm(void,"nop\nnop",""); }

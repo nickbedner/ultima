@@ -1,0 +1,1 @@
+i64 main() { u32 value=10; print(value); asm(void,"mov dword ptr [$0], $1","r,r",&value,(u32)42); print(value); u32 read=asm(u32,"mov $0, dword ptr [$1]","=r,r",&value); print(read); return 0; }

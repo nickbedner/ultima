@@ -8,6 +8,10 @@ Ultima is a WIP language designed for system/game programming with an emphasis o
 
 Build with CMake<br/>
 
+For fast development compilation, use `-Odev`. For native code optimization, use `-O0`, `-O1`, `-O2`, `-O3`, `-Os`, or `-Oz`. Existing builds without a flag keep the previous behavior. See [Optimization levels](docs/optimization.md).
+
+Use `UltimaBuild -Odev -j 8 --object-cache build/object-cache -o game.exe main.ult physics.ult` for parallel multi-unit executable builds. See [Native parallel builds](docs/parallel-build.md), including optional [incremental linking](docs/parallel-build.md#incremental-linking). For optional full link-time optimization, use `UltimaBuild -O3 --lto -j 8 -o game.exe main.ult physics.ult`. For scalable release optimization, replace `--lto` with `--lto=thin` and optionally add `--thinlto-cache build/backend-cache`. See [LTO](docs/lto.md) for toolchain requirements and restrictions.
+
 ### Influences
 
 C - Base of language, many C pragma optimizations core part of Ultima<br>
@@ -151,3 +155,5 @@ Enforce semicolon for readability?<br>
 & address<br>
 * dereference? Think up something different?<br>
 Contracts?<br>
+
+Native x86-64 inline assembly: [syntax and constraints](docs/inline-assembly.md).

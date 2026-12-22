@@ -1,0 +1,5 @@
+void transform(u32* dst,u32* src,u32 n) @optimize(3) {
+  @vectorize(4) @nounroll
+  for(u32 i=0;i<n;i++) dst[i]=src[i]+1;
+}
+i64 main(){ u32[17] a=0; transform(&a[1],&a[0],16); print(a[16]); transform(&a[0],&a[0],17); print(a[16]); return 0; }

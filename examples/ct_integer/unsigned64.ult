@@ -1,0 +1,1 @@
+const u64 HI = 18446744073709551615; const u64 ZERO = 0; const A = saturating_add(HI,1); const B = saturating_sub(ZERO,1); const C = saturating_add(1,HI); const D = saturating_sub(HI,1); i64 main() { print(A); print(B); print(C); print(D); return 0; }

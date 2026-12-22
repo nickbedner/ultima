@@ -1,0 +1,1 @@
+const A=(vector u8[64])255; const B=popcount(A); const C=rotate_left((vector u8[64])1,7); const D=reverse_bits(C); i64 main() { print(B[63]); print(C[63]); print(D[63]); print(all(byte_swap(A)==A)); return 0; }

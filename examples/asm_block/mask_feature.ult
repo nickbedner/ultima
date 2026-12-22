@@ -1,0 +1,2 @@
+void f() { mask[4] a={true,false,true,false}; asm { knotw $dst, $dst; } outputs(k dst: a); }
+i64 main() { return 0; }

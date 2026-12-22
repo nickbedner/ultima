@@ -1,0 +1,4 @@
+global u32 count=0;
+u32 first() { count=count*10+1; return 19; }
+u32 second() { count=count*10+2; return 23; }
+i64 main() { u32 x=@pure asm(u32,"mov $0, $1\nadd $0, $2","=&r,r,r",first(),second()); print(count); print(x); return 0; }

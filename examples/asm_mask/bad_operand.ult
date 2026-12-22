@@ -1,0 +1,3 @@
+void f() @cpu("+avx512f") { u32 m=asm(u32,"knotw $0, $0","=k"); }
+
+i64 main() { return 0; }

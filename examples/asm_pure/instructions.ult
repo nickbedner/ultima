@@ -1,0 +1,3 @@
+u32 swap(u32 x) @expression { @pure asm(u32,"bswap $0","=r,0",x); }
+void volatile_effect(u32* dst) { asm(void,"mov dword ptr [$0], 42","r",dst); }
+vector f32[4] add(vector f32[4] a,vector f32[4] b) @expression { @pure asm(vector f32[4],"addps $0, $2","=x,0,x",a,b); }

@@ -1,0 +1,1 @@
+struct data alias data { f32 x; f64 y; } const data D={bitcast(f32,(u32)2139095041),bitcast(f64,(u64)9218868437227405313)}; const A=bitcast(u32,D.x); const B=bitcast(u64,D.y); global data stored=D; i64 main() { print(A); print(B); print(bitcast(u32,stored.x)); print(bitcast(u64,stored.y)); return 0; }

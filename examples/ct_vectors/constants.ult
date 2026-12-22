@@ -1,0 +1,1 @@
+const vector f32[4] A = {1.0,2.0,3.0,4.0}; const B = A * (vector f32[4])2.0; const C = B[2]; global vector f32[4] d = B; i64 main() { print(C); print(d[3]); vector f32[4] e = B; e[0] = 9.0; print(e[0]); print(B[0]); return 0; }

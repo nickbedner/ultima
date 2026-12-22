@@ -1,0 +1,1 @@
+i64 main() { u32 a=0; u32 b=0; u32 c=0; asm_outputs("mov $0, 10\nmov dword ptr $1, 12\nmov $2, 20","=r,=m,=r",&a,&b,&c); print(a+b+c); return 0; }

@@ -51,3 +51,7 @@ Native scalar and vector `sqrt`, `abs`, `floor`, `ceil`, `trunc`, `round`,
 [Vector mathematical intrinsics](vectors.md#mathematical-intrinsics). The
 approximate operations require `f32`; precise rounding operations retain the
 operand's floating-point type.
+
+The precise mathematical intrinsics and `fma` can also execute during
+compilation, using the operand precision. Hardware-dependent reciprocal
+estimates remain runtime-only.

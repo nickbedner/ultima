@@ -1,0 +1,1 @@
+const vector i32[4] A = {1,2,3,4}; const B = select(A > (vector i32[4])2,A,(vector i32[4])0); i64 main() { print(B[0]); print(B[2]); return 0; }

@@ -1,0 +1,1 @@
+i64 main() { print(@pure asm(u32,"mov $0, $1\nadd $0, $2","=&r,r,r",(u32)19,(u32)23)); return 0; }

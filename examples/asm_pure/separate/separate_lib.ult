@@ -1,0 +1,2 @@
+include "separate.hult";
+u32 add(u32 x) @expression { @pure asm(u32,"add $0, $2","=r,0,i",x,2); }

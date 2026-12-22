@@ -1,0 +1,1 @@
+void f(mask[64]* dst) { *dst=asm(mask[64],"knotq $0, $1","=k,k",*dst); }

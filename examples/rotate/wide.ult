@@ -1,0 +1,1 @@
+i64 main() { vector u8[64] v = (vector u8[64])129; vector u8[64] n = (vector u8[64])1; n[63] = 7; vector u8[64] a = rotate_right(v,n); print(a[0]); print(a[63]); return 0; }

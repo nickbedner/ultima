@@ -1,0 +1,2 @@
+i64 answer() @naked { asm { mov rax,-42; ret; }; }
+i64 main() { print(-answer()); return 0; }

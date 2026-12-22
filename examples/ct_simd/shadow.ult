@@ -1,0 +1,1 @@
+i32 reduce_add(i32 x) @expression { x+10; } i32 shuffle(i32 x) @expression { x+20; } i32 select(i32 x) @expression { x+30; } const X = reduce_add(shuffle(select(1))); i64 main() { print(X); return 0; }

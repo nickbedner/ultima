@@ -1,0 +1,3 @@
+i64 main() { u32 a=19; u32 b=20;
+ asm { add $first, 1; add $second, 2; } outputs(r first: a, r second: b) inputs(first: a, second: b);
+ print(a+b); return 0; }

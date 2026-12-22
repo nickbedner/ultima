@@ -1,0 +1,5 @@
+callback u32 op(u32 x);
+u32 add(u32 x) @inline { return x+2; }
+u32 mul(u32 x) @optimize(3) { return x*2; }
+u32 call(op f,u32 x) @noinline { return f(x); }
+i64 main() { op a=add; op b=mul; print(call(a,20)+call(b,10)); return 0; }

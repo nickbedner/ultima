@@ -1,0 +1,1 @@
+i32 loop() { vector u8[64] a=(vector u8[64])1; while(true) { a=bitcast(vector u8[64],a); } return 0; } const X=loop(); i64 main() {  return 0; }

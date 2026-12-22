@@ -1,0 +1,2 @@
+vector u32[4] f(vector u32[4] a, i32 n) @expression { (a << n) >> 1; }
+i64 main() { vector u32[4] b = f((vector u32[4])7, 2); print(b[0]); print(reduce_add(b << 1)); return 0; }

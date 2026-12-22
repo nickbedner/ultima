@@ -1,0 +1,2 @@
+const N=(u32)bitcast(f32,(u32)1109917696);
+u8[N] table();

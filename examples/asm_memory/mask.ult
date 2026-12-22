@@ -1,0 +1,1 @@
+i64 main() { mask[4] x={true,false,true,false}; asm(void,"nop","m",x); return 0; }

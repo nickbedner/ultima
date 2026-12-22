@@ -1,0 +1,2 @@
+void f() { u32 a=0; asm { nop; } outputs(bogus: a); }
+i64 main() { return 0; }

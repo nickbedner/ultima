@@ -1,0 +1,2 @@
+struct sample alias sample { u32 count; u32 sum() @optimize(3) { u32 total=0; @nounroll @novectorize for(u32 i=0;i<count;i++) total+=i; return total; } }
+i64 main(){ sample s={7}; print(s.sum()); return 0; }

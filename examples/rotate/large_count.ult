@@ -1,0 +1,1 @@
+i64 main() { u8 v = 129; u64 n = 18446744073709551615; print(rotate_left(v,n)); print(rotate_right(v,n)); return 0; }

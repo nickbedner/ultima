@@ -3,7 +3,7 @@
 Attributes may follow the parameter list of a function declaration, including
 an `extern` declaration. Prefix attributes remain accepted for compatibility.
 Attribute names are identifiers after `@`. Unknown or duplicate attributes
-(including across both positions) are errors. `@nodiscard`, `@expression`, and `@cpu("+feature,-feature")` are supported.
+(including across both positions) are errors. `@nodiscard`, `@expression`, `@cpu("+feature,-feature")`, `@naked`, `@inline`, `@noinline`, and `@optimize(0..3)` are supported.
 
 ```ult
 i32 initialize() @nodiscard {
@@ -61,3 +61,17 @@ The attribute can be combined with `@nodiscard` in either order.
 
 `@cpu` applies to function definitions only and overrides inherited native
 target features for that function. See [per-function CPU specialization](vectors.md#per-function-cpu-specialization) for the ABI restrictions and explicit dispatch contract.
+
+## Naked assembly functions
+
+`@naked` applies to file-scope definitions containing exactly one unbound native
+assembly block. It suppresses compiler-generated parameter storage, prologues,
+epilogues and returns. It is runtime-only and currently limited to the native
+x86-64 scalar/pointer ABI subset. See [standalone assembly functions](inline-assembly.md#standalone-assembly-functions-naked)
+for the programmer's ABI and control-flow responsibilities.
+
+## Optimization and inlining
+
+`@inline`, `@noinline`, and `@optimize(0..3)` control runtime optimization
+of function definitions. See [definition-local controls](optimization.md#definition-local-controls)
+for the exact pass sets, restrictions, and interaction with global optimization.

@@ -1,0 +1,1 @@
+f64 double_it(f64 a) @naked { asm { fadd d0,d0,d0; ret; }; } i64 main() { print((u64)double_it(21.0)); return 0; }

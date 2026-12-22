@@ -1,0 +1,8 @@
+include "separate.hult";
+u32 specialized() @cpu("+avx512f") {
+  mask[4] m={true,false,true,false};
+  m=@pure asm(mask[4],"knotw $0, $1","=k,k",m);
+  if (!m[0] && m[1] && !m[2] && m[3]) return 42;
+  return 0;
+}
+u32 mask_count() { if(cpu_supports(cpu_feature.AVX512F)) return specialized(); return 42; }

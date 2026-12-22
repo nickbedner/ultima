@@ -1,0 +1,1 @@
+const u8 A=255; const u64 B=popcount(A); const u64 C=saturating_add(A,1); i64 main() { print(B); print(C); return 0; }

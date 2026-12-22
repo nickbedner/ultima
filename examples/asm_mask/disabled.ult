@@ -1,0 +1,1 @@
+i64 main() { mask[4] m=asm(mask[4],"knotw $0, $0","=k"); return 0; }

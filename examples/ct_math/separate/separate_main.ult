@@ -1,0 +1,2 @@
+include "separate.hult";
+i64 main() { u8[N] data=table(); print(size(data)); return 0; }

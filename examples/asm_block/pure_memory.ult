@@ -1,0 +1,2 @@
+void f() { u32 a=0; @pure asm { nop; } outputs(m cell: a); }
+i64 main() { return 0; }

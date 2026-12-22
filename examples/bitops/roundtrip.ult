@@ -1,0 +1,1 @@
+i64 main() { u32 a = 305419896; print(byte_swap(a)); print(byte_swap(byte_swap(a))); print(reverse_bits(reverse_bits(a))); return 0; }

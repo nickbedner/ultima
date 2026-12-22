@@ -1,0 +1,1 @@
+i64 main() { vector f32[4] a={1.0,2.0,3.0,4.0}; const CONTROL=27; vector f32[4] b=asm(vector f32[4],"shufps $0, $0, $2","=x,0,i",a,CONTROL); for(i32 i=0;i<4;i++) { if(b[i]!=(f32)(4-i)) return 1; } print(42); return 0; }

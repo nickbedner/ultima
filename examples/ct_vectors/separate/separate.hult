@@ -1,0 +1,3 @@
+const vector i32[4] VALUES = {10,20,30,40};
+const TABLE = VALUES + (vector i32[4])2;
+i32 read_table(i32 index);

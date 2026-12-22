@@ -1,0 +1,16 @@
+u32 calc(u32 n) @optimize(3) {
+  u32 total=0;
+  @nounroll @novectorize
+  for(u32 i=0;i<n;i++) {
+    u32 j=0;
+    @novectorize @unroll(2)
+    while(j<5) {
+      j++;
+      if(j==2) continue;
+      if(j==4) break;
+      total+=i+j;
+    }
+  }
+  return total;
+}
+i64 main(){ print(calc(3)); return 0; }

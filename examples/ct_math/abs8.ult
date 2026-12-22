@@ -1,0 +1,1 @@
+const i8 A=-128; const i8 B=-7; const u8 C=255; const D=abs(A); const E=abs(B); const F=abs(C); i64 main() { print(D); print(E); print(F); return 0; }

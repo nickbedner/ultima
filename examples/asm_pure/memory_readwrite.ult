@@ -1,0 +1,1 @@
+i64 main() { u32 a=0; @pure asm_outputs("add dword ptr $0, 42","+m",&a); return 0; }

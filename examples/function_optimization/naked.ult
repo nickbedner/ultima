@@ -1,0 +1,9 @@
+@comptime if (target.arch == ARCH_X64) {
+  u32 answer() @naked { asm { mov eax,42; ret; }; }
+} else {
+  @comptime if (target.arch == ARCH_ARM64) {
+    u32 answer() @naked { asm { mov w0,#42; ret; }; }
+  } else { u32 answer() { return 42; } }
+}
+u32 get() @optimize(3) { return answer(); }
+i64 main() { print(get()); return 0; }

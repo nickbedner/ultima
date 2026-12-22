@@ -1,0 +1,1 @@
+const N=3; i64 main() { print(@pure asm(u32,"add $0, $2","=r,0,i",(u32)39,N)); return 0; }

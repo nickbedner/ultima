@@ -1,0 +1,2 @@
+u32 answer() @naked @expression { asm { ret; }; }
+i64 main() { return 0; }

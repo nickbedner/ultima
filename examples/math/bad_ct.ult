@@ -1,2 +1,1 @@
-const A = sqrt(4.0);
-i64 main() {  return 0; }
+const A=sqrt(4.0); i64 main() { print((i32)A); return 0; }

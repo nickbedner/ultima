@@ -49,13 +49,13 @@ u64 factorial(u64 n) {
 const u64 RESULT = factorial(10);
 ```
 
-Scalar automatic locals and parameters can be changed during function execution. Plain assignments, arithmetic compound assignments, integer bitwise and shift updates, and increment/decrement follow the same type and width rules as runtime code. This does not make named `const` declarations mutable, and it does not allow a `const` or an explicit `@comptime` expression to capture mutable frame locals. A function called by the evaluator can mutate only its own frame. Calls receive scalar and supported struct arguments by value.
+Scalar automatic locals and parameters can be changed during function execution. Plain assignments, arithmetic compound assignments, integer bitwise and shift updates, and increment/decrement follow the same type and width rules as runtime code. This does not make named `const` declarations mutable, and it does not allow a `const` or an explicit `@comptime` expression to capture mutable frame locals. A function called by the evaluator can mutate only its own frame. Calls receive scalar, supported struct, vector and mask arguments by value.
 
 `for` initializers introduce a lexical scope that persists until the loop exits; the loop body receives a fresh scope each iteration. `continue` executes a `for` loop's increment before rechecking its condition; `break` exits the nearest loop; `return` unwinds all enclosing loops. Conditions are re-evaluated each iteration. Optional `for` clauses behave as at runtime. Integer division and shift checks also apply to compound updates; floating-point operations use the existing host precision rules.
 
 Each evaluation has a shared budget of 100,000 evaluation steps (statement/expression nodes and aggregate slot allocation and copying) and at most 64 nested function frames. Exhausting either produces a compile error. The bounds cover evaluation work, not all parsing or semantic checking time. Each loop condition check, including an omitted condition, consumes a step; even an empty infinite loop exhausts the budget. Nested loops and calls share the same budget.
 
-Named scalar `const` declarations use this evaluator implicitly. See [Named compile-time constants](constants.md) for their type and scope rules.
+Named `const` declarations use this evaluator implicitly. Vector and mask evaluation is described in [Native vectors](vectors.md#compile-time-vectors-and-masks). See [Named compile-time constants](constants.md) for their type and scope rules.
 
 This stage does not read or modify runtime globals, persistent variables or pointers, run external functions, call methods or callbacks, execute standalone call statements, or perform conditional inclusion. Unexecuted statement branches may contain ordinary runtime-only operations. Struct-level `const` initializers still use their existing literal-only rules. Floating-point evaluation uses the native host C floating-point environment; native IEEE-754 targets are assumed, and exact NaN payloads are not specified.
 
@@ -144,3 +144,34 @@ The evaluator stores scalar slots in compiler-owned buffers and releases them at
 Use [`@comptime if`](conditional-compilation.md) to select declarations and includes at file scope or runtime statements inside a function. `target.os` exposes native OS information.
 
 There is no textual preprocessor, runtime interpreter, or new allocation policy.
+
+## Precise mathematical intrinsics
+
+Scalar and vector `sqrt`, `abs`, `floor`, `ceil`, `trunc`, `round`, and `fma`
+execute in constant expressions and ordinary compile-time functions. FMA
+uses precision-specific host math functions for single-rounding semantics.
+Hardware-specific reciprocal estimates remain runtime-only.
+See [Vectors](vectors.md#mathematical-intrinsics) for details.
+
+## Exact numeric bit reinterpretation
+
+`bitcast(type, value)` works in constant declarations, `@comptime` expressions,
+and ordinary functions executed during compilation. Source and destination
+may be numeric scalars or vectors with equal total bit widths. Lane reshaping
+follows native target byte order. For example:
+
+```
+const u32 BITS = 1065353216;
+const ONE = bitcast(f32, BITS);
+const ROUNDTRIP = bitcast(u32, ONE);
+global f32 value = @comptime bitcast(f32, BITS);
+```
+
+The evaluator stores exact 32-bit and 64-bit floating representations and
+materializes folded floating constants through integer-to-float LLVM bitcasts.
+Copies and reinterpretation preserve all bits, including signed zero, subnormals,
+and quiet/signaling NaN payloads. Arithmetic and numeric conversions may
+change NaN representations; their payloads and exception flags are unspecified.
+The implementation assumes native compilation on an IEEE binary32/binary64 host.
+Masks, pointers, enums and aggregate types remain excluded as bitcast operands.
+Raw memory accesses remain runtime-only. Existing execution limits still apply.

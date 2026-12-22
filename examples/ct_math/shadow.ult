@@ -1,0 +1,1 @@
+i32 sqrt(i32 x) @expression { x+1; } i32 fma(i32 a,i32 b,i32 c) @expression { a+b+c; } const A=sqrt(4); const B=fma(A,2,3); i64 main() { print(B); return 0; }

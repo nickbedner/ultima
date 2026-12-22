@@ -1,0 +1,1 @@
+i64 main() { asm { nop; } clobbers(x30); return 0; }

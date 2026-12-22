@@ -1,0 +1,2 @@
+void f() { asm { mov eax, 42; } outputs(eax: 1+2); }
+i64 main() { return 0; }

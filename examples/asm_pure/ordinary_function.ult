@@ -1,0 +1,1 @@
+u32 f() @expression { 42; } i64 main() { print(@pure f()); return 0; }

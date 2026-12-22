@@ -1,0 +1,2 @@
+include "separate.hult";
+u32 calculate() @expression { asm(u32,"mov $0, $1","=r,i",CONTROL); }

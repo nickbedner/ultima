@@ -1,0 +1,5 @@
+global u32 count=0; global u32 a=0; global u32 b=0;
+u32* first() { count=count*10+1; return &a; }
+u32* second() { count=count*10+2; return &b; }
+u32 input() { count=count*10+3; return 20; }
+i64 main() { @pure asm_outputs("mov $0, $2\nmov $1, 22","=r,=r,r",first(),second(),input()); print(count); print(a+b); return 0; }

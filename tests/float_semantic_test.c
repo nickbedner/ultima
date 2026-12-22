@@ -6,8 +6,12 @@
 static void check(const char* source, b8 valid) {
   struct Parser parser;
   parser_init(&parser, source);
+  struct CompilerArena storage = {0};
   struct Ast* ast = parse_program(&parser);
-  assert(semantic_analyze(ast) == valid);
+  b8 actual = semantic_analyze(ast, &storage);
+  compiler_arena_dispose(&storage);
+  parser_dispose(&parser);
+  assert(actual == valid);
 }
 
 int main(void) {

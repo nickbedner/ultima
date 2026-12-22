@@ -1,0 +1,1 @@
+i64 main() { u32 x=0; @pure asm_outputs("mov $0, 1\nmov $1, 42","=r,=r",&x,&x); print(x); return 0; }

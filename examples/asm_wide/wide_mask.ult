@@ -1,0 +1,2 @@
+void f() @cpu("+avx512f") { mask[32] a=asm(mask[32],"nop","=x"); }
+i64 main() { return 0; }

@@ -1,0 +1,7 @@
+i64 main() {
+  align(16) u8[8] bytes = 0;
+  asm_outputs("mov $0, 305419896", "=r", (u32*)&bytes[1]);
+  print(bytes[0]); print(bytes[1]); print(bytes[2]);
+  print(bytes[3]); print(bytes[4]); print(bytes[5]);
+  return 0;
+}

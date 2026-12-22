@@ -1,0 +1,1 @@
+i64 main() { str text="nop"; asm(void,text,""); return 0; }

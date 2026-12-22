@@ -1,0 +1,1 @@
+const vector u32[4] A={1,2,3,4}; const vector i64[4] B={-1,4294967297,32,-33}; const C=rotate_left(A,B); const D=rotate_right(C,B); i64 main() { print(C[0]); print(C[1]); print(C[2]); print(C[3]); print(all(A==D)); return 0; }

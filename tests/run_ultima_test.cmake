@@ -19,7 +19,7 @@ if(DEFINED LINK_LIBRARY)
 endif()
 
 execute_process(
-  COMMAND "${ULTIMA_COMPILER}" "${ULTIMA_SOURCE}" -o "${program}" ${link_args}
+  COMMAND "${ULTIMA_COMPILER}" ${OPT_LEVEL} "${ULTIMA_SOURCE}" -o "${program}" ${link_args}
   WORKING_DIRECTORY "${WORK_DIR}"
   RESULT_VARIABLE compile_result
   OUTPUT_VARIABLE compile_output

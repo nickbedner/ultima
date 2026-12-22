@@ -1,0 +1,1 @@
+i64 main() { u32 low=0; u32 high=0; asm_outputs("mov eax, 42\nmov edx, 99", "={eax},={edx}", &low, &high); print(low); print(high); return 0; }

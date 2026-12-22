@@ -1,0 +1,1 @@
+u32 f() @pure { return 42; } i64 main() { return 0; }

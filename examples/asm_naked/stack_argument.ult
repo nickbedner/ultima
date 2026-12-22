@@ -1,0 +1,6 @@
+@comptime if (target.os == OS_WINDOWS) {
+ u64 seventh(u64 a,u64 b,u64 c,u64 d,u64 e,u64 f,u64 g) @naked { asm { mov rax,qword ptr [rsp+56]; ret; }; }
+} else {
+ u64 seventh(u64 a,u64 b,u64 c,u64 d,u64 e,u64 f,u64 g) @naked { asm { mov rax,qword ptr [rsp+8]; ret; }; }
+}
+i64 main() { print(seventh(1,2,3,4,5,6,42)); return 0; }

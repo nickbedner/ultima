@@ -1,2 +1,2 @@
 const vector i32[4] A = {1, 2, 3, 4};
-i64 main() { return 0; }
+i64 main() { print(A[0]); return 0; }

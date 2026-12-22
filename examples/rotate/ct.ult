@@ -1,0 +1,1 @@
+const N = rotate_left(1,2); i64 main() { print(N); return 0; }

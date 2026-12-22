@@ -1,0 +1,1 @@
+const f32 A=1.00000011920928955078125; const f32 B=0.99999988079071044921875; const f32 C=-1.0; const D=fma(A,B,C); const E=A*B+C; f32 native(f32 a,f32 b,f32 c) @expression { fma(a,b,c); } i64 main() { print(bitcast(u32,D)); print(bitcast(u32,E)); print(D==native(A,B,C)); return 0; }

@@ -1,0 +1,1 @@
+u64 calc() { return asm(u64,"mov $0, #42","=r"); } const A=calc(); i64 main() { return 0; }

@@ -1,0 +1,1 @@
+const vector u64[4] A = {0,18446744073709551615,2,3}; const X = reduce_min(A); const Y = reduce_max(A); const Z = reduce_add(A); i64 main() { print(X); print(Y); print(Z); return 0; }

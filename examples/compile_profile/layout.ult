@@ -1,0 +1,8 @@
+struct entry alias entry { u32 a, b; };
+const SIZE = size(entry);
+@comptime if (SIZE == 8) {
+  const RESULT = 42;
+} else {
+  const RESULT = 0;
+}
+i64 main() { print(RESULT); return 0; }

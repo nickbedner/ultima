@@ -1,0 +1,4 @@
+@comptime if (false) {
+  void inactive() { u32 dst=0; asm { mov $dst, 1; } outputs(r dst: dst); }
+}
+i64 main() { print(42); return 0; }

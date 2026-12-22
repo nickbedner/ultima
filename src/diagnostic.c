@@ -1,4 +1,5 @@
 #include "diagnostic.h"
+#include "compiler_arena.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -91,22 +92,35 @@ static void diagnostic_json(struct SourceSpan span, const char* message) {
 
 static void diagnostic_emit(struct SourceSpan span, const char* format, va_list args) {
   if (current_format == DIAGNOSTIC_FORMAT_JSON) {
-    va_list measure;
-    va_copy(measure, args);
-    int size = vsnprintf(NULL, 0, format, measure);
-    va_end(measure);
+    // Most errors fit in the stack buffer. A long diagnostic gets a local
+    // page-backed arena, independent of parser/semantic storage (the error
+    // may be emitted before those owners exist or during their cleanup).
+    char local[512];
+    va_list copy;
+    va_copy(copy, args);
+    int size = vsnprintf(local, sizeof(local), format, copy);
+    va_end(copy);
     if (size < 0) {
       fputs("Ultima: failed to format diagnostic\n", stderr);
       exit(2);
     }
-    char* message = malloc((size_t)size + 1);
-    if (!message) {
-      fputs("Ultima: out of memory formatting diagnostic\n", stderr);
-      exit(2);
+    struct CompilerArena storage = {0};
+    const char* message = local;
+    if ((size_t)size >= sizeof(local)) {
+      char* long_message = compiler_arena_alloc(&storage, (size_t)size + 1, FALSE);
+      if (!long_message) {
+        fputs("Ultima: out of memory formatting diagnostic\n", stderr);
+        exit(2);
+      }
+      if (vsnprintf(long_message, (size_t)size + 1, format, args) != size) {
+        compiler_arena_dispose(&storage);
+        fputs("Ultima: failed to format diagnostic\n", stderr);
+        exit(2);
+      }
+      message = long_message;
     }
-    vsnprintf(message, (size_t)size + 1, format, args);
     diagnostic_json(span, message);
-    free(message);
+    compiler_arena_dispose(&storage);
     return;
   }
 

@@ -1,0 +1,1 @@
+const u32 B=2139095041; const F=bitcast(f32,B); const R=bitcast(u32,F); global f32 stored=F; i64 main() { print(R); print(bitcast(u32,stored)); print(bitcast(u32,F)); return 0; }

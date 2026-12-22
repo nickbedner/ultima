@@ -1,0 +1,1 @@
+const mask[4] M={true,false,true,false}; const A=bitcast(u32,M); i64 main() {  return 0; }

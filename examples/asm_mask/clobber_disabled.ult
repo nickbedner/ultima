@@ -1,0 +1,3 @@
+void f() { asm(void,"nop","~{k1}"); }
+
+i64 main() { return 0; }

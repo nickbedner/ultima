@@ -1,0 +1,1 @@
+include "separate.hult"; vector u32[4] shift(vector u32[4] a, vector u8[4] n) @expression { a << n; }

@@ -1,0 +1,1 @@
+const u32 B=4286578689; const F=bitcast(f32,B); const A=bitcast(u32,abs(F)); const N=bitcast(u32,-F); i64 main() { print(A); print(N); return 0; }

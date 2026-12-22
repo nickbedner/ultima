@@ -1,0 +1,3 @@
+callback u32 getter();
+internal u32 answer() @naked { asm { mov eax,42; ret; }; }
+i64 main() { getter cb=answer; print(cb()); return 0; }

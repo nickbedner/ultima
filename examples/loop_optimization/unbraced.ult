@@ -1,0 +1,2 @@
+u32 f(u32 n) { u32 x=0; if(n>0) @nounroll for(u32 i=0;i<n;i++) x++; else x=42; return x; }
+i64 main(){ print(f(7)); print(f(0)); return 0; }

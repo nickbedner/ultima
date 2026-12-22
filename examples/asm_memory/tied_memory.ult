@@ -1,0 +1,1 @@
+i64 main() { u32 x=0; asm_outputs("nop","=m,0",&x,x); return 0; }

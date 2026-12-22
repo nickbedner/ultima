@@ -1,0 +1,2 @@
+void f(u32 amount) { u32 result=0; asm { mov $dst, $amount; } outputs(r dst: result) inputs(i amount: amount); }
+i64 main() { return 0; }

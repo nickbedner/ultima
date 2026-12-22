@@ -1,0 +1,1 @@
+global u32 x=42; global u32 y=0; i64 main() { asm(void,"mov eax, $0\nmov dword ptr [$1], eax","m,r,~{rax}",x,&y); print(y); return 0; }

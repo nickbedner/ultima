@@ -1,0 +1,2 @@
+include "separate.hult";
+i64 main() { if (TOTAL != (u32)20 || TABLE[3] != read_table(3)) return 1; print((u32)42); return 0; }

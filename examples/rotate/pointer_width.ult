@@ -1,0 +1,1 @@
+i64 main() { usize a = 1; isize b = -1; print(rotate_left(a,b)); return 0; }

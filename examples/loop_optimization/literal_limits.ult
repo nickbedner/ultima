@@ -1,0 +1,1 @@
+i64 main(){ u32 i=0; @unroll(1024) @vectorize(64) while(i<2) i++; @vectorize(2) @unroll(2) for(u32 j=0;j<40;j++) i++; print(i); return 0; }

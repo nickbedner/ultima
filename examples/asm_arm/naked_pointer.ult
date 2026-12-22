@@ -1,0 +1,1 @@
+u64* identity(u64* p) @naked { asm { ret; }; } i64 main() { u64 a=42; print(*identity(&a)); return 0; }

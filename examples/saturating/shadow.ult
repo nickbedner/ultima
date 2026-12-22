@@ -1,0 +1,2 @@
+i32 saturating_add(i32 a, i32 b) @expression { a - b; }
+i64 main() { print(saturating_add(50,8)); return 0; }

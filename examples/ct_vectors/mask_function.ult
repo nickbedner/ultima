@@ -1,0 +1,4 @@
+mask[4] flip(mask[4] m) { m[2] = true; return !m; }
+const mask[4] A = {true,false,false,false};
+const B = flip(A);
+i64 main() { mask[4] m = @comptime flip(B); print(B[0]); print(B[1]); print(B[2]); print(m[0]); print(m[2]); return 0; }

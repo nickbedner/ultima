@@ -1,0 +1,1 @@
+global u32 x=42; u32 f() { return x; } i64 main() { print(asm(u32,"mov $0, $1","=r,i",f())); return 0; }

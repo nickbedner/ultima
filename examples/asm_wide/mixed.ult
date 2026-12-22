@@ -1,0 +1,8 @@
+void work(f32* p) @cpu("+avx512f") {
+  vector f32[4] a=vector_load_unaligned(p,4);
+  vector f32[8] b=vector_load_unaligned(p+4,8);
+  vector f32[16] c=vector_load_unaligned(p+12,16);
+  asm_outputs("vaddps $0, $0, $0\nvaddps $1, $1, $1\nvaddps $2, $2, $2", "={xmm0},={ymm1},={zmm2},0,1,2", &a,&b,&c,a,b,c);
+  vector_store_unaligned(p,a); vector_store_unaligned(p+4,b); vector_store_unaligned(p+12,c);
+}
+i64 main() { f32[28] p=21.0; if (cpu_supports(cpu_feature.AVX512F)) { work(&p[0]); for(i32 i=0;i<28;i++) { if(p[i]!=42.0) return 1; } } print(42); return 0; }

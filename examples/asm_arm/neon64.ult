@@ -1,0 +1,1 @@
+i64 main() { vector u32[2] a=(vector u32[2])19; vector u32[2] b=(vector u32[2])23; vector u32[2] c=@pure asm(vector u32[2],"add $0.2s, $1.2s, $2.2s","=&w,w,w",a,b); if (all(c==(vector u32[2])42)) { print(42); return 0; } return 1; }

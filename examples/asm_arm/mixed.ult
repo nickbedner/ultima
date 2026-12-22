@@ -1,0 +1,1 @@
+i64 main() { u64 a=0; f32 b=0.0; f32 v=23.0; @pure asm { mov $a,#19; fmov $b:s,$v:s; } outputs(r a:a,w b:b) inputs(w v:v); print(a+(u64)b); return 0; }

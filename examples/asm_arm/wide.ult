@@ -1,0 +1,1 @@
+i64 main() { vector f32[8] a=(vector f32[8])0.0; asm { nop; } outputs(w dst:a); return 0; }

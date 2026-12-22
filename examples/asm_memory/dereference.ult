@@ -1,0 +1,1 @@
+u32 add(u32 x,u32* p) @expression { asm(u32,"add $0, $2","=r,0,m",x,*p); } i64 main() { u32 x=20; print(add(22,&x)); return 0; }

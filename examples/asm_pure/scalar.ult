@@ -1,0 +1,1 @@
+u32 swap(u32 x) @expression { @pure asm(u32,"bswap $0","=r,0",x); } i64 main() { print(swap(704643072)); return 0; }

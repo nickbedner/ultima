@@ -1,0 +1,1 @@
+i64 main() { asm(void,"nop","{eax},{rax}",(u32)1,(u64)2); return 0; }

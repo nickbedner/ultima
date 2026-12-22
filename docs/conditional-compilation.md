@@ -43,9 +43,10 @@ compilation unit undergoes normal semantic analysis and code generation.
 
 `target.os` is a compiler-provided `i32` constant for the native operating
 system. The named values are `OS_WINDOWS`, `OS_LINUX`, `OS_MACOS` and `OS_OTHER`.
+`target.arch` is an `i32` constant for the native processor architecture:
+`ARCH_X64`, `ARCH_ARM64`, or `ARCH_OTHER`.
 They are contextual builtins: a user-defined lexical value with the same name
-(or a struct alias named `target`) takes precedence. No cross-compilation or
-other target properties are introduced. Prefer the names, not the numeric values.
+(or a struct alias named `target`) takes precedence. No cross-compilation is introduced. Prefer the names, not the numeric values.
 
 ## Function scope
 

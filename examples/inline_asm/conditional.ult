@@ -1,0 +1,4 @@
+u32 f(u32 x) { return asm(u32,"not $0","=r,0",x); }
+const FLAG = true;
+@comptime if (FLAG) { const VALUE = 5; }
+i64 main() { print(f((u32)VALUE)); return 0; }

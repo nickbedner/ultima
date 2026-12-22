@@ -1,0 +1,9 @@
+u32 checksum(u32 n) {
+  u32 value = 123;
+  for (u32 i = 0; i < n; i++) {
+    value = value * (u32)1664525 + (u32)1013904223;
+  }
+  return value;
+}
+const RESULT = checksum(2000);
+i64 main() { print(RESULT); return 0; }

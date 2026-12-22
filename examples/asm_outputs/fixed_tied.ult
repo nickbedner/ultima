@@ -1,0 +1,1 @@
+i64 main() { u32 a=10; u32 b=20; asm_outputs("inc eax\ninc edx", "={eax},={edx},0,1", &a,&b,a,b); print(a);print(b); return 0; }

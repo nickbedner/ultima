@@ -1,0 +1,1 @@
+i64 main() { f32 a=0.0; asm { nop; } outputs(x dst:a); return 0; }

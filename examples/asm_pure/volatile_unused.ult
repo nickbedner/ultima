@@ -1,0 +1,4 @@
+void effect(u32* destination) {
+  u32 unused = asm(u32, "mov dword ptr [$1], 42\nmov $0, 9", "=r,r", destination);
+}
+i64 main() { u32 result=0; effect(&result); print(result); return 0; }

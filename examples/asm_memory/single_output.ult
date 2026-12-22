@@ -1,0 +1,1 @@
+i64 main() { print(asm(u32,"nop","=m")); return 0; }

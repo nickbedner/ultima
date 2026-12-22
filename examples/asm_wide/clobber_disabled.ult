@@ -1,0 +1,2 @@
+void f() { asm(void,"nop","~{ymm0}"); }
+i64 main() { return 0; }

@@ -68,8 +68,15 @@ Explicit runtime integer-to-enum casts in persistent initializers should be
 folded with `@comptime` or via a `const` declaration, following existing
 storage-initializer rules.
 
-This first implementation supports up to 128 enum types per compilation unit
-and 256 members per enum. Enum definitions and explicit member initializers
+Enum type declarations are dynamic. Their compilation-local IDs reserve five
+bits for the underlying integer representation and do not overlap callbacks,
+vectors or the two built-in enum types. The ID space supports 33,554,430 user
+enum types, subject to available memory and backend resources.
+The number of members per enum is dynamic, bounded by available compiler
+memory and the signed 32-bit count range. This does not relax the underlying
+integer value range: repeated numeric values are allowed, but implicit
+increment beyond the maximum representable value is still rejected.
+Enum definitions and explicit member initializers
 are processed in declaration order, not evaluated as arbitrary compile-time
 expressions. By-value enum types are not currently accepted in `extern`
 functions or callback signatures; the existing fixed-width integer FFI or

@@ -1,0 +1,1 @@
+i64 main() { u64 v=asm(u64,"mov rax, 7\nmov $0, rax","=r,~{rax}"); print(v); asm(void,"xor ecx, ecx","~{ecx}"); return 0; }

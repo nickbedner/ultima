@@ -1,0 +1,1 @@
+i64 main() { u32 a=19; u32 b=23; u32 c=@pure asm(u32,"add ${0:w}, ${1:w}, ${2:w}","=&r,r,r",a,b); print(c); return 0; }

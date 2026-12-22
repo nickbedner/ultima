@@ -1,0 +1,1 @@
+const vector u32[4] B={16909060,84281096,151653132,219025168}; const V=bitcast(vector u8[16],B); const R=bitcast(vector u64[2],V); i64 main() { vector u32[4] b=B; print(all(V==bitcast(vector u8[16],b))); print(all(R==bitcast(vector u64[2],b))); print(all(bitcast(vector u32[4],R)==B)); return 0; }

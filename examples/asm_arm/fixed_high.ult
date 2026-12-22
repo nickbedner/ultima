@@ -1,0 +1,10 @@
+i64 main() {
+ vector f32[4] a=(vector f32[4])21.0;
+ vector f32[4] b=(vector f32[4])0.0;
+ @pure asm { fadd v31.4s,v30.4s,v30.4s; } outputs(q31:b) inputs(q30:a);
+ vector u32[2] c=(vector u32[2])21;
+ vector u32[2] d=(vector u32[2])0;
+ @pure asm { add v31.2s,v30.2s,v30.2s; } outputs(d31:d) inputs(d30:c);
+ if (all(b==(vector f32[4])42.0) && all(d==(vector u32[2])42)) { print(42); return 0; }
+ return 1;
+}

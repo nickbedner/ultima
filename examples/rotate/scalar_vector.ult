@@ -1,0 +1,1 @@
+i64 main() { vector u32[2] b = (vector u32[2])1; print(rotate_left(1,b)); return 0; }

@@ -27,7 +27,7 @@
     },
     {
       "name": "storage.modifier.attribute.ultima",
-      "match": "@(?:nodiscard|expression|comptime|cpu)\\b"
+      "match": "@(?:nodiscard|expression|comptime|cpu|pure|naked|inline|noinline|optimize|unroll|nounroll|vectorize|novectorize)\\b"
     },
     {
       "name": "storage.type.ultima",
@@ -38,8 +38,16 @@
       "match": "\\b(return|if|else|while|for|break|continue|struct|union|enum|vector|mask|alias|extern|const|global|internal|persist|thread_local|callback|include)\\b"
     },
     {
+      "name": "keyword.control.ultima",
+      "match": "\\basm(?=\\s*\\{)"
+    },
+    {
+      "name": "variable.parameter.ultima",
+      "match": "\\$[A-Za-z_][A-Za-z0-9_]*"
+    },
+    {
       "name": "support.function.ultima",
-      "match": "\\b(print|size|alignment|align|offset|bitcast|atomic_load|atomic_store|atomic_exchange|atomic_add|atomic_sub|atomic_and|atomic_or|atomic_xor|atomic_compare_exchange|atomic_fence)(?=\\s*\\()"
+      "match": "\\b(print|size|alignment|align|offset|bitcast|asm|asm_outputs|atomic_load|atomic_store|atomic_exchange|atomic_add|atomic_sub|atomic_and|atomic_or|atomic_xor|atomic_compare_exchange|atomic_fence)(?=\\s*\\()"
     },
     {
       "name": "entity.name.function.ultima",

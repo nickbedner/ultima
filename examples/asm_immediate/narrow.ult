@@ -1,0 +1,8 @@
+i64 main() {
+ print(asm(u64,"mov $0, $1","=r,i",(u8)255));
+ print(asm(i64,"mov $0, $1","=r,i",(i8)-1));
+ print(asm(u64,"mov $0, $1","=r,i",(u16)65535));
+ print(asm(i64,"mov $0, $1","=r,i",(i16)-32768));
+ print(asm(u64,"mov $0, $1","=r,i",(u32)4294967295));
+ return 0;
+}

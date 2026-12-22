@@ -1,0 +1,1 @@
+i64 main() { i64 a = 9223372036854775807; i64 b = -9223372036854775808; i64 one = 1; print(saturating_add(a,one)); print(saturating_sub(b,one)); print(saturating_sub(a,b)); print(saturating_add(b,b)); print(saturating_add(a,b)); print(saturating_sub(one,one)); return 0; }

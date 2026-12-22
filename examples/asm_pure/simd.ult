@@ -1,0 +1,1 @@
+i64 main() { vector f32[4] a=(vector f32[4])20.0; vector f32[4] b=(vector f32[4])22.0; vector f32[4] c=@pure asm(vector f32[4],"addps $0, $2","=x,0,x",a,b); print((u32)c[3]); return 0; }

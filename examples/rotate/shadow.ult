@@ -1,0 +1,1 @@
+i32 rotate_left(i32 a, i32 b) @expression { a+b; } i64 main() { print(rotate_left(40,2)); return 0; }

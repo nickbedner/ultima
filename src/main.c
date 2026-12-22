@@ -9,11 +9,16 @@
 #define _getcwd getcwd
 #endif
 #include <inttypes.h>
+#include <limits.h>
 #include <errno.h>
+#include <time.h>
 #include <llvm-c/Analysis.h>
 #include <llvm-c/BitWriter.h>
 #include <llvm-c/Core.h>
+#include <llvm-c/DebugInfo.h>
 #include <llvm-c/ExecutionEngine.h>
+#include <llvm-c/Error.h>
+#include <llvm-c/Transforms/PassBuilder.h>
 #include <llvm-c/Target.h>
 #include <llvm-c/TargetMachine.h>
 #include <stdbool.h>
@@ -32,6 +37,10 @@
 #include "semantic.h"
 #include "token.h"
 #include "target_options.h"
+#include "compiler_member_index.h"
+#include "compiler_source.h"
+#include "compiler_object_cache.h"
+#include "compiler_thinlto.h"
 
 #ifndef ULTIMA_CLANG_PATH
 #define ULTIMA_CLANG_PATH "C:\\LLVM-dev\\bin\\clang.exe"
@@ -39,6 +48,125 @@
 #ifndef ULTIMA_RUNTIME_PATH
 #define ULTIMA_RUNTIME_PATH "..\\src\\runtime.c"
 #endif
+#ifndef ULTIMA_RUNTIME_OBJECT_PATH
+// Manual/non-CMake compiler builds retain source linking.
+#define ULTIMA_RUNTIME_OBJECT_PATH ""
+#endif
+
+// Optional wall-clock profiling; detail measurements overlap top-level stages.
+enum ProfileStage {
+  PROF_READ, PROF_TOKEN_DUMP, PROF_PARSE, PROF_SEMANTIC, PROF_PREPARE,
+  PROF_IR, PROF_OPT, PROF_VERIFY, PROF_OBJECT, PROF_DISPOSE, PROF_DEPFILE,
+  PROF_LINK, PROF_CT, PROF_TARGET, PROF_COUNT
+};
+internal const char* profile_names[PROF_COUNT] = {
+  "source_read", "token_dump", "parse", "semantic", "prepare", "ir_generation",
+  "optimization", "verification", "object_generation", "backend_cleanup",
+  "dependency_file", "link", "comptime", "target_setup"
+};
+internal struct {
+  unsigned mode;
+  double started, ct_started;
+  double elapsed[PROF_COUNT];
+  u64 calls[PROF_COUNT], ct_steps;
+} compile_profile;
+internal struct CompilerArenaStats parser_arena_stats, prefix_arena_stats, comptime_arena_stats, semantic_arena_stats, frame_arena_stats, string_arena_stats, source_arena_stats, token_arena_stats, temporary_arena_stats, array_arena_stats, builder_arena_stats, backend_arena_stats, driver_arena_stats;
+internal u64 identifier_requests, identifier_unique, identifier_input_bytes, identifier_unique_bytes;
+internal const char* object_cache_status;
+internal b8 object_cache_stored;
+internal double object_cache_lookup_ms, object_cache_store_ms;
+internal double profile_clock(void);
+internal void profile_arena(const char* name, const struct CompilerArenaStats* a, b8 json) {
+  if (json) fprintf(stderr, "\"%s\":{\"allocations\":%" PRIu64 ",\"requested_bytes\":%" PRIu64 ",\"blocks\":%" PRIu64 ",\"mapped_bytes\":%" PRIu64 ",\"peak_bytes\":%" PRIu64 ",\"live_bytes\":%" PRIu64 ",\"reused_blocks\":%" PRIu64 ",\"rewinds\":%" PRIu64 "}", name, a->allocations, a->requested_bytes, a->blocks, a->mapped_bytes, a->peak_bytes, a->live_bytes, a->reused_blocks, a->rewinds);
+  else fprintf(stderr, "  %s arena: %" PRIu64 " allocations, %" PRIu64 " page blocks, %" PRIu64 " requested bytes, %" PRIu64 " mapped bytes, %" PRIu64 " peak bytes, %" PRIu64 " block reuses, %" PRIu64 " rewinds\n", name, a->allocations, a->blocks, a->requested_bytes, a->mapped_bytes, a->peak_bytes, a->reused_blocks, a->rewinds);
+}
+internal double profile_clock(void) {
+#ifdef _WIN32
+  static LARGE_INTEGER frequency;
+  LARGE_INTEGER ticks;
+  if (!frequency.QuadPart && !QueryPerformanceFrequency(&frequency)) return 0;
+  if (!QueryPerformanceCounter(&ticks)) return 0;
+  return (double)ticks.QuadPart / (double)frequency.QuadPart;
+#else
+  struct timespec ticks;
+  if (clock_gettime(CLOCK_MONOTONIC, &ticks) != 0) return 0;
+  return (double)ticks.tv_sec + (double)ticks.tv_nsec / 1000000000.0;
+#endif
+}
+internal double profile_begin(void) {
+  return compile_profile.mode ? profile_clock() : 0;
+}
+internal void profile_end(enum ProfileStage stage, double started) {
+  if (!compile_profile.mode) return;
+  double elapsed = profile_clock() - started;
+  if (elapsed >= 0 && started > 0) compile_profile.elapsed[stage] += elapsed;
+  compile_profile.calls[stage]++;
+}
+internal void profile_comptime(b8 begin, u64 steps) {
+  if (begin) compile_profile.ct_started = profile_begin();
+  else {
+    profile_end(PROF_CT, compile_profile.ct_started);
+    compile_profile.ct_steps += steps;
+  }
+}
+internal void profile_report(const char* mode) {
+  if (!compile_profile.mode) return;
+  double total = (profile_clock() - compile_profile.started) * 1000.0;
+  if (total < 0 || compile_profile.started <= 0) total = 0;
+  if (compile_profile.mode == 2) {
+    fprintf(stderr, "{\"version\":1,\"kind\":\"compile_profile\",\"mode\":\"%s\",\"total_ms\":%.6f,\"stages\":{", mode, total);
+    for (int i = 0; i < PROF_CT; i++)
+      fprintf(stderr, "%s\"%s\":{\"ms\":%.6f,\"calls\":%" PRIu64 "}", i ? "," : "", profile_names[i], compile_profile.elapsed[i]*1000, compile_profile.calls[i]);
+    fprintf(stderr, "},\"detail\":{");
+    for (int i = PROF_CT; i < PROF_COUNT; i++)
+      fprintf(stderr, "%s\"%s\":{\"ms\":%.6f,\"calls\":%" PRIu64 "}", i == PROF_CT ? "" : ",", profile_names[i], compile_profile.elapsed[i]*1000, compile_profile.calls[i]);
+    fprintf(stderr, "},\"comptime_steps\":%" PRIu64 ",\"arenas\":{", compile_profile.ct_steps);
+    profile_arena("parser_nodes", &parser_arena_stats, TRUE); fputc(',', stderr);
+    profile_arena("conditional_prefix", &prefix_arena_stats, TRUE); fputc(',', stderr);
+    profile_arena("comptime_scratch", &comptime_arena_stats, TRUE); fputc(',', stderr);
+    profile_arena("semantic_nodes", &semantic_arena_stats, TRUE); fputc(',', stderr);
+    profile_arena("semantic_frames", &frame_arena_stats, TRUE); fputc(',', stderr);
+    profile_arena("parser_strings", &string_arena_stats, TRUE); fputc(',', stderr);
+    profile_arena("parser_sources", &source_arena_stats, TRUE); fputc(',', stderr);
+    profile_arena("header_tokens", &token_arena_stats, TRUE); fputc(',', stderr);
+    profile_arena("parser_temporary", &temporary_arena_stats, TRUE); fputc(',', stderr);
+    profile_arena("parser_arrays", &array_arena_stats, TRUE); fputc(',', stderr);
+    profile_arena("parser_builders", &builder_arena_stats, TRUE); fputc(',', stderr);
+    profile_arena("backend_scratch", &backend_arena_stats, TRUE); fputc(',', stderr);
+    profile_arena("driver_storage", &driver_arena_stats, TRUE);
+    fprintf(stderr, "},\"identifiers\":{\"requests\":%" PRIu64 ",\"unique\":%" PRIu64 ",\"input_bytes\":%" PRIu64 ",\"unique_bytes\":%" PRIu64 "}", identifier_requests, identifier_unique, identifier_input_bytes, identifier_unique_bytes);
+    if (object_cache_status)
+      fprintf(stderr, ",\"object_cache\":{\"status\":\"%s\",\"stored\":%s,\"lookup_ms\":%.6f,\"store_ms\":%.6f}",
+              object_cache_status, object_cache_stored ? "true" : "false", object_cache_lookup_ms, object_cache_store_ms);
+    fputs("}\n", stderr);
+  } else {
+    fprintf(stderr, "Compilation profile (%s, wall time):\n", mode);
+    for (int i = 0; i < PROF_CT; i++)
+      fprintf(stderr, "  %-20s %10.3f ms%s\n", profile_names[i], compile_profile.elapsed[i]*1000, compile_profile.calls[i] ? "" : " (skipped)");
+    fprintf(stderr, "  %-20s %10.3f ms\n", "total", total);
+    fprintf(stderr, "  Included detail (not additive):\n");
+    for (int i = PROF_CT; i < PROF_COUNT; i++)
+      fprintf(stderr, "  %-20s %10.3f ms (%" PRIu64 " calls)\n", profile_names[i], compile_profile.elapsed[i]*1000, compile_profile.calls[i]);
+    fprintf(stderr, "  comptime budget units: %" PRIu64 "\n", compile_profile.ct_steps);
+    profile_arena("parser_nodes", &parser_arena_stats, FALSE);
+    profile_arena("conditional_prefix", &prefix_arena_stats, FALSE);
+    profile_arena("comptime_scratch", &comptime_arena_stats, FALSE);
+    profile_arena("semantic_nodes", &semantic_arena_stats, FALSE);
+    profile_arena("semantic_frames", &frame_arena_stats, FALSE);
+    profile_arena("parser_strings", &string_arena_stats, FALSE);
+    profile_arena("parser_sources", &source_arena_stats, FALSE);
+    profile_arena("header_tokens", &token_arena_stats, FALSE);
+    profile_arena("parser_temporary", &temporary_arena_stats, FALSE);
+    profile_arena("parser_arrays", &array_arena_stats, FALSE);
+    profile_arena("parser_builders", &builder_arena_stats, FALSE);
+    profile_arena("backend_scratch", &backend_arena_stats, FALSE);
+    profile_arena("driver_storage", &driver_arena_stats, FALSE);
+    fprintf(stderr, "  identifiers: %" PRIu64 " requests, %" PRIu64 " unique, %" PRIu64 " input bytes, %" PRIu64 " unique bytes\n", identifier_requests, identifier_unique, identifier_input_bytes, identifier_unique_bytes);
+    if (object_cache_status)
+      fprintf(stderr, "  object cache: %s, %s, lookup %.3f ms, store %.3f ms\n", object_cache_status,
+              object_cache_stored ? "stored" : "not stored", object_cache_lookup_ms, object_cache_store_ms);
+  }
+}
 
 static inline void verify_llvm(LLVMModuleRef mod) {
   char* error = NULL;
@@ -57,6 +185,7 @@ struct Local {
   const char* struct_name;
   b8 borrowed;
   struct Ast* const_decl;
+  u32 previous;
 };
 
 struct Function {
@@ -69,6 +198,7 @@ struct Function {
 
 struct CodegenStruct {
   const char* name;
+  const char* alias;
   struct StructDef* definition;
   LLVMTypeRef llvm_type;
   LLVMTypeRef union_anchor;
@@ -76,7 +206,17 @@ struct CodegenStruct {
   b8 layout_ready;
 };
 
+// LLVM consumes these temporary arrays/strings synchronously. The caller
+// owns their storage; nested users rewind only to their own mark.
+internal void* backend_alloc(struct CompilerArena* arena, size_t count, size_t size, b8 clear) {
+  void* result = size && count > SIZE_MAX / size ? NULL : compiler_arena_alloc(arena, count * size, clear);
+  if (!result) { fprintf(stderr, "Out of memory allocating compiler storage\n"); exit(1); }
+  return result;
+}
+
 struct Codegen {
+  struct CompilerArena* scratch;
+  b8 optimizing, lto;
   LLVMContextRef context;
   LLVMModuleRef mod;
   LLVMBuilderRef builder;
@@ -107,52 +247,189 @@ struct Codegen {
   LLVMTypeRef arithmetic_error_type;
   LLVMValueRef bounds_error_fn;
   LLVMTypeRef bounds_error_type;
-  struct CodegenStruct structs[128];
+  struct CodegenStruct* structs;
   int struct_count;
-  struct Local locals[256];
+  // Stable arena arrays survive the by-value native layout context copy.
+  u32 *struct_tags, *struct_aliases;
+  size_t struct_slots_capacity;
+  struct Local inline_locals[8];
+  struct Local* inline_local_chunks[4];
+  struct Local** local_chunks;
+  size_t local_chunk_capacity;
+  u32* local_slots;
+  size_t local_slots_capacity;
   int locals_count;
   int global_count;
   int scope_start;
   enum TypeKind current_return_type;
   const char* current_return_struct_name;
   i64 current_return_shape;
-  struct Function functions[128];
+  struct Function* functions;
   int function_count;
+  u32* function_slots;
+  size_t function_slots_capacity;
   LLVMBasicBlockRef loop_continue;
   LLVMBasicBlockRef loop_break;
 };
 
-internal struct Local* locals_find(struct Codegen* cg, const char* name) {
-  for (int i = cg->locals_count - 1; i >= 0; i--) {
-    if (strcmp(cg->locals[i].name, name) == 0)
-      return &cg->locals[i];
-  }
+// Indexes borrow names and record ordinals, never LLVM object ownership.
+// Offset permits indexing both structure tags and optional aliases.
+internal const char* backend_name(const void* records, size_t stride, size_t offset, unsigned i) {
+  const char* name;
+  memcpy(&name, (const unsigned char*)records + stride * i + offset, sizeof(name));
+  return name;
+}
 
-  return NULL;
+// Compilation-wide indexes use 32-bit ordinals and are sized from declarations.
+internal size_t backend_wide_slot(const u32* slots, size_t capacity,
+    const void* records, size_t stride, size_t offset, const char* name) {
+  size_t slot = (size_t)compiler_member_hash(name) & (capacity - 1);
+  while (slots[slot] && !compiler_member_equal(
+      backend_name(records, stride, offset, slots[slot] - 1), name))
+    slot = (slot + 1) & (capacity - 1);
+  return slot;
+}
+
+internal size_t backend_index_capacity(size_t count) {
+  if (count < COMPILER_MEMBER_INDEX_THRESHOLD) return 0;
+  size_t capacity = 16;
+  while (count > capacity / 2) {
+    if (capacity > SIZE_MAX / 2) {
+      fprintf(stderr, "backend symbol index exceeds addressable range\n"); exit(1);
+    }
+    capacity *= 2;
+  }
+  return capacity;
+}
+
+internal int backend_find(const u32* slots, size_t capacity,
+    const void* records, size_t stride, size_t offset, unsigned count, const char* name) {
+  if (!name) return -1;
+  if (count >= COMPILER_MEMBER_INDEX_THRESHOLD)
+    return (int)slots[backend_wide_slot(slots, capacity, records, stride, offset, name)] - 1;
+  for (unsigned i = 0; i < count; i++) {
+    const char* key = backend_name(records, stride, offset, i);
+    if (key && compiler_member_equal(key, name)) return (int)i;
+  }
+  return -1;
+}
+
+internal void backend_index_append(u32* slots, size_t capacity,
+    const void* records, size_t stride, size_t offset, unsigned count) {
+  if (count < COMPILER_MEMBER_INDEX_THRESHOLD) return;
+  unsigned first = count == COMPILER_MEMBER_INDEX_THRESHOLD ? 0 : count - 1;
+  for (unsigned i = first; i < count; i++) {
+    const char* name = backend_name(records, stride, offset, i);
+    if (!name) continue;
+    size_t slot = backend_wide_slot(slots, capacity, records, stride, offset, name);
+    if (!slots[slot]) slots[slot] = i + 1;
+  }
+}
+
+// Stable-address chunks keep cached Local pointers valid across growth.
+internal struct Local* locals_at(struct Codegen* cg, int index) {
+  if (index < 8) return &cg->inline_locals[index];
+  size_t slot = (size_t)index - 8;
+  return &cg->local_chunks[slot / 64][slot % 64];
+}
+
+internal struct Local* locals_new(struct Codegen* cg) {
+  if (cg->locals_count < 8) return &cg->inline_locals[cg->locals_count];
+  size_t chunk = ((size_t)cg->locals_count - 8) / 64;
+  if (!cg->local_chunks) {
+    cg->local_chunks = cg->inline_local_chunks;
+    cg->local_chunk_capacity = 4;
+  }
+  if (chunk >= cg->local_chunk_capacity) {
+    size_t capacity = cg->local_chunk_capacity;
+    while (chunk >= capacity) {
+      if (capacity > SIZE_MAX / 2) { fprintf(stderr, "backend binding directory exceeds addressable range\n"); exit(1); }
+      capacity *= 2;
+    }
+    struct Local** chunks = backend_alloc(cg->scratch, capacity, sizeof(*chunks), TRUE);
+    memcpy(chunks, cg->local_chunks, cg->local_chunk_capacity * sizeof(*chunks));
+    cg->local_chunks = chunks;
+    cg->local_chunk_capacity = capacity;
+  }
+  if (!cg->local_chunks[chunk])
+    cg->local_chunks[chunk] = backend_alloc(cg->scratch, 64, sizeof(struct Local), FALSE);
+  return locals_at(cg, cg->locals_count);
+}
+
+internal size_t locals_slot(struct Codegen* cg, const char* name) {
+  size_t mask = cg->local_slots_capacity - 1;
+  size_t slot = (size_t)compiler_member_hash(name) & mask;
+  while (cg->local_slots[slot] && !compiler_member_equal(
+      locals_at(cg, (int)cg->local_slots[slot] - 1)->name, name))
+    slot = (slot + 1) & mask;
+  return slot;
+}
+
+internal int locals_index(struct Codegen* cg, const char* name) {
+  if (cg->local_slots && cg->locals_count >= COMPILER_MEMBER_INDEX_THRESHOLD)
+    return (int)cg->local_slots[locals_slot(cg, name)] - 1;
+  for (int i = cg->locals_count - 1; i >= 0; i--)
+    if (compiler_member_equal(locals_at(cg, i)->name, name)) return i;
+  return -1;
+}
+
+internal struct Local* locals_find(struct Codegen* cg, const char* name) {
+  int index = locals_index(cg, name);
+  return index < 0 ? NULL : locals_at(cg, index);
+}
+
+internal void locals_index_put(struct Codegen* cg, int index) {
+  struct Local* local = locals_at(cg, index);
+  size_t slot = locals_slot(cg, local->name);
+  local->previous = cg->local_slots[slot];
+  cg->local_slots[slot] = (u32)index + 1;
+}
+
+// Rebuild in declaration order to preserve all shadow links after growth.
+internal void locals_grow_index(struct Codegen* cg) {
+  cg->local_slots_capacity = backend_index_capacity((size_t)cg->locals_count);
+  cg->local_slots = backend_alloc(cg->scratch, cg->local_slots_capacity, sizeof(*cg->local_slots), TRUE);
+  for (int i = 0; i < cg->locals_count; i++) locals_index_put(cg, i);
+}
+
+// Pop bindings in reverse declaration order, restoring shadowed globals or locals.
+internal void locals_restore(struct Codegen* cg, int count) {
+  if (!cg->local_slots) { cg->locals_count = count; return; }
+  const size_t mask = cg->local_slots_capacity - 1;
+  while (cg->locals_count > count) {
+    int index = --cg->locals_count;
+    struct Local* local = locals_at(cg, index);
+    size_t hole = locals_slot(cg, local->name);
+    u32 previous = local->previous;
+    cg->local_slots[hole] = previous;
+    if (previous) continue;
+    for (size_t scan = (hole + 1) & mask; cg->local_slots[scan]; scan = (scan + 1) & mask) {
+      u32 entry = cg->local_slots[scan];
+      size_t home = (size_t)compiler_member_hash(locals_at(cg, (int)entry - 1)->name) & mask;
+      if (((hole - home) & mask) < ((scan - home) & mask)) {
+        cg->local_slots[hole] = entry;
+        cg->local_slots[scan] = 0;
+        hole = scan;
+      }
+    }
+  }
 }
 
 internal void locals_put(struct Codegen* cg, const char* name,
                          LLVMValueRef alloca, enum TypeKind type) {
-  for (int i = cg->scope_start; i < cg->locals_count; i++) {
-    if (strcmp(cg->locals[i].name, name) == 0) {
-      fprintf(stderr, "duplicate variable: %s\n", name);
-      exit(1);
-    }
-  }
-
-  if (cg->locals_count >= 256) {
-    fprintf(stderr, "too many local variables\n");
+  if (locals_index(cg, name) >= cg->scope_start) {
+    fprintf(stderr, "duplicate variable: %s\n", name);
     exit(1);
   }
-
-  struct Local* local = &cg->locals[cg->locals_count++];
-  local->name = name;
-  local->alloca = alloca;
-  local->type = type;
-  local->array_length = 0;
-  local->borrowed = FALSE;
-  local->struct_name = NULL;
-  local->const_decl = NULL;
+  if (cg->locals_count == INT_MAX) {
+    fprintf(stderr, "backend binding count exceeds addressable index range\n");
+    exit(1);
+  }
+  struct Local* local = locals_new(cg);
+  int index = cg->locals_count++;
+  *local = (struct Local){.name = name, .alloca = alloca, .type = type};
+  if (cg->local_slots && (size_t)cg->locals_count <= cg->local_slots_capacity / 2) locals_index_put(cg, index);
+  else if (cg->locals_count >= COMPILER_MEMBER_INDEX_THRESHOLD) locals_grow_index(cg);
 }
 
 internal LLVMTypeRef codegen_type(struct Codegen* cg, enum TypeKind type) {
@@ -188,20 +465,17 @@ internal LLVMTypeRef codegen_type(struct Codegen* cg, enum TypeKind type) {
 }
 
 internal struct CodegenStruct* structs_find(struct Codegen* cg, const char* name) {
-  for (int i = 0; i < cg->struct_count; i++)
-    if (strcmp(cg->structs[i].name, name) == 0) return &cg->structs[i];
-  return NULL;
+  int index = backend_find(cg->struct_tags, cg->struct_slots_capacity, cg->structs, sizeof(cg->structs[0]),
+    offsetof(struct CodegenStruct, name), cg->struct_count, name);
+  return index < 0 ? NULL : &cg->structs[index];
 }
 
 internal struct CodegenStruct* structs_resolve(struct Codegen* cg,
     const char* name, b8 tagged) {
   if (tagged) return structs_find(cg, name);
-  for (int i = 0; i < cg->struct_count; i++) {
-    struct StructDef* def = cg->structs[i].definition;
-    if (def->alias && strcmp(def->alias, name) == 0)
-      return &cg->structs[i];
-  }
-  return NULL;
+  int index = backend_find(cg->struct_aliases, cg->struct_slots_capacity, cg->structs, sizeof(cg->structs[0]),
+    offsetof(struct CodegenStruct, alias), cg->struct_count, name);
+  return index < 0 ? NULL : &cg->structs[index];
 }
 
 internal LLVMTypeRef codegen_declared_type(struct Codegen* cg,
@@ -266,19 +540,20 @@ internal struct PlaceType codegen_place_type(struct Codegen* cg, struct Ast* exp
     }
     struct CodegenStruct* def = structs_find(cg, base.struct_name);
     if (!def) { fprintf(stderr, "unknown struct type\n"); exit(1); }
-    for (int i = 0; i < def->definition->field_count; i++) {
+    int i = expr->field.ordinal ? (int)expr->field.ordinal - 1 :
+      compiler_member_find(def->definition->field_index, def->definition->fields,
+        sizeof(*def->definition->fields), (unsigned)def->definition->field_count, expr->field.field);
+    if (i >= 0 && i < def->definition->field_count) {
       struct StructField* field = &def->definition->fields[i];
-      if (strcmp(field->name, expr->field.field) == 0) {
-        const char* nested_name = NULL;
-        if (field->type == TYPE_STRUCT) {
-          struct CodegenStruct* nested = structs_resolve(cg,
-            field->struct_name, field->struct_tagged);
-          if (!nested) { fprintf(stderr, "unknown field struct type\n"); exit(1); }
-          nested_name = nested->name;
-        }
-        return (struct PlaceType){field->type, nested_name,
-          field->array_length ? field->array_length : shape_pointer(field->is_pointer)};
+      const char* nested_name = NULL;
+      if (field->type == TYPE_STRUCT) {
+        struct CodegenStruct* nested = structs_resolve(cg,
+          field->struct_name, field->struct_tagged);
+        if (!nested) { fprintf(stderr, "unknown field struct type\n"); exit(1); }
+        nested_name = nested->name;
       }
+      return (struct PlaceType){field->type, nested_name,
+        field->array_length ? field->array_length : shape_pointer(field->is_pointer)};
     }
     fprintf(stderr, "unknown struct field: %s\n", expr->field.field); exit(1);
   }
@@ -297,12 +572,7 @@ internal LLVMValueRef codegen_array_base(struct Codegen* cg, struct Local* local
 }
 
 internal LLVMValueRef codegen_integer_offset(struct Codegen* cg, struct Ast* expr);
-// Validate the full count before narrowing it to the LLVM operand width.
-internal LLVMValueRef codegen_shift(struct Codegen* cg, LLVMValueRef value,
-    struct Ast* count, enum TypeKind type, b8 right) {
-  LLVMValueRef amount = codegen_integer_offset(cg, count);
-  LLVMValueRef invalid = LLVMBuildICmp(cg->builder, LLVMIntUGE, amount,
-    LLVMConstInt(cg->i64, type_width(type), false), "shift.invalid");
+internal void codegen_shift_guard(struct Codegen* cg, LLVMValueRef invalid) {
   LLVMValueRef fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(cg->builder));
   LLVMBasicBlockRef fail = LLVMAppendBasicBlockInContext(cg->context, fn, "shift.fail");
   LLVMBasicBlockRef safe = LLVMAppendBasicBlockInContext(cg->context, fn, "shift.safe");
@@ -312,6 +582,15 @@ internal LLVMValueRef codegen_shift(struct Codegen* cg, LLVMValueRef value,
   LLVMBuildCall2(cg->builder, cg->arithmetic_error_type, cg->arithmetic_error_fn, &reason, 1, "");
   LLVMBuildUnreachable(cg->builder);
   LLVMPositionBuilderAtEnd(cg->builder, safe);
+}
+
+// Validate the full count before narrowing it to the LLVM operand width.
+internal LLVMValueRef codegen_shift(struct Codegen* cg, LLVMValueRef value,
+    struct Ast* count, enum TypeKind type, b8 right) {
+  LLVMValueRef amount = codegen_integer_offset(cg, count);
+  LLVMValueRef invalid = LLVMBuildICmp(cg->builder, LLVMIntUGE, amount,
+    LLVMConstInt(cg->i64, type_width(type), false), "shift.invalid");
+  codegen_shift_guard(cg, invalid);
   if (type_width(type) < 64)
     amount = LLVMBuildTrunc(cg->builder, amount, codegen_type(cg, type), "shift.count");
   if (!right) return LLVMBuildShl(cg->builder, value, amount, "shift.left");
@@ -337,12 +616,14 @@ internal LLVMValueRef codegen_place_address(struct Codegen* cg, struct Ast* expr
       fprintf(stderr, "field access requires a struct\n"); exit(1);
     }
     struct CodegenStruct* def = structs_find(cg, base.struct_name);
-    for (int i = 0; i < def->definition->field_count; i++)
-      if (strcmp(def->definition->fields[i].name, expr->field.field) == 0) {
-        LLVMValueRef address = codegen_place_address(cg, expr->field.base);
-        if (def->definition->is_union) return address;
-        return LLVMBuildStructGEP2(cg->builder, def->llvm_type, address, (unsigned)i, "struct.field");
-      }
+    int i = expr->field.ordinal ? (int)expr->field.ordinal - 1 :
+      compiler_member_find(def->definition->field_index, def->definition->fields,
+        sizeof(*def->definition->fields), (unsigned)def->definition->field_count, expr->field.field);
+    if (i >= 0 && i < def->definition->field_count) {
+      LLVMValueRef address = codegen_place_address(cg, expr->field.base);
+      if (def->definition->is_union) return address;
+      return LLVMBuildStructGEP2(cg->builder, def->llvm_type, address, (unsigned)i, "struct.field");
+    }
     fprintf(stderr, "unknown struct field\n"); exit(1);
   }
   fprintf(stderr, "not an addressable expression\n"); exit(1);
@@ -351,7 +632,10 @@ internal LLVMValueRef codegen_place_address(struct Codegen* cg, struct Ast* expr
 internal void define_struct_layout(struct Codegen* cg, struct CodegenStruct* item) {
   if (item->layout_ready) return;
   struct StructDef* def = item->definition;
-  LLVMTypeRef fields[64];
+  LLVMTypeRef small_fields[64];
+  struct CompilerArenaMark mark = compiler_arena_mark(cg->scratch);
+  LLVMTypeRef* fields = def->field_count <= 64 ? small_fields :
+    backend_alloc(cg->scratch, (size_t)def->field_count, sizeof(*fields), FALSE);
   for (int i = 0; i < def->field_count; i++) {
     struct StructField* field = &def->fields[i];
     if (!field->is_pointer && field->type == TYPE_STRUCT)
@@ -386,16 +670,33 @@ internal void define_struct_layout(struct Codegen* cg, struct CodegenStruct* ite
     LLVMStructSetBody(item->llvm_type, fields, (unsigned)def->field_count, false);
   }
   item->layout_ready = TRUE;
+  if (fields != small_fields) compiler_arena_rewind(cg->scratch, mark);
 }
 
 internal void declare_structs(struct Codegen* cg, struct StructDef* first) {
   // Register all named LLVM structs before resolving nested, forward fields.
+  size_t count = 0;
   for (struct StructDef* def = first; def; def = def->next) {
-    if (cg->struct_count == 128) { fprintf(stderr, "too many structs\n"); exit(1); }
+    if (count == INT_MAX) { fprintf(stderr, "structure record count exceeds addressable index range\n"); exit(1); }
+    count++;
+  }
+  if (!count) return;
+  cg->structs = backend_alloc(cg->scratch, count, sizeof(*cg->structs), TRUE);
+  cg->struct_slots_capacity = backend_index_capacity(count);
+  if (cg->struct_slots_capacity) {
+    cg->struct_tags = backend_alloc(cg->scratch, cg->struct_slots_capacity, sizeof(*cg->struct_tags), TRUE);
+    cg->struct_aliases = backend_alloc(cg->scratch, cg->struct_slots_capacity, sizeof(*cg->struct_aliases), TRUE);
+  }
+  for (struct StructDef* def = first; def; def = def->next) {
     struct CodegenStruct* item = &cg->structs[cg->struct_count++];
     item->name = def->name;
+    item->alias = def->alias;
     item->definition = def;
     item->llvm_type = LLVMStructCreateNamed(cg->context, def->name);
+    backend_index_append(cg->struct_tags, cg->struct_slots_capacity, cg->structs, sizeof(cg->structs[0]),
+      offsetof(struct CodegenStruct, name), cg->struct_count);
+    backend_index_append(cg->struct_aliases, cg->struct_slots_capacity, cg->structs, sizeof(cg->structs[0]),
+      offsetof(struct CodegenStruct, alias), cg->struct_count);
   }
   for (int j = 0; j < cg->struct_count; j++)
     define_struct_layout(cg, &cg->structs[j]);
@@ -418,11 +719,9 @@ internal u64 native_layout_amount(struct Codegen* cg, struct Ast* expr) {
 }
 
 internal struct Function* functions_find(struct Codegen* cg, const char* name) {
-  for (int i = 0; i < cg->function_count; i++) {
-    if (strcmp(cg->functions[i].name, name) == 0)
-      return &cg->functions[i];
-  }
-  return NULL;
+  int index = backend_find(cg->function_slots, cg->function_slots_capacity, cg->functions, sizeof(cg->functions[0]),
+    offsetof(struct Function, name), cg->function_count, name);
+  return index < 0 ? NULL : &cg->functions[index];
 }
 
 // Comparisons produce bool, but their operands may have another type.
@@ -490,6 +789,7 @@ internal b8 codegen_is_pointer_comparison(struct Codegen* cg, struct Ast* expr) 
 
 internal enum TypeKind infer_expr_type(struct Codegen* cg, struct Ast* expr) {
   switch (expr->kind) {
+    case AST_STRUCT_LITERAL: return expr->struct_literal.vector_type;
     case AST_COMPTIME_VALUE: return expr->comptime.type;
     case AST_FUNCTION_REF: return expr->function_ref.type;
     case AST_CALLBACK_EQUAL: return TYPE_BOOL;
@@ -866,6 +1166,47 @@ internal b8 codegen_mask_lane(struct Codegen* cg, struct Ast* expr) {
   return !base.array_length && type_is_mask(base.type);
 }
 
+// All counts must be valid before LLVM sees the shift. Unsigned comparison
+// catches negative signed counts as well as excessively large positive counts.
+internal LLVMValueRef codegen_vector_shift(struct Codegen* cg, LLVMValueRef value,
+    struct Ast* count, enum TypeKind type, b8 right) {
+  enum TypeKind element = type_vector_element(type);
+  enum TypeKind count_type = infer_expr_type(cg, count);
+  unsigned lanes = type_vector_lanes(type);
+  LLVMTypeRef target = codegen_type(cg, type);
+  LLVMValueRef amount;
+  if (type_is_vector(count_type)) {
+    enum TypeKind count_element = type_vector_element(count_type);
+    amount = codegen_expr(cg, count, count_type);
+    LLVMValueRef limits[64];
+    for (unsigned i = 0; i < lanes; i++)
+      limits[i] = LLVMConstInt(codegen_type(cg, count_element), type_width(element), false);
+    LLVMValueRef invalid = LLVMBuildICmp(cg->builder, LLVMIntUGE, amount,
+      LLVMConstVector(limits, lanes), "vector.shift.invalid");
+    // Any set bit in the packed i1 comparison means at least one bad lane.
+    LLVMTypeRef bits_type = LLVMIntTypeInContext(cg->context, lanes);
+    LLVMValueRef bits = LLVMBuildBitCast(cg->builder, invalid, bits_type, "shift.invalid.bits");
+    codegen_shift_guard(cg, LLVMBuildICmp(cg->builder, LLVMIntNE, bits,
+      LLVMConstNull(bits_type), "shift.invalid.any"));
+    amount = codegen_numeric_cast(cg, amount, count_element, element, lanes);
+  } else {
+    amount = codegen_integer_offset(cg, count);
+    LLVMValueRef invalid = LLVMBuildICmp(cg->builder, LLVMIntUGE, amount,
+      LLVMConstInt(cg->i64, type_width(element), false), "vector.shift.invalid");
+    codegen_shift_guard(cg, invalid);
+    if (type_width(element) < 64)
+      amount = LLVMBuildTrunc(cg->builder, amount, codegen_type(cg, element), "shift.count");
+    LLVMValueRef seed = LLVMBuildInsertElement(cg->builder, LLVMGetUndef(target),
+      amount, LLVMConstInt(cg->i32, 0, false), "shift.seed");
+    amount = LLVMBuildShuffleVector(cg->builder, seed, LLVMGetUndef(target),
+      LLVMConstNull(LLVMVectorType(cg->i32, lanes)), "shift.broadcast");
+  }
+  if (!right) return LLVMBuildShl(cg->builder, value, amount, "vector.shift.left");
+  return type_is_signed(element)
+    ? LLVMBuildAShr(cg->builder, value, amount, "vector.shift.signed")
+    : LLVMBuildLShr(cg->builder, value, amount, "vector.shift.unsigned");
+}
+
 // Compile an expression using the destination's integer width when applicable.
 internal LLVMValueRef codegen_expr(struct Codegen* cg, struct Ast* expr,
                                    enum TypeKind expected) {
@@ -922,6 +1263,9 @@ internal LLVMValueRef codegen_expr(struct Codegen* cg, struct Ast* expr,
         return LLVMBuildZExt(cg->builder, bits, type, "mask.bytes");
       }
       LLVMValueRef a = codegen_expr(cg, expr->binary.left, expected);
+      if (binary_is_shift(expr->binary.op))
+        return codegen_vector_shift(cg, a, expr->binary.right, expected,
+          expr->binary.op == BIN_SHIFT_RIGHT);
       LLVMValueRef b = codegen_expr(cg, expr->binary.right, expected);
       b8 real = type_is_float(type_vector_element(expected));
       switch (expr->binary.op) {
@@ -942,9 +1286,9 @@ internal LLVMValueRef codegen_expr(struct Codegen* cg, struct Ast* expr,
       enum TypeKind actual = expr->comptime.type;
       LLVMValueRef value;
       if (type_is_float(actual)) {
-        double real;
-        memcpy(&real, &expr->comptime.bits, sizeof(real));
-        value = LLVMConstReal(codegen_type(cg, actual), real);
+        LLVMTypeRef integer = codegen_type(cg, actual == TYPE_R32 ? TYPE_U32 : TYPE_U64);
+        value = LLVMConstBitCast(LLVMConstInt(integer, expr->comptime.bits, false),
+                                codegen_type(cg, actual));
       } else value = LLVMConstInt(codegen_type(cg, actual), expr->comptime.bits, false);
       return codegen_widen(cg, value, actual, expected);
     }
@@ -1105,7 +1449,7 @@ internal LLVMValueRef codegen_expr(struct Codegen* cg, struct Ast* expr,
       }
 
       LLVMValueRef value = LLVMBuildLoad2(cg->builder,
-        codegen_type(cg, local->type), local->alloca, expr->name);
+        codegen_type(cg, local->type), local->const_decl ? codegen_const_storage(cg, local) : local->alloca, expr->name);
 
       if (local->type == expected)
         return value;
@@ -1401,8 +1745,12 @@ internal LLVMValueRef codegen_struct_expr(struct Codegen* cg, struct Ast* expr,
 }
 
 internal LLVMTypeRef codegen_signature(struct Codegen* cg, struct Ast* sig) {
-  LLVMTypeRef args[32];
-  for (int i = 0; i < sig->function.parameter_count; i++) {
+  LLVMTypeRef small_args[32];
+  int count = sig->function.parameter_count;
+  struct CompilerArenaMark mark = compiler_arena_mark(cg->scratch);
+  LLVMTypeRef* args = count <= 32 ? small_args :
+    backend_alloc(cg->scratch, (size_t)count, sizeof(*args), FALSE);
+  for (int i = 0; i < count; i++) {
     struct Parameter* param = &sig->function.parameters[i];
     args[i] = param->array_length ? LLVMPointerTypeInContext(cg->context, 0) :
       codegen_declared_type(cg, param->type, param->struct_name, param->struct_tagged);
@@ -1411,8 +1759,9 @@ internal LLVMTypeRef codegen_signature(struct Codegen* cg, struct Ast* sig) {
     codegen_declared_type(cg, sig->function.return_type, sig->function.return_struct_name,
       sig->function.return_struct_tagged);
   if (sig->function.return_shape > 0) result = LLVMArrayType2(result, (u64)sig->function.return_shape);
-  return LLVMFunctionType(result, sig->function.parameter_count ? args : NULL,
-    (unsigned)sig->function.parameter_count, false);
+  LLVMTypeRef signature = LLVMFunctionType(result, count ? args : NULL, (unsigned)count, false);
+  if (count > 32) compiler_arena_rewind(cg->scratch, mark);
+  return signature;
 }
 
 internal LLVMAtomicOrdering codegen_atomic_order(enum MemoryOrder order) {
@@ -1547,6 +1896,58 @@ internal LLVMValueRef codegen_math(struct Codegen* cg, struct Ast* call) {
   enum TypeKind element = type_is_vector(type) ? type_vector_element(type) : type;
   LLVMTypeRef llvm_type = codegen_type(cg, type);
   LLVMValueRef value = codegen_expr(cg, call->call.args[0], type);
+  if (op == MATH_CLZ || op == MATH_CTZ) {
+    const char* name = op == MATH_CLZ ? "llvm.ctlz" : "llvm.cttz";
+    unsigned id = LLVMLookupIntrinsicID(name, strlen(name));
+    LLVMValueRef fn = LLVMGetIntrinsicDeclaration(cg->mod, id, &llvm_type, 1);
+    LLVMTypeRef params[] = {llvm_type, cg->i1};
+    LLVMValueRef args[] = {value, LLVMConstInt(cg->i1, 0, false)};
+    LLVMTypeRef fn_type = LLVMFunctionType(llvm_type, params, 2, false);
+    return LLVMBuildCall2(cg->builder, fn_type, fn, args, 2, "bit.count");
+  }
+  if (op == MATH_POPCOUNT || op == MATH_BITREVERSE || op == MATH_BSWAP) {
+    if (op == MATH_BSWAP && type_width(element) == 8) return value;
+    const char* name = op == MATH_POPCOUNT ? "llvm.ctpop" :
+      op == MATH_BITREVERSE ? "llvm.bitreverse" : "llvm.bswap";
+    return codegen_unary_math(cg, name, llvm_type, value, TRUE);
+  }
+  if (op == MATH_ROTATE_LEFT || op == MATH_ROTATE_RIGHT) {
+    struct Ast* count = call->call.args[1];
+    enum TypeKind count_type = infer_expr_type(cg, count);
+    LLVMValueRef amount = codegen_expr(cg, count, count_type);
+    unsigned lanes = type_is_vector(type) ? type_vector_lanes(type) : 0;
+    // Funnel shifts reduce counts modulo the element width. Because all
+    // integer widths are powers of two, narrowing preserves that remainder.
+    if (type_is_vector(count_type)) {
+      amount = codegen_numeric_cast(cg, amount, type_vector_element(count_type), element, lanes);
+    } else {
+      amount = codegen_numeric_cast(cg, amount, count_type, element, 0);
+      if (lanes) {
+        LLVMValueRef seed = LLVMBuildInsertElement(cg->builder, LLVMGetUndef(llvm_type),
+          amount, LLVMConstInt(cg->i32, 0, false), "rotate.seed");
+        amount = LLVMBuildShuffleVector(cg->builder, seed, LLVMGetUndef(llvm_type),
+          LLVMConstNull(LLVMVectorType(cg->i32, lanes)), "rotate.broadcast");
+      }
+    }
+    const char* name = op == MATH_ROTATE_LEFT ? "llvm.fshl" : "llvm.fshr";
+    unsigned id = LLVMLookupIntrinsicID(name, strlen(name));
+    LLVMValueRef fn = LLVMGetIntrinsicDeclaration(cg->mod, id, &llvm_type, 1);
+    LLVMTypeRef params[] = {llvm_type, llvm_type, llvm_type};
+    LLVMValueRef args[] = {value, value, amount};
+    LLVMTypeRef fn_type = LLVMFunctionType(llvm_type, params, 3, false);
+    return LLVMBuildCall2(cg->builder, fn_type, fn, args, 3, "rotate.result");
+  }
+  if (op == MATH_SATURATING_ADD || op == MATH_SATURATING_SUB) {
+    const char* name = op == MATH_SATURATING_ADD
+      ? (type_is_unsigned(element) ? "llvm.uadd.sat" : "llvm.sadd.sat")
+      : (type_is_unsigned(element) ? "llvm.usub.sat" : "llvm.ssub.sat");
+    LLVMValueRef args[] = {value, codegen_expr(cg, call->call.args[1], type)};
+    unsigned id = LLVMLookupIntrinsicID(name, strlen(name));
+    LLVMValueRef fn = LLVMGetIntrinsicDeclaration(cg->mod, id, &llvm_type, 1);
+    LLVMTypeRef params[] = {llvm_type, llvm_type};
+    LLVMTypeRef fn_type = LLVMFunctionType(llvm_type, params, 2, false);
+    return LLVMBuildCall2(cg->builder, fn_type, fn, args, 2, "saturating.result");
+  }
   if (op == MATH_ABS && type_is_integer(element)) {
     if (type_is_unsigned(element)) return value;
     LLVMValueRef negative = LLVMBuildICmp(cg->builder, LLVMIntSLT, value, LLVMConstNull(llvm_type), "abs.negative");
@@ -1593,7 +1994,127 @@ internal LLVMValueRef codegen_math(struct Codegen* cg, struct Ast* call) {
   return codegen_unary_math(cg, name, llvm_type, value, TRUE);
 }
 
+// Masks have byte lanes in Ultima storage, but x86 k registers contain
+// one bit per lane. Use at least 16 bits for AVX512F's KMOVW; the wider
+// types require AVX512BW. Native x86-64 is little-endian (lane 0 = bit 0).
+internal LLVMTypeRef codegen_asm_type(struct Codegen* cg, enum TypeKind type) {
+  if (!type_is_mask(type)) return codegen_type(cg, type);
+  unsigned lanes = type_vector_lanes(type);
+  return LLVMIntTypeInContext(cg->context, lanes < 16 ? 16 : lanes);
+}
+
+internal LLVMValueRef codegen_asm_pack(struct Codegen* cg, LLVMValueRef value, enum TypeKind type) {
+  if (!type_is_mask(type)) return value;
+  unsigned lanes = type_vector_lanes(type);
+  LLVMValueRef bits = LLVMBuildTrunc(cg->builder, value, LLVMVectorType(cg->i1, lanes), "asm.mask.bits");
+  LLVMValueRef packed = LLVMBuildBitCast(cg->builder, bits, LLVMIntTypeInContext(cg->context, lanes), "asm.mask.pack");
+  return lanes < 16 ? LLVMBuildZExt(cg->builder, packed, codegen_asm_type(cg, type), "asm.mask.extend") : packed;
+}
+
+internal LLVMValueRef codegen_asm_unpack(struct Codegen* cg, LLVMValueRef value, enum TypeKind type) {
+  if (!type_is_mask(type)) return value;
+  unsigned lanes = type_vector_lanes(type);
+  if (lanes < 16) value = LLVMBuildTrunc(cg->builder, value, LLVMIntTypeInContext(cg->context, lanes), "asm.mask.low");
+  LLVMValueRef bits = LLVMBuildBitCast(cg->builder, value, LLVMVectorType(cg->i1, lanes), "asm.mask.unpack");
+  return LLVMBuildZExt(cg->builder, bits, codegen_type(cg, type), "asm.mask.bytes");
+}
+
 internal LLVMValueRef codegen_call(struct Codegen* cg, struct Ast* call) {
+  if (call->call.asm_type) {
+    int outputs = call->call.assembly->output_count;
+    int count = call->call.arg_count - 2 - outputs;
+    LLVMValueRef destinations[8];
+    LLVMTypeRef output_types[8], register_types[8];
+    int register_count = 0;
+    LLVMTypeRef params[48], memory_types[48] = {0};
+    LLVMValueRef args[48];
+    unsigned param_count = 0;
+    LLVMTypeRef ptr_type = LLVMPointerTypeInContext(cg->context, 0);
+    for (int i = 0; i < outputs; i++) {
+      destinations[i] = codegen_pointer_expr(cg, call->call.args[i+2]);
+      output_types[i] = codegen_type(cg, call->call.assembly->output_types[i]);
+      if (call->call.assembly->memory_outputs & (1u << i)) {
+        params[param_count] = ptr_type;
+        memory_types[param_count] = output_types[i];
+        args[param_count++] = destinations[i];
+      } else register_types[register_count++] = codegen_asm_type(cg, call->call.assembly->output_types[i]);
+    }
+    for (int i = 0; i < count; i++) {
+      enum TypeKind type = call->call.assembly->arg_types[i];
+      struct Ast* arg = call->call.args[i+2+outputs];
+      if (call->call.assembly->memory_inputs & (1u << i)) {
+        params[param_count] = ptr_type;
+        memory_types[param_count] = codegen_type(cg, type);
+        args[param_count++] = codegen_place_address(cg, arg);
+      } else if (type == TYPE_INVALID) {
+        params[param_count] = ptr_type;
+        args[param_count++] = arg->kind == AST_NULL ? LLVMConstNull(ptr_type) : codegen_pointer_expr(cg, arg);
+      } else {
+        params[param_count] = codegen_asm_type(cg, type);
+        args[param_count++] = codegen_asm_pack(cg, codegen_expr(cg, arg, type), type);
+      }
+    }
+    for (int i = 0; i < outputs; i++) if (call->call.assembly->readwrite_outputs & (1u << i)) {
+      params[param_count] = ptr_type;
+      memory_types[param_count] = output_types[i];
+      args[param_count++] = destinations[i];
+    }
+    LLVMTypeRef return_type = register_count > 1 ? LLVMStructTypeInContext(cg->context, register_types, (unsigned)register_count, false)
+      : register_count == 1 ? register_types[0] : codegen_asm_type(cg, call->call.asm_type);
+    LLVMTypeRef signature = LLVMFunctionType(return_type, params, param_count, false);
+    char* text = call->call.args[0]->string_value;
+    char* constraints = call->call.assembly->constraints;
+    LLVMValueRef block = LLVMGetInlineAsm(signature, text, strlen(text), constraints,
+      strlen(constraints), !call->call.asm_pure, false, target_native_arch() == NATIVE_ARCH_ARM64 ? LLVMInlineAsmDialectATT : LLVMInlineAsmDialectIntel, false);
+    LLVMValueRef result = LLVMBuildCall2(cg->builder, signature, block, args, param_count,
+      call->call.asm_type == TYPE_VOID && !register_count ? "" : "asm.result");
+    unsigned elementtype = LLVMGetEnumAttributeKindForName("elementtype", sizeof("elementtype") - 1);
+    for (unsigned i = 0; i < param_count; i++) if (memory_types[i])
+      LLVMAddCallSiteAttribute(result, i + 1, LLVMCreateTypeAttribute(cg->context, elementtype, memory_types[i]));
+    // LLVM 19 can discard a volatile tied-register asm with a dead result
+    // during machine DCE even when the IR call retains sideeffect. Keep its
+    // results live with an empty side-effecting register use. No memory
+    // operand or machine instruction is introduced by the use itself.
+    if (cg->optimizing && !call->call.asm_pure && (register_count || call->call.asm_type != TYPE_VOID)) {
+      LLVMTypeRef keep_types[8];
+      LLVMValueRef keep_values[8];
+      char keep_constraints[256];
+      size_t used = 0;
+      unsigned kept = 0;
+      const char* constraint = constraints;
+      int total = outputs ? outputs : 1;
+      for (int i = 0; i < total; i++) {
+        size_t length = strcspn(constraint, ",");
+        if (!(outputs && (call->call.assembly->memory_outputs & (1u << i)))) {
+          const char* input = constraint + 1; // strip '=' and early-clobber
+          if (*input == '&') input++;
+          size_t n = length - (size_t)(input - constraint);
+          if (kept) keep_constraints[used++] = ',';
+          memcpy(keep_constraints + used, input, n);
+          used += n;
+          keep_types[kept] = outputs ? register_types[kept] : return_type;
+          keep_values[kept] = register_count > 1 ? LLVMBuildExtractValue(cg->builder, result, kept, "asm.keep") : result;
+          kept++;
+        }
+        constraint += length + (constraint[length] == ',');
+      }
+      keep_constraints[used] = 0;
+      LLVMTypeRef keep_signature = LLVMFunctionType(LLVMVoidTypeInContext(cg->context), keep_types, kept, false);
+      char empty[] = "";
+      LLVMValueRef keep = LLVMGetInlineAsm(keep_signature, empty, 0, keep_constraints, used,
+        true, false, target_native_arch() == NATIVE_ARCH_ARM64 ? LLVMInlineAsmDialectATT : LLVMInlineAsmDialectIntel, false);
+      LLVMBuildCall2(cg->builder, keep_signature, keep, keep_values, kept, "");
+    }
+    unsigned reg = 0;
+    for (int i = 0; i < outputs; i++) {
+      if (call->call.assembly->memory_outputs & (1u << i)) continue;
+      LLVMValueRef value = register_count == 1 ? result : LLVMBuildExtractValue(cg->builder, result, reg, "asm.output");
+      reg++;
+      LLVMValueRef store = LLVMBuildStore(cg->builder, codegen_asm_unpack(cg, value, call->call.assembly->output_types[i]), destinations[i]);
+      LLVMSetAlignment(store, 1);
+    }
+    return codegen_asm_unpack(cg, result, call->call.asm_type);
+  }
   if (call->call.cpu_supports) {
     LLVMValueRef feature = codegen_expr(cg, call->call.args[0], TYPE_CPU_FEATURE);
     LLVMValueRef arg = LLVMBuildZExt(cg->builder, feature, cg->i32, "cpu.feature");
@@ -1662,7 +2183,10 @@ internal LLVMValueRef codegen_call(struct Codegen* cg, struct Ast* call) {
     fn_type = fn->llvm_type;
   }
   int count = call->call.arg_count;
-  LLVMValueRef args[32];
+  LLVMValueRef small_args[32];
+  struct CompilerArenaMark mark = compiler_arena_mark(cg->scratch);
+  LLVMValueRef* args = count <= 32 ? small_args :
+    backend_alloc(cg->scratch, (size_t)count, sizeof(*args), FALSE);
   for (int i = 0; i < count; i++) {
     struct Parameter* param = &sig->function.parameters[i];
     if (param->array_length) {
@@ -1675,9 +2199,11 @@ internal LLVMValueRef codegen_call(struct Codegen* cg, struct Ast* call) {
       args[i] = codegen_expr(cg, call->call.args[i], param->type);
     }
   }
-  return LLVMBuildCall2(cg->builder, fn_type, target,
+  LLVMValueRef value = LLVMBuildCall2(cg->builder, fn_type, target,
     count ? args : NULL, (unsigned)count,
     sig->function.return_type == TYPE_VOID && !sig->function.return_shape ? "" : "calltmp");
+  if (count > 32) compiler_arena_rewind(cg->scratch, mark);
+  return value;
 }
 
 // Allocate fixed-size local storage in the function entry block.
@@ -1725,8 +2251,8 @@ internal LLVMValueRef codegen_storage_constant(struct Codegen* cg, struct Ast* v
       return LLVMConstNamedStruct(def->llvm_type, storage, 3);
     }
     int count = def->definition->field_count;
-    LLVMValueRef* members = malloc((size_t)count * sizeof(*members));
-    if (!members) { fprintf(stderr, "out of memory for constant initializer\n"); exit(1); }
+    struct CompilerArenaMark mark = compiler_arena_mark(cg->scratch);
+    LLVMValueRef* members = backend_alloc(cg->scratch, (size_t)count, sizeof(*members), FALSE);
     for (int i = 0; i < count; i++) {
       struct StructField* field = &def->definition->fields[i];
       struct CodegenStruct* nested = field->type == TYPE_STRUCT
@@ -1735,7 +2261,7 @@ internal LLVMValueRef codegen_storage_constant(struct Codegen* cg, struct Ast* v
         field->type, nested, shape_pointer(field->is_pointer));
     }
     LLVMValueRef constant = LLVMConstNamedStruct(def->llvm_type, members, (unsigned)count);
-    free(members);
+    compiler_arena_rewind(cg->scratch, mark);
     return constant;
   }
   if (type_is_vector(type)) {
@@ -1801,25 +2327,26 @@ internal void codegen_persistent(struct Codegen* cg, struct Ast* stmt) {
       if ((u64)shape > SIZE_MAX / sizeof(LLVMValueRef)) {
         fprintf(stderr, "constant array initializer exceeds compiler addressable range\n"); exit(1);
       }
-      LLVMValueRef* values = malloc((size_t)shape * sizeof(*values));
-      if (!values) { fprintf(stderr, "out of memory for constant array initializer\n"); exit(1); }
+      struct CompilerArenaMark mark = compiler_arena_mark(cg->scratch);
+      LLVMValueRef* values = backend_alloc(cg->scratch, (size_t)shape, sizeof(*values), FALSE);
       for (i64 i = 0; i < shape; i++)
         values[i] = fill ? fill : codegen_storage_constant(cg, (literal ? value->struct_literal.values[i] : stmt->array_decl.values[i]), type, def, 0);
       initializer = LLVMConstArray2(element, values, (u64)shape);
-      free(values);
+      compiler_arena_rewind(cg->scratch, mark);
     }
   } else {
     initializer = codegen_storage_constant(cg, value, type, def, shape);
   }
   // LLVM uniquifies this private symbol for each declaration, including shadowed locals.
-  LLVMValueRef slot = LLVMAddGlobal(cg->mod, storage_type, "$storage");
+  // Use an assembler-safe name for direct Intel memory operands.
+  LLVMValueRef slot = LLVMAddGlobal(cg->mod, storage_type, ".ultima.storage");
   LLVMSetLinkage(slot, LLVMInternalLinkage);
   LLVMSetInitializer(slot, initializer);
   if (stmt->thread_local_storage) LLVMSetThreadLocal(slot, 1);
   if (stmt->explicit_alignment > LLVMABIAlignmentOfType(cg->target_data, storage_type))
     LLVMSetAlignment(slot, stmt->explicit_alignment);
   locals_put(cg, name, slot, type);
-  struct Local* local = &cg->locals[cg->locals_count - 1];
+  struct Local* local = locals_at(cg, cg->locals_count - 1);
   local->array_length = shape;
   local->borrowed = shape_is_pointer(shape);
   local->struct_name = def ? def->name : NULL;
@@ -1836,12 +2363,12 @@ internal LLVMValueRef codegen_const_storage(struct Codegen* cg, struct Local* lo
   struct Ast* expr = stmt->var_decl.value;
   LLVMValueRef initializer;
   if (length > 0) {
-    LLVMValueRef* values = malloc((size_t)length * sizeof(*values));
-    if (!values) { fprintf(stderr, "out of memory creating const array\n"); exit(1); }
+    struct CompilerArenaMark mark = compiler_arena_mark(cg->scratch);
+    LLVMValueRef* values = backend_alloc(cg->scratch, (size_t)length, sizeof(*values), FALSE);
     for (i64 i = 0; i < length; i++)
       values[i] = codegen_storage_constant(cg, expr->struct_literal.values[i], type, def, 0);
     initializer = LLVMConstArray2(element, values, (u64)length);
-    free(values);
+    compiler_arena_rewind(cg->scratch, mark);
   } else initializer = codegen_storage_constant(cg, expr, type, def, 0);
   LLVMValueRef slot = LLVMAddGlobal(cg->mod, storage, "$const.aggregate");
   LLVMSetLinkage(slot, LLVMPrivateLinkage);
@@ -1854,7 +2381,7 @@ internal LLVMValueRef codegen_const_storage(struct Codegen* cg, struct Local* lo
 internal void codegen_const_decl(struct Codegen* cg, struct Ast* stmt) {
   if (!stmt->var_decl.constant_data) return;
   locals_put(cg, stmt->var_decl.name, NULL, stmt->var_decl.type);
-  struct Local* local = &cg->locals[cg->locals_count - 1];
+  struct Local* local = locals_at(cg, cg->locals_count - 1);
   local->array_length = stmt->var_decl.length;
   local->struct_name = stmt->var_decl.struct_name;
   local->const_decl = stmt;
@@ -1876,7 +2403,7 @@ internal void codegen_block(struct Codegen* cg, struct Ast* block) {
     codegen_stmt(cg, block->block.statements[i]);
   }
 
-  cg->locals_count = previous_count;
+  locals_restore(cg, previous_count);
   cg->scope_start = previous_scope_start;
 }
 
@@ -1889,7 +2416,7 @@ internal void codegen_scoped_stmt(struct Codegen* cg, struct Ast* stmt) {
 
   codegen_stmt(cg, stmt);
 
-  cg->locals_count = previous_count;
+  locals_restore(cg, previous_count);
   cg->scope_start = previous_scope_start;
 }
 
@@ -1903,12 +2430,12 @@ internal void codegen_array_value(struct Codegen* cg, LLVMValueRef dest,
     return;
   }
   if (expr->kind == AST_ARRAY_LITERAL) {
-    LLVMValueRef* values = malloc((size_t)length * sizeof(*values));
-    if (!values) { fprintf(stderr, "out of memory for constant array initializer\n"); exit(1); }
+    struct CompilerArenaMark mark = compiler_arena_mark(cg->scratch);
+    LLVMValueRef* values = backend_alloc(cg->scratch, (size_t)length, sizeof(*values), FALSE);
     struct CodegenStruct* def = type == TYPE_STRUCT ? structs_find(cg, struct_name) : NULL;
     for (i64 i = 0; i < length; i++) values[i] = codegen_storage_constant(cg, expr->struct_literal.values[i], type, def, 0);
     LLVMBuildStore(cg->builder, LLVMConstArray2(element, values, (u64)length), dest);
-    free(values);
+    compiler_arena_rewind(cg->scratch, mark);
     return;
   }
   if (expr->kind == AST_IDENT) {
@@ -1938,6 +2465,35 @@ internal void codegen_array_value(struct Codegen* cg, LLVMValueRef dest,
   LLVMBuildCondBr(cg->builder, done, end, loop);
   LLVMAddIncoming(index, &next, &loop, 1);
   LLVMPositionBuilderAtEnd(cg->builder, end);
+}
+
+// LLVM loop IDs are self-referential metadata nodes, attached to the backedge.
+internal LLVMMetadataRef codegen_loop_property(struct Codegen* cg, const char* name,
+    LLVMTypeRef type, u32 value) {
+  LLVMMetadataRef operands[2] = {LLVMMDStringInContext2(cg->context, name, strlen(name)), NULL};
+  if (type) operands[1] = LLVMValueAsMetadata(LLVMConstInt(type, value, false));
+  return LLVMMDNodeInContext2(cg->context, operands, type ? 2 : 1);
+}
+
+internal void codegen_loop_backedge(struct Codegen* cg, struct Ast* loop, LLVMBasicBlockRef target) {
+  LLVMValueRef branch = LLVMBuildBr(cg->builder, target);
+  if (!loop->loop_unroll && !loop->loop_vectorize) return;
+  LLVMMetadataRef operands[4];
+  unsigned count = 1;
+  operands[0] = LLVMTemporaryMDNode(cg->context, NULL, 0);
+  if (loop->loop_unroll == 1)
+    operands[count++] = codegen_loop_property(cg, "llvm.loop.unroll.disable", NULL, 0);
+  else if (loop->loop_unroll)
+    operands[count++] = codegen_loop_property(cg, "llvm.loop.unroll.count", cg->i32, loop->loop_unroll);
+  if (loop->loop_vectorize) {
+    operands[count++] = codegen_loop_property(cg, "llvm.loop.vectorize.enable", cg->i1, loop->loop_vectorize != 1);
+    if (loop->loop_vectorize != 1)
+      operands[count++] = codegen_loop_property(cg, "llvm.loop.vectorize.width", cg->i32, loop->loop_vectorize);
+  }
+  LLVMMetadataRef id = LLVMMDNodeInContext2(cg->context, operands, count);
+  LLVMMetadataReplaceAllUsesWith(operands[0], id);
+  unsigned kind = LLVMGetMDKindIDInContext(cg->context, "llvm.loop", 9);
+  LLVMSetMetadata(branch, kind, LLVMMetadataAsValue(cg->context, id));
 }
 
 internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
@@ -1974,7 +2530,7 @@ internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
       }
       LLVMBuildStore(cg->builder, value, slot);
       locals_put(cg, stmt->struct_var.name, slot, TYPE_STRUCT);
-      cg->locals[cg->locals_count - 1].struct_name = def->name;
+      locals_at(cg, cg->locals_count - 1)->struct_name = def->name;
     } break;
 
     case AST_FIELD_ASSIGN: {
@@ -1983,6 +2539,7 @@ internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
       target.span = stmt->span;
       target.field.base = stmt->field_assign.base;
       target.field.field = stmt->field_assign.field;
+      target.field.ordinal = stmt->field_assign.ordinal;
       struct PlaceType field = codegen_place_type(cg, &target);
       LLVMValueRef address = codegen_place_address(cg, &target);
       LLVMValueRef value = shape_is_pointer(field.array_length)
@@ -2024,9 +2581,9 @@ internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
         }
       }
       locals_put(cg, stmt->array_decl.name, slot, element);
-      cg->locals[cg->locals_count - 1].array_length = length;
-      cg->locals[cg->locals_count - 1].borrowed = shape_is_pointer(length);
-      if (def) cg->locals[cg->locals_count - 1].struct_name = def->name;
+      locals_at(cg, cg->locals_count - 1)->array_length = length;
+      locals_at(cg, cg->locals_count - 1)->borrowed = shape_is_pointer(length);
+      if (def) locals_at(cg, cg->locals_count - 1)->struct_name = def->name;
     } break;
 
     case AST_INDEX_ASSIGN: {
@@ -2249,7 +2806,10 @@ internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
       // Nested loops override the targets only while generating their body.
       LLVMBasicBlockRef previous_continue = cg->loop_continue;
       LLVMBasicBlockRef previous_break = cg->loop_break;
-      cg->loop_continue = condition_block;
+      // Annotated while loops use a single latch, including continue edges.
+      LLVMBasicBlockRef latch = (stmt->loop_unroll || stmt->loop_vectorize)
+        ? LLVMAppendBasicBlockInContext(cg->context, fn, "while.latch") : condition_block;
+      cg->loop_continue = latch;
       cg->loop_break = end_block;
 
       // First enter the condition. The body jumps back here after each iteration.
@@ -2264,7 +2824,11 @@ internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
 
       // A break, continue, or return already terminated the current block.
       if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(cg->builder)))
-        LLVMBuildBr(cg->builder, condition_block);
+        LLVMBuildBr(cg->builder, latch);
+      if (latch != condition_block) {
+        LLVMPositionBuilderAtEnd(cg->builder, latch);
+        codegen_loop_backedge(cg, stmt, condition_block);
+      }
 
       cg->loop_continue = previous_continue;
       cg->loop_break = previous_break;
@@ -2312,11 +2876,11 @@ internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
       LLVMPositionBuilderAtEnd(cg->builder, increment_block);
       if (stmt->for_stmt.increment)
         codegen_stmt(cg, stmt->for_stmt.increment);
-      LLVMBuildBr(cg->builder, condition_block);
+      codegen_loop_backedge(cg, stmt, condition_block);
 
       cg->loop_continue = previous_continue;
       cg->loop_break = previous_break;
-      cg->locals_count = previous_count;
+      locals_restore(cg, previous_count);
       cg->scope_start = previous_scope_start;
       LLVMPositionBuilderAtEnd(cg->builder, end_block);
     } break;
@@ -2388,17 +2952,83 @@ internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
   }
 }
 
+internal unsigned fn_attr_kind(const char* name) {
+  return LLVMGetEnumAttributeKindForName(name, strlen(name));
+}
+
+internal void fn_attr_set(LLVMContextRef ctx, LLVMValueRef fn, const char* name, b8 enable) {
+  unsigned kind = fn_attr_kind(name);
+  if (enable) LLVMAddAttributeAtIndex(fn, LLVMAttributeFunctionIndex,
+    LLVMCreateEnumAttribute(ctx, kind, 0));
+  else LLVMRemoveEnumAttributeAtIndex(fn, LLVMAttributeFunctionIndex, kind);
+}
+
+internal b8 fn_attr_has(LLVMValueRef fn, const char* name) {
+  return LLVMGetEnumAttributeAtIndex(fn, LLVMAttributeFunctionIndex, fn_attr_kind(name)) != NULL;
+}
+
+internal LLVMValueRef declare_native_function(struct Codegen* cg, struct Ast* fn,
+                                               LLVMTypeRef fn_type, b8 opaque_naked) {
+  LLVMValueRef llvm_fn = LLVMAddFunction(cg->mod, fn->function.name, fn_type);
+  if (fn->function.is_internal && !opaque_naked) LLVMSetLinkage(llvm_fn, LLVMInternalLinkage);
+  if (fn->function.naked && !opaque_naked) {
+    LLVMAddAttributeAtIndex(llvm_fn, LLVMAttributeFunctionIndex,
+      LLVMCreateEnumAttribute(cg->context, LLVMGetEnumAttributeKindForName("naked", 5), 0));
+    LLVMAddAttributeAtIndex(llvm_fn, LLVMAttributeFunctionIndex,
+      LLVMCreateEnumAttribute(cg->context, LLVMGetEnumAttributeKindForName("noinline", 8), 0));
+  }
+  if (fn->function.inline_policy == 1) fn_attr_set(cg->context, llvm_fn, "alwaysinline", TRUE);
+  if (fn->function.inline_policy == 2 || fn->function.optimize_policy)
+    fn_attr_set(cg->context, llvm_fn, "noinline", TRUE);
+  // Explicit-level bodies are initially shielded from the general pipeline.
+  if (fn->function.optimize_policy) fn_attr_set(cg->context, llvm_fn, "optnone", TRUE);
+  // Ultima names do not imply C library semantics.
+  if (cg->optimizing) LLVMAddAttributeAtIndex(llvm_fn, LLVMAttributeFunctionIndex,
+    LLVMCreateStringAttribute(cg->context, "no-builtins", 11, "", 0));
+  if (fn->function.cpu_features || cg->lto) {
+    char* base = LLVMGetTargetMachineFeatureString(cg->target_machine);
+    char* cpu = LLVMGetTargetMachineCPU(cg->target_machine);
+    const char* extra = fn->function.cpu_features ? fn->function.cpu_features : "";
+    size_t length = strlen(base) + strlen(extra) + 2;
+    struct CompilerArenaMark mark = compiler_arena_mark(cg->scratch);
+    char* features = backend_alloc(cg->scratch, length, 1, FALSE);
+    snprintf(features, length, "%s%s%s", base, *base && *extra ? "," : "", extra);
+    // Bitcode can be optimized on a different target machine by LLD. Pin
+    // even unspecialized functions to the selected baseline CPU and features.
+    const char* selected_cpu = *cpu ? cpu : (cg->lto ?
+      (target_native_arch() == NATIVE_ARCH_X64 ? "x86-64" : "generic") : "");
+    if (*selected_cpu) LLVMAddAttributeAtIndex(llvm_fn, LLVMAttributeFunctionIndex,
+      LLVMCreateStringAttribute(cg->context, "target-cpu", 10, selected_cpu, (unsigned)strlen(selected_cpu)));
+    LLVMAddAttributeAtIndex(llvm_fn, LLVMAttributeFunctionIndex,
+      LLVMCreateStringAttribute(cg->context, "target-features", 15, features, (unsigned)strlen(features)));
+    // Preserve explicit dispatch boundaries even if IR optimization is added later.
+    if (fn->function.cpu_features) LLVMAddAttributeAtIndex(llvm_fn, LLVMAttributeFunctionIndex,
+      LLVMCreateEnumAttribute(cg->context, LLVMGetEnumAttributeKindForName("noinline", 8), 0));
+    compiler_arena_rewind(cg->scratch, mark);
+    LLVMDisposeMessage(cpu);
+    LLVMDisposeMessage(base);
+  }
+  return llvm_fn;
+}
+
 // First register every function so later declarations and recursion work.
-internal void declare_functions(struct Codegen* cg, struct Ast* program) {
+internal void declare_functions(struct Codegen* cg, struct Ast* program, b8 optimize) {
+  size_t count = 0;
+  for (struct Ast* fn = program; fn; fn = fn->function.next) {
+    if (fn->function.merged_declaration) continue;
+    if (count == INT_MAX) { fprintf(stderr, "function record count exceeds addressable index range\n"); exit(1); }
+    count++;
+  }
+  if (!count) return;
+  cg->functions = backend_alloc(cg->scratch, count, sizeof(*cg->functions), TRUE);
+  cg->function_slots_capacity = backend_index_capacity(count);
+  if (cg->function_slots_capacity)
+    cg->function_slots = backend_alloc(cg->scratch, cg->function_slots_capacity, sizeof(*cg->function_slots), TRUE);
   for (struct Ast* fn = program; fn; fn = fn->function.next) {
     if (fn->function.merged_declaration) continue;
     if (fn->kind != AST_FUNCTION ||
         (fn->function.body && fn->function.body->kind != AST_BLOCK)) {
       fprintf(stderr, "expected function declaration\n");
-      exit(1);
-    }
-    if (cg->function_count == 128) {
-      fprintf(stderr, "too many functions\n");
       exit(1);
     }
     if (strcmp(fn->function.name, "print") == 0 ||
@@ -2415,26 +3045,7 @@ internal void declare_functions(struct Codegen* cg, struct Ast* program) {
     }
 
     LLVMTypeRef fn_type = codegen_signature(cg, fn);
-    LLVMValueRef llvm_fn = LLVMAddFunction(cg->mod, fn->function.name, fn_type);
-    if (fn->function.is_internal) LLVMSetLinkage(llvm_fn, LLVMInternalLinkage);
-    if (fn->function.cpu_features) {
-      char* base = LLVMGetTargetMachineFeatureString(cg->target_machine);
-      char* cpu = LLVMGetTargetMachineCPU(cg->target_machine);
-      size_t length = strlen(base) + strlen(fn->function.cpu_features) + 2;
-      char* features = malloc(length);
-      if (!features) { fprintf(stderr, "Out of memory combining function features\n"); exit(1); }
-      snprintf(features, length, "%s%s%s", base, *base ? "," : "", fn->function.cpu_features);
-      if (*cpu) LLVMAddAttributeAtIndex(llvm_fn, LLVMAttributeFunctionIndex,
-        LLVMCreateStringAttribute(cg->context, "target-cpu", 10, cpu, (unsigned)strlen(cpu)));
-      LLVMAddAttributeAtIndex(llvm_fn, LLVMAttributeFunctionIndex,
-        LLVMCreateStringAttribute(cg->context, "target-features", 15, features, (unsigned)strlen(features)));
-      // Preserve explicit dispatch boundaries even if IR optimization is added later.
-      LLVMAddAttributeAtIndex(llvm_fn, LLVMAttributeFunctionIndex,
-        LLVMCreateEnumAttribute(cg->context, LLVMGetEnumAttributeKindForName("noinline", 8), 0));
-      free(features);
-      LLVMDisposeMessage(cpu);
-      LLVMDisposeMessage(base);
-    }
+    LLVMValueRef llvm_fn = declare_native_function(cg, fn, fn_type, optimize && fn->function.naked);
 
     struct Function* registered = &cg->functions[cg->function_count++];
     registered->name = fn->function.name;
@@ -2442,13 +3053,15 @@ internal void declare_functions(struct Codegen* cg, struct Ast* program) {
     registered->return_type = fn->function.return_type;
     registered->llvm_type = fn_type;
     registered->llvm_fn = llvm_fn;
+    backend_index_append(cg->function_slots, cg->function_slots_capacity, cg->functions, sizeof(cg->functions[0]),
+      offsetof(struct Function, name), cg->function_count);
   }
 
 }
 
 internal void codegen_function(struct Codegen* cg, struct Function* fn) {
   struct Ast* ast = fn->ast;
-  cg->locals_count = cg->global_count;
+  locals_restore(cg, cg->global_count);
   cg->scope_start = cg->global_count;
   cg->loop_continue = NULL;
   cg->loop_break = NULL;
@@ -2464,6 +3077,20 @@ internal void codegen_function(struct Codegen* cg, struct Function* fn) {
   LLVMBasicBlockRef entry = LLVMAppendBasicBlockInContext(cg->context, fn->llvm_fn, "entry");
   LLVMPositionBuilderAtEnd(cg->builder, entry);
 
+  if (ast->function.naked) {
+    // Do not materialize formal parameters, returns, or any stack slots.
+    // The programmer owns the complete native ABI and control flow.
+    struct Ast* call = ast->function.body->block.statements[0];
+    char* text = call->call.args[0]->string_value;
+    char constraints[] = "";
+    LLVMTypeRef signature = LLVMFunctionType(LLVMVoidTypeInContext(cg->context), NULL, 0, false);
+    LLVMValueRef block = LLVMGetInlineAsm(signature, text, strlen(text), constraints,
+      0, true, false, target_native_arch() == NATIVE_ARCH_ARM64 ? LLVMInlineAsmDialectATT : LLVMInlineAsmDialectIntel, false);
+    LLVMBuildCall2(cg->builder, signature, block, NULL, 0, "");
+    LLVMBuildUnreachable(cg->builder);
+    return;
+  }
+
   // Store the incoming LLVM parameters in ordinary Ultima local variables.
   for (int i = 0; i < ast->function.parameter_count; i++) {
     struct Parameter* param = &ast->function.parameters[i];
@@ -2473,12 +3100,12 @@ internal void codegen_function(struct Codegen* cg, struct Function* fn) {
     LLVMValueRef slot = codegen_alloca(cg, param_type, param->name);
     LLVMBuildStore(cg->builder, value, slot);
     locals_put(cg, param->name, slot, param->type);
-    cg->locals[cg->locals_count - 1].array_length = param->array_length;
-    cg->locals[cg->locals_count - 1].borrowed = param->array_length != 0;
+    locals_at(cg, cg->locals_count - 1)->array_length = param->array_length;
+    locals_at(cg, cg->locals_count - 1)->borrowed = param->array_length != 0;
     if (param->type == TYPE_STRUCT) {
       struct CodegenStruct* def = structs_resolve(cg,
         param->struct_name, param->struct_tagged);
-      cg->locals[cg->locals_count - 1].struct_name = def->name;
+      locals_at(cg, cg->locals_count - 1)->struct_name = def->name;
     }
   }
 
@@ -2504,8 +3131,84 @@ internal void codegen_function(struct Codegen* cg, struct Function* fn) {
   }
 }
 
-internal void codegen_module_from_ast(struct Codegen* layout, struct Ast* program) {
+// LLVM's default pipelines include target-aware analyses, but no fast-math flags
+// are enabled. Run only for explicitly selected optimized levels.
+internal void optimize_llvm(LLVMModuleRef mod, LLVMTargetMachineRef machine, const char* pipeline) {
+  verify_llvm(mod);
+  LLVMPassBuilderOptionsRef options = LLVMCreatePassBuilderOptions();
+  LLVMErrorRef error = LLVMRunPasses(mod, pipeline, machine, options);
+  LLVMDisposePassBuilderOptions(options);
+  if (error) {
+    char* message = LLVMGetErrorMessage(error);
+    fprintf(stderr, "LLVM optimization failed: %s\n", message);
+    LLVMDisposeErrorMessage(message);
+    exit(1);
+  }
+  verify_llvm(mod);
+}
+
+// LLVM 19's C API exposes module pipelines, not a per-function pass runner.
+// Function-only pipelines skip optnone bodies. Temporarily shield all other
+// definitions, retaining their original inlining/optimization attributes.
+// No module or CGSCC passes run in these local pipelines.
+internal void optimize_local_level(struct Codegen* cg, unsigned policy) {
+  const char* pipelines[] = {
+    NULL, NULL,
+    "function(sroa,early-cse,instcombine,simplifycfg)",
+    "function(sroa,early-cse,instcombine,simplifycfg,gvn,dse,adce,instcombine,simplifycfg)",
+    "function(sroa,early-cse,instcombine,simplifycfg,gvn,dse,adce,loop-simplify,lcssa,loop-vectorize,slp-vectorizer,loop-unroll,instcombine,simplifycfg)"
+  };
+  if (!cg->function_count) return;
+  struct CompilerArenaMark mark = compiler_arena_mark(cg->scratch);
+  LLVMValueRef* selected = backend_alloc(cg->scratch, (size_t)cg->function_count, sizeof(*selected), FALSE);
+  unsigned selected_count = 0;
+  for (int i = 0; i < cg->function_count; i++) {
+    struct Function* f = &cg->functions[i];
+    if (f->ast->function.optimize_policy != policy) continue;
+    LLVMValueRef value = LLVMGetNamedFunction(cg->mod, f->name);
+    if (value && LLVMCountBasicBlocks(value)) selected[selected_count++] = value;
+  }
+  if (!selected_count) { compiler_arena_rewind(cg->scratch, mark); return; }
+  struct Guard { LLVMValueRef fn; b8 optnone, noinline, alwaysinline, selected; };
+  unsigned count = 0;
+  for (LLVMValueRef f = LLVMGetFirstFunction(cg->mod); f; f = LLVMGetNextFunction(f))
+    if (LLVMCountBasicBlocks(f)) count++;
+  struct Guard* guards = backend_alloc(cg->scratch, count, sizeof(*guards), TRUE);
+  unsigned index = 0;
+  for (LLVMValueRef f = LLVMGetFirstFunction(cg->mod); f; f = LLVMGetNextFunction(f)) {
+    if (!LLVMCountBasicBlocks(f)) continue;
+    struct Guard* g = &guards[index++];
+    g->fn = f;
+    g->optnone = fn_attr_has(f, "optnone");
+    g->noinline = fn_attr_has(f, "noinline");
+    g->alwaysinline = fn_attr_has(f, "alwaysinline");
+    for (unsigned j = 0; j < selected_count; j++) if (selected[j] == f) g->selected = TRUE;
+    if (g->selected) fn_attr_set(cg->context, f, "optnone", FALSE);
+    else {
+      if (g->alwaysinline) fn_attr_set(cg->context, f, "alwaysinline", FALSE);
+      if (!g->noinline) fn_attr_set(cg->context, f, "noinline", TRUE);
+      if (!g->optnone) fn_attr_set(cg->context, f, "optnone", TRUE);
+    }
+  }
+  optimize_llvm(cg->mod, cg->target_machine, pipelines[policy]);
+  for (unsigned i = 0; i < count; i++) {
+    struct Guard* g = &guards[i];
+    fn_attr_set(cg->context, g->fn, "optnone", g->optnone);
+    fn_attr_set(cg->context, g->fn, "noinline", g->noinline);
+    fn_attr_set(cg->context, g->fn, "alwaysinline", g->alwaysinline);
+  }
+  compiler_arena_rewind(cg->scratch, mark);
+}
+
+internal void codegen_module_from_ast(struct Codegen* layout, struct Ast* program, const char* pipeline) {
+  double ir_started = profile_begin();
   struct Codegen cg = *layout;
+  b8 requested_inline = FALSE, requested_local = FALSE;
+  for (struct Ast* fn = program; fn; fn = fn->function.next) {
+    if (fn->function.inline_policy == 1) requested_inline = TRUE;
+    if (fn->function.optimize_policy > 1) requested_local = TRUE;
+  }
+  cg.optimizing = pipeline != NULL || requested_inline || requested_local;
   LLVMContextRef context = cg.context;
   LLVMModuleRef mod = cg.mod;
   cg.builder = LLVMCreateBuilderInContext(context);
@@ -2565,23 +3268,112 @@ internal void codegen_module_from_ast(struct Codegen* layout, struct Ast* progra
     LLVMVoidTypeInContext(context), bounds_args, 2, false);
   cg.bounds_error_fn = LLVMAddFunction(mod, "rt_bounds_error", cg.bounds_error_type);
 
-  declare_functions(&cg, program);
-  for (struct Ast* decl = program->function.globals; decl; decl = decl->storage_next)
+  declare_functions(&cg, program, cg.optimizing);
+  for (struct Ast* decl = program->function.program->globals; decl; decl = decl->storage_next)
     if (decl->kind == AST_CONST_DECL) codegen_const_decl(&cg, decl);
     else codegen_persistent(&cg, decl);
   cg.global_count = cg.locals_count;
 
   for (int i = 0; i < cg.function_count; i++)
-    if (cg.functions[i].ast->function.body)
+    if (cg.functions[i].ast->function.body && !(cg.optimizing && cg.functions[i].ast->function.naked))
       codegen_function(&cg, &cg.functions[i]);
+
+  profile_end(PROF_IR, ir_started);
+  if (cg.optimizing) {
+    double opt_started = profile_begin();
+    // Naked bodies contain an IR unreachable after handwritten assembly. Optimizing
+    // them as ordinary IR would allow LLVM to infer noreturn and erase callers.
+    // Keep their declarations opaque, including internal ones, until IPO is done.
+    if (pipeline) optimize_llvm(mod, cg.target_machine, pipeline);
+    else if (requested_inline) optimize_llvm(mod, cg.target_machine, "always-inline");
+    if (requested_local) {
+      for (unsigned policy = 2; policy <= 4; policy++) optimize_local_level(&cg, policy);
+      // Positive overrides are now optimized; remove their temporary shields
+      // before machine-code generation. Keep their explicit noinline boundary.
+      for (int i = 0; i < cg.function_count; i++) {
+        struct Function* f = &cg.functions[i];
+        if (f->ast->function.optimize_policy <= 1) continue;
+        LLVMValueRef value = LLVMGetNamedFunction(mod, f->name);
+        if (value) fn_attr_set(context, value, "optnone", FALSE);
+      }
+    }
+    profile_end(PROF_OPT, opt_started);
+    ir_started = profile_begin();
+    for (int i = 0; i < cg.function_count; i++) {
+      struct Function* fn = &cg.functions[i];
+      if (!fn->ast->function.naked || !fn->ast->function.body) continue;
+      fn->llvm_fn = LLVMGetNamedFunction(mod, fn->name);
+      if (!fn->llvm_fn) {
+        fn->llvm_fn = declare_native_function(&cg, fn->ast, fn->llvm_type, FALSE);
+      } else {
+        if (fn->ast->function.is_internal) LLVMSetLinkage(fn->llvm_fn, LLVMInternalLinkage);
+        LLVMAddAttributeAtIndex(fn->llvm_fn, LLVMAttributeFunctionIndex,
+          LLVMCreateEnumAttribute(context, LLVMGetEnumAttributeKindForName("naked", 5), 0));
+        LLVMAddAttributeAtIndex(fn->llvm_fn, LLVMAttributeFunctionIndex,
+          LLVMCreateEnumAttribute(context, LLVMGetEnumAttributeKindForName("noinline", 8), 0));
+      }
+      codegen_function(&cg, fn);
+    }
+    profile_end(PROF_IR, ir_started);
+  }
 
   LLVMDisposeBuilder(cg.builder);
 }
 
+enum OptimizationLevel { OPT_LEGACY, OPT_O0, OPT_O1, OPT_O2, OPT_O3, OPT_OS, OPT_OZ, OPT_DEV };
+
+internal enum OptimizationLevel optimization_parse(const char* arg) {
+  if (!strcmp(arg, "-Odev")) return OPT_DEV;
+  if (!strcmp(arg, "-O0")) return OPT_O0;
+  if (!strcmp(arg, "-O1")) return OPT_O1;
+  if (!strcmp(arg, "-O2")) return OPT_O2;
+  if (!strcmp(arg, "-O3")) return OPT_O3;
+  if (!strcmp(arg, "-Os")) return OPT_OS;
+  if (!strcmp(arg, "-Oz")) return OPT_OZ;
+  return OPT_LEGACY;
+}
+
+internal const char* optimization_pipeline(enum OptimizationLevel level) {
+  switch (level) {
+    case OPT_DEV: return "always-inline,function(sroa,early-cse,instcombine,simplifycfg)";
+    case OPT_O1: return "default<O1>";
+    case OPT_O2: return "default<O2>";
+    case OPT_O3: return "default<O3>";
+    case OPT_OS: return "default<Os>";
+    case OPT_OZ: return "default<Oz>";
+    default: return NULL;
+  }
+}
+
+internal LLVMCodeGenOptLevel optimization_codegen(enum OptimizationLevel level) {
+  switch (level) {
+    case OPT_O0: return LLVMCodeGenLevelNone;
+    case OPT_DEV: case OPT_O1: return LLVMCodeGenLevelLess;
+    case OPT_O3: return LLVMCodeGenLevelAggressive;
+    default: return LLVMCodeGenLevelDefault;
+  }
+}
+
 struct TargetOptions {
+  enum OptimizationLevel optimization;
+  b8 lto, thin_lto;
   const char* cpu;
   const char* features;
 };
+
+internal unsigned target_options_asm_width(const struct TargetOptions* options) {
+  unsigned width = 128;
+  if (options->cpu) {
+    if (!strcmp(options->cpu, "x86-64-v3")) width = 256;
+    else if (!strcmp(options->cpu, "x86-64-v4")) width = 512 | TARGET_ASM_BW;
+    else if (!strcmp(options->cpu, "native")) {
+      char* features = LLVMGetHostCPUFeatures();
+      width = target_asm_width(width, features);
+      if (features) LLVMDisposeMessage(features);
+    }
+  }
+  return target_asm_width(width, options->features);
+}
 
 internal b8 target_options_supported(const struct TargetOptions* options) {
   if (!options->cpu && !options->features) return TRUE;
@@ -2608,7 +3400,8 @@ internal b8 target_options_supported(const struct TargetOptions* options) {
 }
 
 static inline LLVMTargetMachineRef create_target_machine(LLVMModuleRef mod,
-                                                         const struct TargetOptions* options) {
+                                                         const struct TargetOptions* options, struct CompilerArena* scratch) {
+  struct CompilerArenaMark mark = compiler_arena_mark(scratch);
   char* error = NULL;
   char* triple = LLVMGetDefaultTargetTriple();
 
@@ -2642,11 +3435,7 @@ static inline LLVMTargetMachineRef create_target_machine(LLVMModuleRef mod,
     cpu = host_cpu;
     if (*host_features && *features) {
       size_t length = strlen(host_features) + strlen(features) + 2;
-      combined_features = malloc(length);
-      if (!combined_features) {
-        fprintf(stderr, "Out of memory combining target features\n");
-        exit(1);
-      }
+      combined_features = backend_alloc(scratch, length, 1, FALSE);
       snprintf(combined_features, length, "%s,%s", host_features, features);
       features = combined_features;
     } else if (*host_features) {
@@ -2654,8 +3443,8 @@ static inline LLVMTargetMachineRef create_target_machine(LLVMModuleRef mod,
     }
   }
   LLVMTargetMachineRef tm = LLVMCreateTargetMachine(target, triple, cpu, features,
-                                                   LLVMCodeGenLevelDefault, reloc, LLVMCodeModelDefault);
-  free(combined_features);
+                                                   optimization_codegen(options->optimization), reloc, LLVMCodeModelDefault);
+  compiler_arena_rewind(scratch, mark);
   if (host_cpu) LLVMDisposeMessage(host_cpu);
   if (host_features) LLVMDisposeMessage(host_features);
   if (!tm) {
@@ -2672,17 +3461,20 @@ struct NativeCompilation {
   struct TargetOptions options;
   struct Codegen layout;
   LLVMTargetMachineRef machine;
+  struct CompilerArenaMark storage_mark;
 };
 
 internal void native_prepare(struct NativeCompilation* native, struct StructDef* structs) {
   if (native->machine) return;
+  double started = profile_begin();
   LLVMInitializeNativeTarget();
   LLVMInitializeNativeAsmPrinter();
   LLVMInitializeNativeAsmParser();
   struct Codegen* cg = &native->layout;
+  native->storage_mark = compiler_arena_mark(cg->scratch);
   cg->context = LLVMContextCreate();
   cg->mod = LLVMModuleCreateWithNameInContext("ultima_module", cg->context);
-  native->machine = create_target_machine(cg->mod, &native->options);
+  native->machine = create_target_machine(cg->mod, &native->options, cg->scratch);
   cg->target_machine = native->machine;
   cg->target_data = LLVMCreateTargetDataLayout(native->machine);
   LLVMSetModuleDataLayout(cg->mod, cg->target_data);
@@ -2690,6 +3482,7 @@ internal void native_prepare(struct NativeCompilation* native, struct StructDef*
   cg->i32 = LLVMInt32TypeInContext(cg->context);
   cg->i64 = LLVMInt64TypeInContext(cg->context);
   declare_structs(cg, structs);
+  profile_end(PROF_TARGET, started);
 }
 
 internal u64 native_query(void* context, struct StructDef* structs, struct Ast* query) {
@@ -2704,13 +3497,22 @@ internal void native_dispose(struct NativeCompilation* native) {
   LLVMDisposeTargetMachine(native->machine);
   LLVMDisposeModule(native->layout.mod);
   LLVMContextDispose(native->layout.context);
+  compiler_arena_rewind(native->layout.scratch, native->storage_mark);
 }
+
+struct NativeConditionContext {
+  struct CompilerArena* backend_scratch;
+  struct TargetOptions options;
+  struct SemanticScratch scratch;
+};
 
 internal b8 native_select_condition(void* context, struct Ast* prefix, struct Ast* condition, b8* selected) {
   // A prefix may not yet contain the final unit's structures; never cache its LLVM types in the final module.
   struct NativeCompilation native = {0};
-  if (context) native.options = *(const struct TargetOptions*)context;
-  b8 valid = semantic_select_file_condition(prefix, condition, native_query, &native, selected);
+  struct NativeConditionContext* selection = context;
+  native.options = selection->options;
+  native.layout.scratch = selection->backend_scratch;
+  b8 valid = semantic_select_file_condition_with_scratch(prefix, condition, native_query, &native, selected, &selection->scratch);
   native_dispose(&native);
   return valid;
 }
@@ -2726,30 +3528,61 @@ static inline void emit_object_file(LLVMTargetMachineRef tm, LLVMModuleRef mod, 
 
 }
 
-static inline char* read_file(const char* path) {
+static inline char* read_file(const char* path, struct CompilerArena* arena, struct ObjectCache* cache) {
   FILE* f = fopen(path, "rb");
   if (!f) {
     fprintf(stderr, "Failed to open %s\n", path);
     exit(1);
   }
 
-  fseek(f, 0, SEEK_END);
-  long size = ftell(f);
-  rewind(f);
-
-  char* buffer = malloc(size + 1);
-  fread(buffer, 1, size, f);
-  buffer[size] = 0;
-
+  char* buffer = NULL;
+  size_t length;
+  enum CompilerSourceResult result = compiler_source_read(f, arena, &buffer, &length);
+  if (result == SOURCE_READ_OK && cache && cache->valid)
+    object_cache_snapshot(cache, path, f, buffer, length);
   fclose(f);
-  return buffer;
+  if (result == SOURCE_READ_OK) return buffer;
+  compiler_arena_dispose(arena);
+  if (result == SOURCE_READ_TOO_LARGE || result == SOURCE_READ_NUL) {
+    diagnostic_error((struct SourceSpan){1, 1, 1, path, NULL},
+      result == SOURCE_READ_TOO_LARGE
+        ? "Source file exceeds maximum byte length for source coordinates: %s"
+        : "Source file contains an embedded NUL byte: %s", path);
+  } else fprintf(stderr, "Failed to read %s\n", path);
+  exit(1);
+}
+
+// Keep the ordinary fast stack path, but never print an uninitialized buffer
+// when the directory exceeds it (or the working directory is inaccessible).
+internal void print_working_directory(struct CompilerArena* arena) {
+  char small[1024];
+  if (_getcwd(small, sizeof(small))) { printf("CWD: %s\n", small); return; }
+  if (errno == ERANGE) {
+    struct CompilerArenaMark mark = compiler_arena_mark(arena);
+    size_t capacity = sizeof(small);
+    while (capacity <= (size_t)INT_MAX / 2) {
+      capacity *= 2;
+      char* path = compiler_arena_alloc(arena, capacity, FALSE);
+      if (!path) break;
+      if (_getcwd(path, (int)capacity)) {
+        printf("CWD: %s\n", path);
+        compiler_arena_rewind(arena, mark);
+        return;
+      }
+      if (errno != ERANGE) break;
+    }
+    compiler_arena_rewind(arena, mark);
+  }
+  puts("CWD: <unavailable>");
 }
 
 #ifdef _WIN32
 // The CRT spawn functions concatenate arguments into a Windows command line.
 // Quote each argument and escape backslashes before quotes and closing quotes.
-internal char* quote_windows_argument(const char* arg) {
-  char* result = malloc(strlen(arg) * 2 + 3);
+internal char* quote_windows_argument(struct CompilerArena* arena, const char* arg) {
+  size_t length = strlen(arg);
+  if (length > (SIZE_MAX - 3) / 2) { fprintf(stderr, "Linker argument too long\n"); exit(1); }
+  char* result = backend_alloc(arena, length * 2 + 3, 1, FALSE);
   char* out = result;
   *out++ = '"';
   while (*arg) {
@@ -2778,13 +3611,14 @@ internal b8 valid_library_name(const char* name) {
 }
 
 internal void link_executable(const char* clang_path, const char* obj_path,
-                              const char* runtime_c, const char* out_exe,
-                              const char** inputs, int input_count) {
-  const char** args = calloc((size_t)input_count + 7, sizeof(*args));
+                              const char* runtime_input, const char* out_exe,
+                              const char** inputs, int input_count, struct CompilerArena* arena) {
+  struct CompilerArenaMark mark = compiler_arena_mark(arena);
+  const char** args = backend_alloc(arena, (size_t)input_count + 7, sizeof(*args), TRUE);
   int count = 0;
   args[count++] = clang_path;
   args[count++] = obj_path;
-  args[count++] = runtime_c;
+  args[count++] = runtime_input;
   for (int i = 0; i < input_count; i++) args[count++] = inputs[i];
 #ifndef _WIN32
   // LLVM lowers explicit FMA to libm calls on targets without hardware FMA.
@@ -2797,11 +3631,9 @@ internal void link_executable(const char* clang_path, const char* obj_path,
   printf("\n");
   fflush(stdout);
 #ifdef _WIN32
-  const char** quoted = calloc((size_t)count + 1, sizeof(*quoted));
-  for (int i = 0; i < count; i++) quoted[i] = quote_windows_argument(args[i]);
+  const char** quoted = backend_alloc(arena, (size_t)count + 1, sizeof(*quoted), TRUE);
+  for (int i = 0; i < count; i++) quoted[i] = quote_windows_argument(arena, args[i]);
   intptr_t rc = _spawnv(_P_WAIT, clang_path, quoted);
-  for (int i = 0; i < count; i++) free((void*)quoted[i]);
-  free(quoted);
 #else
   // Pass arguments directly rather than constructing a shell command.
   int rc = -1;
@@ -2817,7 +3649,7 @@ internal void link_executable(const char* clang_path, const char* obj_path,
     if (waited == pid && WIFEXITED(status)) rc = WEXITSTATUS(status);
   }
 #endif
-  free(args);
+  compiler_arena_rewind(arena, mark);
   if (rc != 0) {
     fprintf(stderr, "link failed (code=%d)\n", (int)rc);
     exit(1);
@@ -2825,6 +3657,7 @@ internal void link_executable(const char* clang_path, const char* obj_path,
 }
 
 struct DependencyList {
+  struct CompilerArena* arena;
   char** paths;
   size_t count;
   size_t capacity;
@@ -2835,21 +3668,16 @@ internal void dependency_add(void* context, const char* path) {
   for (size_t i = 0; i < deps->count; i++)
     if (strcmp(deps->paths[i], path) == 0) return;
   if (deps->count == deps->capacity) {
+    if (deps->capacity > SIZE_MAX / 2) { fprintf(stderr, "Too many dependencies\n"); exit(1); }
     size_t capacity = deps->capacity ? deps->capacity * 2 : 16;
-    char** paths = realloc(deps->paths, capacity * sizeof(*paths));
-    if (!paths) { fprintf(stderr, "Out of memory recording dependencies\n"); exit(1); }
+    char** paths = backend_alloc(deps->arena, capacity, sizeof(*paths), FALSE);
+    if (deps->count) memcpy(paths, deps->paths, deps->count * sizeof(*paths));
     deps->paths = paths;
     deps->capacity = capacity;
   }
-  char* copy = malloc(strlen(path) + 1);
-  if (!copy) { fprintf(stderr, "Out of memory recording dependencies\n"); exit(1); }
+  char* copy = backend_alloc(deps->arena, strlen(path) + 1, 1, FALSE);
   strcpy(copy, path);
   deps->paths[deps->count++] = copy;
-}
-
-internal void dependency_dispose(struct DependencyList* deps) {
-  for (size_t i = 0; i < deps->count; i++) free(deps->paths[i]);
-  free(deps->paths);
 }
 
 internal b8 dependency_same_file(const char* a, const char* b) {
@@ -2874,12 +3702,12 @@ internal b8 dependency_same_file(const char* a, const char* b) {
 }
 
 internal b8 dependency_validate(const struct DependencyList* deps, const char* path, const char* object) {
-  if (dependency_same_file(path, object)) {
+  if (path && dependency_same_file(path, object)) {
     fprintf(stderr, "Dependency file must not overwrite object output: %s\n", path);
     return FALSE;
   }
   for (size_t i = 0; i < deps->count; i++) {
-    if (dependency_same_file(path, deps->paths[i])) {
+    if (path && dependency_same_file(path, deps->paths[i])) {
       fprintf(stderr, "Dependency file must not overwrite source: %s\n", path);
       return FALSE;
     }
@@ -2938,8 +3766,9 @@ internal b8 dependency_write(const struct DependencyList* deps, const char* path
   // Recheck after object creation: a previously absent path may alias the output.
   if (!dependency_validate(deps, path, object)) return FALSE;
   size_t length = strlen(path);
-  char* temp = malloc(length + 64);
-  if (!temp) { fprintf(stderr, "Out of memory writing dependency file\n"); return FALSE; }
+  if (length > SIZE_MAX - 64) return FALSE;
+  struct CompilerArenaMark mark = compiler_arena_mark(deps->arena);
+  char* temp = backend_alloc(deps->arena, length + 64, 1, FALSE);
 #ifdef _WIN32
   unsigned long pid = GetCurrentProcessId();
 #else
@@ -2953,7 +3782,7 @@ internal b8 dependency_write(const struct DependencyList* deps, const char* path
   }
   if (!out) {
     fprintf(stderr, "Cannot create dependency file: %s\n", path);
-    free(temp);
+    compiler_arena_rewind(deps->arena, mark);
     return FALSE;
   }
   b8 ok = dependency_write_path(out, object) && fputc(':', out) != EOF;
@@ -2972,30 +3801,97 @@ internal b8 dependency_write(const struct DependencyList* deps, const char* path
     fprintf(stderr, "Cannot write dependency file: %s\n", path);
     remove(temp);
   }
-  free(temp);
+  compiler_arena_rewind(deps->arena, mark);
   return ok;
 }
 
-int main(int argc, char** argv) {
+// Used only in cache mode. Keep the directory in the driver arena because
+// the key must distinguish relative paths from different working directories.
+internal char* object_cache_cwd(struct CompilerArena* arena) {
+  for (size_t capacity=1024; capacity<=(size_t)INT_MAX/2; capacity*=2) {
+    char* path=compiler_arena_alloc(arena,capacity,FALSE);
+    if (!path) return NULL;
+    if (_getcwd(path,(int)capacity)) return path;
+    if (errno!=ERANGE) return NULL;
+  }
+  return NULL;
+}
+internal b8 prepare_object_cache(struct ObjectCache* cache, const struct TargetOptions* options) {
+  if (!cache->valid) return FALSE;
+  struct CompilerArenaMark mark=compiler_arena_mark(cache->arena);
+  char* cwd=object_cache_cwd(cache->arena);
+  // Capture actual native CPU capabilities when explicitly requested, not
+  // merely the string "native", which is different on different hosts.
+  char* triple=LLVMGetDefaultTargetTriple();
+  b8 host=options->cpu && !strcmp(options->cpu,"native");
+  char* cpu=host?LLVMGetHostCPUName():NULL;
+  char* features=host?LLVMGetHostCPUFeatures():NULL;
+  // prepare allocates the persistent entry name, so do not rewind on success.
+  b8 ok=(!host||(cpu&&*cpu&&features)) && object_cache_prepare(cache,cwd,triple,
+    options->cpu,options->features,cpu,features,
+    (unsigned)options->optimization | (options->thin_lto ? 0x200u : options->lto ? 0x100u : 0u),
+    options->thin_lto ? ULTIMA_CLANG_PATH : NULL,
+    (const void*)prepare_object_cache,(const void*)LLVMGetDefaultTargetTriple);
+  if(triple) LLVMDisposeMessage(triple);
+  if(cpu) LLVMDisposeMessage(cpu);
+  if(features) LLVMDisposeMessage(features);
+  if(!ok) { cache->valid=FALSE; compiler_arena_rewind(cache->arena,mark); }
+  return ok;
+}
+internal void report_object_cache(b8 stats) {
+  if (stats && object_cache_status)
+    fprintf(stderr, "Object cache: %s%s\n", object_cache_status, object_cache_stored?", stored":"");
+}
+
+internal int compile_main(int argc, char** argv, struct CompilerArena* driver, struct CompilerArena* backend) {
   b8 check_only = FALSE;
   b8 object_only = FALSE;
+  b8 runtime_source = FALSE;
   const char* source_path = NULL;
   const char* depfile = NULL;
   const char* header_cache = NULL;
   b8 cache_stats = FALSE;
+  const char* object_cache_directory = NULL;
+  b8 object_cache_stats = FALSE;
+  // Zero inherits the mode default, one forces the dump, two suppresses it.
+  unsigned token_dump_policy = 0;
   struct TargetOptions target_options = {0};
-  struct DependencyList dependencies = {0};
+  struct DependencyList dependencies = {.arena = driver};
   b8 json_format = FALSE;
   const char* input_file = NULL;
   const char* out_exe = NULL;
-  const char** link_inputs = calloc((size_t)argc, sizeof(*link_inputs));
+  const char** link_inputs = NULL;
   int link_count = 0;
 
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--check") == 0) {
       check_only = TRUE;
+    } else if (!strcmp(argv[i], "--profile-compile") || !strcmp(argv[i], "--profile-compile=json")) {
+      if (compile_profile.mode) {
+        fprintf(stderr, "Duplicate compilation profile option\n");
+        return 2;
+      }
+      compile_profile.mode = !strcmp(argv[i], "--profile-compile=json") ? 2 : 1;
+    } else if (!strcmp(argv[i], "--dump-tokens") || !strcmp(argv[i], "--no-token-dump")) {
+      if (token_dump_policy) {
+        fprintf(stderr, "Duplicate or conflicting token dump option\n");
+        return 2;
+      }
+      token_dump_policy = !strcmp(argv[i], "--dump-tokens") ? 1 : 2;
+    } else if (strcmp(argv[i], "--runtime-source") == 0 && !runtime_source) {
+      runtime_source = TRUE;
+    } else if ((!strcmp(argv[i], "--lto") || !strcmp(argv[i], "--lto=thin")) && !target_options.lto) {
+      target_options.lto = TRUE;
+      target_options.thin_lto = !strcmp(argv[i], "--lto=thin");
     } else if (strcmp(argv[i], "-c") == 0) {
       object_only = TRUE;
+    } else if (strncmp(argv[i], "-O", 2) == 0) {
+      enum OptimizationLevel level = optimization_parse(argv[i]);
+      if (level == OPT_LEGACY || target_options.optimization != OPT_LEGACY) {
+        fprintf(stderr, "Invalid or duplicate optimization level: %s (expected -Odev, -O0, -O1, -O2, -O3, -Os, -Oz)\n", argv[i]);
+        return 2;
+      }
+      target_options.optimization = level;
     } else if (strcmp(argv[i], "--cpu") == 0 && !target_options.cpu && i + 1 < argc) {
       target_options.cpu = argv[++i];
       if (!target_cpu_valid(target_options.cpu)) {
@@ -3010,6 +3906,10 @@ int main(int argc, char** argv) {
       }
     } else if (strcmp(argv[i], "--header-cache") == 0 && !header_cache && i + 1 < argc) {
       header_cache = argv[++i];
+    } else if (strcmp(argv[i], "--object-cache") == 0 && !object_cache_directory && i+1<argc) {
+      object_cache_directory=argv[++i];
+    } else if (strcmp(argv[i], "--object-cache-stats") == 0 && !object_cache_stats) {
+      object_cache_stats=TRUE;
     } else if (strcmp(argv[i], "--header-cache-stats") == 0 && !cache_stats) {
       cache_stats = TRUE;
     } else if (strcmp(argv[i], "--depfile") == 0 && !depfile && i + 1 < argc) {
@@ -3026,6 +3926,7 @@ int main(int argc, char** argv) {
         fprintf(stderr, "Invalid --link path: %s\n", path);
         return 2;
       }
+      if (!link_inputs) link_inputs = backend_alloc(driver, (size_t)argc, sizeof(*link_inputs), FALSE);
       link_inputs[link_count++] = path;
     } else if (strcmp(argv[i], "--library") == 0 && i + 1 < argc) {
       const char* name = argv[++i];
@@ -3033,6 +3934,7 @@ int main(int argc, char** argv) {
         fprintf(stderr, "Invalid --library name: %s\n", name);
         return 2;
       }
+      if (!link_inputs) link_inputs = backend_alloc(driver, (size_t)argc, sizeof(*link_inputs), FALSE);
       link_inputs[link_count++] = "-l";
       link_inputs[link_count++] = name;
     } else if (!input_file && argv[i][0] != '-') {
@@ -3043,50 +3945,191 @@ int main(int argc, char** argv) {
     }
   }
 
-  if (!input_file || (json_format && !check_only) || (object_only && link_count) ||
+  if (target_options.lto) {
+    if (target_options.optimization == OPT_LEGACY) target_options.optimization = OPT_O2;
+    if (!object_only || check_only || (target_options.optimization != OPT_O2 && target_options.optimization != OPT_O3)) {
+      fprintf(stderr, "--lto requires -c and -O2 or -O3 (use UltimaBuild for executable linking)\n");
+      return 2;
+    }
+  }
+  if (!input_file || (runtime_source && (check_only || object_only)) || (check_only && token_dump_policy == 1) || (json_format && !check_only) || (object_only && link_count) ||
       (source_path && !check_only) || (depfile && (!object_only || check_only || !*depfile)) ||
-      (header_cache && !*header_cache) || (cache_stats && !header_cache)) {
+      (header_cache && !*header_cache) || (cache_stats && !header_cache) ||
+      (object_cache_directory && (!*object_cache_directory || !object_only || check_only)) ||
+      (object_cache_stats && !object_cache_directory)) {
     fprintf(stderr,
-            "Usage: ultima [--check] [--diagnostic-format=json] [-c] <file.ult> [-o output] [--source-path path] [--depfile path] [--header-cache directory] [--header-cache-stats] [--cpu name] [--features +name,-name] [--link path] [--library name]\n"
-            "The JSON diagnostic format requires --check. --depfile requires object compilation (-c, without --check).\n");
+            "Usage: ultima [--check] [--diagnostic-format=json] [--profile-compile|--profile-compile=json] [-c] <file.ult> [-o output] [--source-path path] [--depfile path] [--header-cache directory] [--header-cache-stats] [--object-cache directory] [--object-cache-stats] [--lto|--lto=thin] [-Odev|-O0|-O1|-O2|-O3|-Os|-Oz] [--dump-tokens|--no-token-dump] [--cpu name] [--features +name,-name] [--link path] [--library name] [--runtime-source]\n"
+            "The JSON diagnostic format requires --check. --dump-tokens requires compilation without --check. --depfile requires object compilation (-c, without --check). --runtime-source requires executable compilation. --object-cache requires object compilation (-c, without --check).\n");
     return 2;
   }
 
+  if (compile_profile.mode) {
+    compile_profile.started = profile_clock();
+    semantic_set_profile_observer(profile_comptime);
+  }
   if (!target_options_supported(&target_options)) return 2;
 
   diagnostic_set_format(json_format
     ? DIAGNOSTIC_FORMAT_JSON : DIAGNOSTIC_FORMAT_TEXT);
 
   if (!out_exe) out_exe = object_only ? "main.obj" : "hello.exe";
-  char* source = read_file(input_file);
+  // Protect the shared build artifact (and its source) from accidental output
+  // aliases, including existing hard links and symbolic links.
+  const char* runtime_object = ULTIMA_RUNTIME_OBJECT_PATH;
+  const char* runtime_path = (!runtime_source && *runtime_object) ? runtime_object : ULTIMA_RUNTIME_PATH;
+  if (!check_only) {
+    const char* outputs[] = {out_exe, depfile, object_only ? NULL : "main.obj"};
+    for (size_t i = 0; i < sizeof(outputs)/sizeof(outputs[0]); i++) {
+      if (outputs[i] && ((*runtime_object && dependency_same_file(outputs[i], runtime_object)) ||
+                         dependency_same_file(outputs[i], ULTIMA_RUNTIME_PATH))) {
+        fprintf(stderr, "Output must not overwrite the shared runtime: %s\n", outputs[i]);
+        return 1;
+      }
+    }
+    if (!object_only && !runtime_source && *runtime_object) {
+      FILE* runtime = fopen(runtime_object, "rb");
+      if (!runtime) {
+        fprintf(stderr, "Cannot open precompiled runtime: %s; rebuild Ultima or use --runtime-source\n", runtime_object);
+        return 1;
+      }
+      fclose(runtime);
+    }
+  }
+  struct ObjectCache object_cache={.arena=driver,.directory=object_cache_directory,
+    .valid=object_cache_directory!=NULL && token_dump_policy!=1};
+  double started = profile_begin();
+  struct CompilerArena source_storage = {0};
+  if (compile_profile.mode) source_storage.stats = &source_arena_stats;
+  char* source = read_file(input_file, &source_storage, &object_cache);
+  profile_end(PROF_READ, started);
   diagnostic_set_source(source_path ? source_path : input_file, source);
 
-  struct Lexer l;
-  init_lexer(&l, source);
+  if (object_cache_directory) {
+    double lookup_started=profile_begin();
+    object_cache_status="bypass";
+    if (prepare_object_cache(&object_cache,&target_options)) {
+      object_cache_status="miss";
+      // Refuse existing aliases of the cache bundle, including hard links.
+      if (dependency_same_file(out_exe,object_cache.entry) ||
+          (depfile && dependency_same_file(depfile,object_cache.entry))) {
+        fprintf(stderr,"Output must not overwrite an object cache entry\n");
+        compiler_arena_dispose(&source_storage);
+        return 1;
+      }
+      struct CompilerArena cache_read={0};
+      struct CachedObject cached;
+      if (object_cache_lookup(&object_cache,&cache_read,&cached)) {
+        struct DependencyList cached_deps={.arena=&cache_read};
+        for (struct ObjectCacheDependency* d=cached.dependencies;d;d=d->next)
+          dependency_add(&cached_deps,d->path);
+        if (!dependency_validate(&cached_deps,depfile,out_exe) ||
+            (depfile && !dependency_validate_paths(&cached_deps,out_exe))) {
+          compiler_arena_dispose(&cache_read); compiler_arena_dispose(&source_storage);
+          return 1;
+        }
+        if (object_cache_restore(&cached,out_exe,&cache_read)) {
+          object_cache_status="hit";
+          if (compile_profile.mode) object_cache_lookup_ms=(profile_clock()-lookup_started)*1000;
+          if (cache_stats) fprintf(stderr,"Header token cache: 0 hits, 0 misses, 0 writes (object cache hit)\n");
+          started=profile_begin();
+          b8 ok=!depfile||dependency_write(&cached_deps,depfile,out_exe);
+          if (depfile) profile_end(PROF_DEPFILE,started);
+          compiler_arena_dispose(&cache_read); compiler_arena_dispose(&source_storage);
+          compiler_arena_dispose(driver); compiler_arena_dispose(backend);
+          if (!ok) return 1;
+          printf("Built object: %s (cached)\n",out_exe);
+          report_object_cache(object_cache_stats);
+          profile_report("object");
+          return 0;
+        }
+      }
+      compiler_arena_dispose(&cache_read);
+    }
+    if (compile_profile.mode) object_cache_lookup_ms=(profile_clock()-lookup_started)*1000;
+  }
 
-  // Keep --check quiet and fast for editor diagnostics.
-  if (!check_only) {
+  // The parser lexes on demand. This diagnostic pass is redundant for codegen.
+  // Retain the historical output by default outside development mode.
+  if (!check_only && (token_dump_policy == 1 ||
+      (!token_dump_policy && !object_cache_directory && target_options.optimization != OPT_DEV))) {
+    struct Lexer l;
+    init_lexer(&l, source);
+    started = profile_begin();
     while (true) {
       struct Token t = next_token(&l);
       printf("Token kind: %d, text: %.*s\n", t.kind, t.length, t.start);
       if (t.kind == TOK_EOF)
         break;
     }
+    profile_end(PROF_TOKEN_DUMP, started);
   }
-
+  started = profile_begin();
   struct Parser parser;
   parser_init(&parser, source);
+  // Transfer root source ownership to the parser (no outstanding marks).
+  parser.sources = source_storage;
+  source_storage = (struct CompilerArena){0};
+  if (compile_profile.mode) {
+    parser.nodes.stats = &parser_arena_stats;
+    parser.strings.arena.stats = &string_arena_stats;
+    parser.tokens.stats = &token_arena_stats;
+    parser.temporary.stats = &temporary_arena_stats;
+    parser.arrays.stats = &array_arena_stats;
+    parser.builders.stats = &builder_arena_stats;
+  }
   parser.input_path = input_file;
   parser.allow_empty_unit = object_only;
   parser.condition = native_select_condition;
-  parser.condition_context = &target_options;
+  struct NativeConditionContext selection = {.options = target_options, .backend_scratch = backend};
+  if (compile_profile.mode) {
+    selection.scratch.prefix.stats = &prefix_arena_stats;
+    selection.scratch.comptime.stats = &comptime_arena_stats;
+    selection.scratch.frames.stats = &frame_arena_stats;
+  }
+  parser.condition_context = &selection;
   parser.header_cache = header_cache;
-  if (depfile) {
+  if (depfile || object_cache_directory) {
     parser.dependency = dependency_add;
     parser.dependency_context = &dependencies;
   }
+  if (object_cache.valid) {
+    parser.snapshot=object_cache_snapshot;
+    parser.snapshot_context=&object_cache;
+  }
 
   struct Ast* program = parse_program(&parser);
+  // LLVM assembly directives can read arbitrary external files. Until that
+  // dependency channel is tracked, never publish units containing assembly.
+  if (target_options.lto) {
+    // Naked bodies contain unreachable IR after an assembly return, and
+    // volatile assembly requires machine-code liveness guarantees. Do not
+    // expose either to a second, link-time optimization pipeline yet.
+    if (parser.uses_assembly) {
+      fprintf(stderr, "--lto does not support inline or naked assembly\n");
+      semantic_scratch_dispose(&selection.scratch);
+      parser_dispose(&parser);
+      return 1;
+    }
+    for (struct Ast* fn = program; fn; fn = fn->function.next) {
+      if (fn->function.optimize_policy) {
+        fprintf(stderr, "--lto does not support explicit @optimize function levels\n");
+        semantic_scratch_dispose(&selection.scratch);
+        parser_dispose(&parser);
+        return 1;
+      }
+    }
+  }
+  if (object_cache_directory && parser.uses_assembly) {
+    object_cache.valid=FALSE;
+    object_cache_status="bypass";
+  }
+  if (compile_profile.mode) {
+    identifier_requests = parser.strings.requests;
+    identifier_unique = parser.strings.count;
+    identifier_input_bytes = parser.strings.input_bytes;
+    identifier_unique_bytes = parser.strings.unique_bytes;
+  }
+  profile_end(PROF_PARSE, started);
   if (cache_stats)
     fprintf(stderr, "Header token cache: %zu hits, %zu misses, %zu writes\n",
             parser.cache_stats.hits, parser.cache_stats.misses, parser.cache_stats.writes);
@@ -3094,58 +4137,160 @@ int main(int argc, char** argv) {
   // Initialize the target lazily if semantic evaluation needs its layout.
   struct NativeCompilation native = {0};
   native.options = target_options;
-  if (!semantic_analyze_unit_with_layout(program, !object_only, native_query, &native)) {
+  native.layout.scratch = backend;
+  started = profile_begin();
+  struct CompilerArena semantic_storage = {0};
+  if (compile_profile.mode) semantic_storage.stats = &semantic_arena_stats;
+  b8 semantic_valid = semantic_analyze_unit_with_scratch(program, !object_only, native_query, &native,
+      target_options_asm_width(&target_options), &selection.scratch, &semantic_storage);
+  semantic_scratch_dispose(&selection.scratch);
+  if (!semantic_valid) {
     native_dispose(&native);
-    free(source);
+    compiler_arena_dispose(&semantic_storage);
+    parser_dispose(&parser);
     return 1;
   }
+
+  profile_end(PROF_SEMANTIC, started);
 
   // Check mode may query ABI metadata, but never generates code or links.
   if (check_only) {
-    if (target_options.cpu || target_options.features)
-      native_prepare(&native, program->function.struct_defs);
+    if (target_options.cpu || target_options.features) {
+      started = profile_begin();
+      native_prepare(&native, program->function.program->struct_defs);
+      profile_end(PROF_PREPARE, started);
+    }
     diagnostic_check_success();
+    started = profile_begin();
     native_dispose(&native);
-    free(source);
+    compiler_arena_dispose(&semantic_storage);
+    parser_dispose(&parser);
+    profile_end(PROF_DISPOSE, started);
+    compiler_arena_dispose(driver);
+    compiler_arena_dispose(backend);
+    profile_report("check");
     return 0;
   }
 
-  if (depfile && (!dependency_validate(&dependencies, depfile, out_exe) ||
-                  !dependency_validate_paths(&dependencies, out_exe))) {
-    dependency_dispose(&dependencies);
+  if ((depfile || object_cache_directory) && (!dependency_validate(&dependencies, depfile, out_exe) ||
+                  (depfile && !dependency_validate_paths(&dependencies, out_exe)))) {
     native_dispose(&native);
-    free(source);
+    compiler_arena_dispose(&semantic_storage);
+    parser_dispose(&parser);
     return 1;
   }
-  native_prepare(&native, program->function.struct_defs);
+  started = profile_begin();
+  native_prepare(&native, program->function.program->struct_defs);
+  profile_end(PROF_PREPARE, started);
   LLVMModuleRef mod = native.layout.mod;
-  codegen_module_from_ast(&native.layout, program);
+  native.layout.lto = target_options.lto;
+  if (target_options.thin_lto) {
+    // ThinLTO computes GUIDs for internal symbols from the source filename.
+    // The ordinary module name is identical in every Ultima translation unit.
+    // Include cwd so independently compiled relative source paths are distinct.
+    char* cwd = object_cache_cwd(driver);
+    if (!cwd || strlen(cwd) > SIZE_MAX - strlen(input_file) - 2) {
+      fprintf(stderr, "Cannot identify ThinLTO compilation unit\n");
+      native_dispose(&native);
+      compiler_arena_dispose(&semantic_storage);
+      parser_dispose(&parser);
+      return 1;
+    }
+    size_t length = strlen(cwd) + strlen(input_file) + 2;
+    char* identity = backend_alloc(driver, length, 1, FALSE);
+    snprintf(identity, length, "%s/%s", cwd, input_file);
+    LLVMSetModuleIdentifier(mod, identity, length - 1);
+    LLVMSetSourceFileName(mod, identity, length - 1);
+  }
+  const char* pipeline = target_options.thin_lto ?
+    (target_options.optimization == OPT_O3 ? "thinlto-pre-link<O3>" : "thinlto-pre-link<O2>") : target_options.lto ?
+    (target_options.optimization == OPT_O3 ? "lto-pre-link<O3>" : "lto-pre-link<O2>") :
+    optimization_pipeline(target_options.optimization);
+  codegen_module_from_ast(&native.layout, program, pipeline);
 
-  char cwd[1024];
-  _getcwd(cwd, sizeof(cwd));
-  printf("CWD: %s\n", cwd);
+  print_working_directory(driver);
 
+  started = profile_begin();
   verify_llvm(mod);
+  profile_end(PROF_VERIFY, started);
   char* obj_path = object_only ? (char*)out_exe : "main.obj";
-  const char* runtime_path = ULTIMA_RUNTIME_PATH;
-  emit_object_file(native.machine, mod, obj_path);
+  started = profile_begin();
+  if (target_options.lto) {
+    b8 written;
+    if (target_options.thin_lto) {
+      LLVMMemoryBufferRef bitcode = LLVMWriteBitcodeToMemoryBuffer(mod);
+      written = bitcode && compiler_thinlto_write(driver, ULTIMA_CLANG_PATH,
+        LLVMGetTarget(mod),
+        LLVMGetBufferStart(bitcode), LLVMGetBufferSize(bitcode), obj_path);
+      if (bitcode) LLVMDisposeMemoryBuffer(bitcode);
+    } else written = LLVMWriteBitcodeToFile(mod, obj_path) == 0;
+    if (!written) {
+      fprintf(stderr, "Cannot write %sLTO bitcode: %s\n", target_options.thin_lto ? "Thin" : "", obj_path);
+      native_dispose(&native);
+      compiler_arena_dispose(&semantic_storage);
+      parser_dispose(&parser);
+      return 1;
+    }
+  } else emit_object_file(native.machine, mod, obj_path);
+  profile_end(PROF_OBJECT, started);
+  started = profile_begin();
   native_dispose(&native);
+  compiler_arena_dispose(&semantic_storage);
+  parser_dispose(&parser);
+  compiler_arena_dispose(backend);
+  profile_end(PROF_DISPOSE, started);
 
   if (object_only) {
+    started = profile_begin();
     b8 ok = !depfile || dependency_write(&dependencies, depfile, out_exe);
-    dependency_dispose(&dependencies);
-    free(link_inputs);
+    if (depfile) profile_end(PROF_DEPFILE, started);
+    if (ok && object_cache_directory && object_cache.valid && object_cache.entry) {
+      // Check again now that previously absent destinations exist. Do not
+      // replace output/depfile paths with a cache bundle on a lexical alias.
+      if (!dependency_same_file(out_exe,object_cache.entry) &&
+          (!depfile || !dependency_same_file(depfile,object_cache.entry))) {
+        double store_started=profile_begin();
+        struct CompilerArena cache_write={0};
+        object_cache_stored=object_cache_store(&object_cache,out_exe,&cache_write);
+        compiler_arena_dispose(&cache_write);
+        if (compile_profile.mode) object_cache_store_ms=(profile_clock()-store_started)*1000;
+      }
+    }
+    if (object_cache_directory && !object_cache.valid) object_cache_status="bypass";
+    compiler_arena_dispose(driver);
     if (!ok) return 1;
+    report_object_cache(object_cache_stats);
     printf("Built object: %s\n", out_exe);
+    profile_report("object");
     return 0;
   }
 
   // Link step to turn obj in exe
+  started = profile_begin();
   link_executable(ULTIMA_CLANG_PATH, obj_path, runtime_path, out_exe,
-                  link_inputs, link_count);
-  free(link_inputs);
+                  link_inputs, link_count, driver);
+  profile_end(PROF_LINK, started);
+  compiler_arena_dispose(driver);
 
   printf("Built: %s\n", out_exe);
+  profile_report("executable");
 
   return 0;
+}
+
+int main(int argc, char** argv) {
+  // Both arenas have explicit ownership, including early argument/semantic
+  // rejection. Fatal diagnostics that exit the process are unchanged.
+  struct CompilerArena driver = {0}, backend = {0};
+  for (int i = 1; i < argc; i++) {
+    if (!strcmp(argv[i], "--profile-compile") || !strcmp(argv[i], "--profile-compile=json")) {
+      driver.stats = &driver_arena_stats;
+      backend.stats = &backend_arena_stats;
+      break;
+    }
+  }
+  int result = compile_main(argc, argv, &driver, &backend);
+  compiler_arena_dispose(&backend);
+  compiler_arena_dispose(&driver);
+  return result;
 }

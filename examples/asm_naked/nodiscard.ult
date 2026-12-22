@@ -1,0 +1,2 @@
+u32 f() @naked @nodiscard { asm { mov eax,42; ret; }; }
+i64 main() { f(); return 0; }

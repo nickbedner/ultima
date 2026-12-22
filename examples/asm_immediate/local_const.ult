@@ -1,0 +1,1 @@
+i64 main() { const K=6*7; print(asm(i32,"mov $0, $1","=r,i",K)); return 0; }

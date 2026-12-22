@@ -1,0 +1,7 @@
+u32 f(u32 n) @optimize(3) {
+  @unroll(2) while(n>0) return n;
+  @novectorize for(u32 i=0;i<n;i++) return i;
+  @nounroll while(n>0) break;
+  return 42;
+}
+i64 main(){ print(f(0)); print(f(7)); return 0; }

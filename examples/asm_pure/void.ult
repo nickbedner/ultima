@@ -1,0 +1,1 @@
+i64 main() { @pure asm(void,"nop",""); return 0; }

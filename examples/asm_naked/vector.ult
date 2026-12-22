@@ -1,0 +1,2 @@
+vector f32[4] f() @naked { asm { ret; }; }
+i64 main() { return 0; }

@@ -1,0 +1,1 @@
+i64 main() { u32 x=20; print(asm(u32,"add $0, $2","=r,0,m",(u32)22,x)); return 0; }

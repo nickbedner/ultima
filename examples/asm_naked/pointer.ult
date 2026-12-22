@@ -1,0 +1,3 @@
+@comptime if (target.os == OS_WINDOWS) { u32* identity(u32* p) @naked { asm { mov rax,rcx; ret; }; } }
+else { u32* identity(u32* p) @naked { asm { mov rax,rdi; ret; }; } }
+i64 main() { u32 value=42; print(*identity(&value)); return 0; }

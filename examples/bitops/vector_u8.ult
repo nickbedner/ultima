@@ -1,0 +1,1 @@
+i64 main() { vector u8[4] a = {0,134,1,255}; vector u8[4] r0 = popcount(a); vector u8[4] r1 = count_leading_zeros(a); vector u8[4] r2 = count_trailing_zeros(a); vector u8[4] r3 = reverse_bits(a); vector u8[4] r4 = byte_swap(a); for (i32 i = 0; i < 4; i++) { print(r0[i]); print(r1[i]); print(r2[i]); print(r3[i]); print(r4[i]); } return 0; }

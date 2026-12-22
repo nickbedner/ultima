@@ -1,0 +1,16 @@
+void transform(u32* data, u32 n) {
+  for (u32 i = 0; i < n; i++) {
+    u32 x = data[i];
+    data[i] = (x ^ (x >> 13)) * (u32)1664525 + (u32)1013904223;
+  }
+}
+i64 main() {
+  u32[4096] data = 42;
+  for (u32 pass = 0; pass < 10000; pass++) {
+    transform(data, 4096);
+  }
+  u32 sum = 0;
+  for (u32 i = 0; i < 4096; i++) { sum = sum + data[i]; }
+  print(sum);
+  return 0;
+}

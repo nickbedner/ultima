@@ -1,0 +1,1 @@
+i64 main() { vector u8[64] a = (vector u8[64])1; vector u8[64] n = (vector u8[64])0; n[63] = 8; vector u8[64] b = a << n; print(b[0]); return 0; }

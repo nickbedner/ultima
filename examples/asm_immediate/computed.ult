@@ -1,0 +1,4 @@
+const N=3;
+u32 count(u32 x) @expression { x+1; }
+u32 rotate(u32 x) @expression { asm(u32,"rol $0, $2","=r,0,i",x,count((u32)N)*3+1); }
+i64 main() { print(rotate(1)); return 0; }

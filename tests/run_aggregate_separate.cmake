@@ -1,12 +1,12 @@
 file(MAKE_DIRECTORY "${WORK_DIR}")
 set(object "${WORK_DIR}/aggregate.obj")
 set(program "${WORK_DIR}/program${EXE_SUFFIX}")
-execute_process(COMMAND "${ULTIMA_COMPILER}" -c "${SOURCE_DIR}/separate_lib.ult" -o "${object}"
+execute_process(COMMAND "${ULTIMA_COMPILER}" ${OPT_LEVEL} -c "${SOURCE_DIR}/separate_lib.ult" -o "${object}"
   WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 60)
 if(NOT "${result}" STREQUAL "0" OR NOT EXISTS "${object}")
   message(FATAL_ERROR "Object build failed: ${out}\n${err}")
 endif()
-execute_process(COMMAND "${ULTIMA_COMPILER}" "${SOURCE_DIR}/separate_main.ult" --link "${object}" -o "${program}"
+execute_process(COMMAND "${ULTIMA_COMPILER}" ${OPT_LEVEL} "${SOURCE_DIR}/separate_main.ult" --link "${object}" -o "${program}"
   WORKING_DIRECTORY "${WORK_DIR}" RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 60)
 if(NOT "${result}" STREQUAL "0")
   message(FATAL_ERROR "Link failed: ${out}\n${err}")

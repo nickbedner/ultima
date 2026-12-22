@@ -1,0 +1,2 @@
+void f(u32[4] x) @naked { asm { ret; }; }
+i64 main() { return 0; }

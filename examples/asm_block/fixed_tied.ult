@@ -1,0 +1,3 @@
+i64 main() { u32 result=19;
+ @pure asm { add eax, ecx; } outputs(eax: result) inputs(eax: result, ecx: (u32)23);
+ print(result); return 0; }

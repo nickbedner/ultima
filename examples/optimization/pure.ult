@@ -1,0 +1,7 @@
+void pure_unused(u32 a) {
+  u32 unused = @pure asm(u32,"bswap $0","=r,0",a);
+}
+void volatile_unused(u32 a) {
+  u32 unused = asm(u32,"bswap $0","=r,0",a);
+}
+u32 naked_answer() @naked { asm { mov eax,42; ret; }; }

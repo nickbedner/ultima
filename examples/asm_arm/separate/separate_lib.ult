@@ -1,0 +1,2 @@
+include "separate.hult";
+u64 answer() @naked { asm { mov x0,#42; ret; }; }

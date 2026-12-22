@@ -1,0 +1,1 @@
+const A=(vector u32[4])1; const B=(vector u32[2])1; const C=rotate_left(A,B); i64 main() {  return 0; }

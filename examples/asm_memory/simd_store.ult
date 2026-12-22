@@ -1,0 +1,1 @@
+i64 main() { vector f32[4] a={1.0,2.0,3.0,4.0}; vector f32[4] b=(vector f32[4])0.0; asm_outputs("movups $0, $1","=m,x",&b,a); if(b[0]!=1.0 || b[3]!=4.0) return 1; print(42); return 0; }

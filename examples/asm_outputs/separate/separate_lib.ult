@@ -1,0 +1,4 @@
+include "separate.hult";
+void calculate(u32* low, u32* high) {
+  asm_outputs("mov eax, 19\nmov edx, 23", "={eax},={edx}", low, high);
+}

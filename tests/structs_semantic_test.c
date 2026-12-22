@@ -6,7 +6,11 @@
 static int valid(const char* source) {
   struct Parser parser;
   parser_init(&parser, source);
-  return semantic_analyze(parse_program(&parser));
+  struct CompilerArena storage = {0};
+  b8 actual = semantic_analyze(parse_program(&parser), &storage);
+  compiler_arena_dispose(&storage);
+  parser_dispose(&parser);
+  return actual;
 }
 
 int main(void) {

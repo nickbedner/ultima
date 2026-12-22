@@ -1,0 +1,1 @@
+u64 answer(u64 a,u64 b) @naked { asm { add x0,x0,x1; ret; }; } i64 main() { print(answer(19,23)); return 0; }

@@ -1,0 +1,1 @@
+i64 main() { u64 a=19; asm { ldr x9,$cell; add x9,x9,#23; str x9,$cell; } outputs(+m cell:a) clobbers(x9); print(a); return 0; }

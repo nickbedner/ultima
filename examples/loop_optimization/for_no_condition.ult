@@ -1,0 +1,2 @@
+u32 f() @optimize(3) { u32 x=0; @unroll(2) @novectorize for(;;) { x++; if(x==42) break; } return x; }
+i64 main(){ print(f()); return 0; }
