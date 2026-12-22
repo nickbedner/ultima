@@ -38,9 +38,12 @@
 #include "token.h"
 #include "target_options.h"
 #include "compiler_member_index.h"
+#include "compiler_debug.h"
 #include "compiler_source.h"
 #include "compiler_object_cache.h"
+#include "compiler_pdb.h"
 #include "compiler_thinlto.h"
+#include "compiler_worker_live.h"
 
 #ifndef ULTIMA_CLANG_PATH
 #define ULTIMA_CLANG_PATH "C:\\LLVM-dev\\bin\\clang.exe"
@@ -203,6 +206,7 @@ struct CodegenStruct {
   LLVMTypeRef llvm_type;
   LLVMTypeRef union_anchor;
   LLVMTypeRef union_tail;
+  LLVMMetadataRef debug_forward, debug_type;
   b8 layout_ready;
 };
 
@@ -214,9 +218,19 @@ internal void* backend_alloc(struct CompilerArena* arena, size_t count, size_t s
   return result;
 }
 
+struct CodegenDebugEnum {
+  struct EnumDef* definition;
+  LLVMMetadataRef type;
+};
+
 struct Codegen {
   struct CompilerArena* scratch;
   b8 optimizing, lto;
+  struct CompilerDebug debug;
+  struct CodegenDebugEnum* debug_enums;
+  size_t debug_enum_count;
+  LLVMMetadataRef* debug_callbacks;
+  size_t debug_callback_count;
   LLVMContextRef context;
   LLVMModuleRef mod;
   LLVMBuilderRef builder;
@@ -700,6 +714,165 @@ internal void declare_structs(struct Codegen* cg, struct StructDef* first) {
   }
   for (int j = 0; j < cg->struct_count; j++)
     define_struct_layout(cg, &cg->structs[j]);
+}
+
+// Enum IDs include their representation in the low five bits. Index by
+// declaration ordinal, including the parser's two built-in enums. Create
+// potentially large enumerator lists only when a type is actually referenced.
+internal LLVMMetadataRef codegen_debug_enum(struct Codegen* cg, enum TypeKind type) {
+  size_t ordinal = (size_t)(type - TYPE_ENUM_BASE) / 32;
+  if (ordinal >= cg->debug_enum_count) return NULL;
+  struct CodegenDebugEnum* item = &cg->debug_enums[ordinal];
+  struct EnumDef* def = item->definition;
+  if (!def || def->type != type) return NULL;
+  if (item->type) return item->type;
+  enum TypeKind underlying = type_representation(type);
+  LLVMMetadataRef small[64];
+  struct CompilerArenaMark mark = compiler_arena_mark(cg->scratch);
+  LLVMMetadataRef* members = def->member_count <= 64 ? small :
+    backend_alloc(cg->scratch, (size_t)def->member_count, sizeof(*members), FALSE);
+  for (int i = 0; i < def->member_count; i++)
+    members[i] = compiler_debug_enumerator(&cg->debug, def->members[i].name,
+      underlying, def->members[i].bits);
+  unsigned align = LLVMABIAlignmentOfType(cg->target_data, codegen_type(cg, underlying));
+  item->type = compiler_debug_enum(&cg->debug, def->name, def->span, underlying,
+    align * 8, members, (unsigned)def->member_count);
+  compiler_arena_rewind(cg->scratch, mark);
+  return item->type;
+}
+
+// Debug types describe the source-level aggregate, not the synthetic LLVM
+// carrier used for unions. Only emit members whose source type is supported.
+internal LLVMMetadataRef codegen_debug_type(struct Codegen* cg, enum TypeKind type,
+    const char* name, b8 tagged, i64 shape, b8 borrowed) {
+  unsigned pointer_bits = LLVMPointerSize(cg->target_data) * 8;
+  if (type_is_enum(type))
+    return compiler_debug_shape(&cg->debug, codegen_debug_enum(cg, type), FALSE,
+      shape, borrowed, pointer_bits);
+  if (type_is_callback(type)) {
+    size_t ordinal = (size_t)(type - TYPE_CALLBACK_BASE);
+    LLVMMetadataRef base = ordinal < cg->debug_callback_count ? cg->debug_callbacks[ordinal] : NULL;
+    return compiler_debug_shape_sized(&cg->debug, base, FALSE, shape, borrowed,
+      pointer_bits, pointer_bits);
+  }
+  if (type_is_vector(type)) {
+    LLVMTypeRef storage = codegen_type(cg, type);
+    u64 bytes = LLVMABISizeOfType(cg->target_data, storage);
+    unsigned align = LLVMABIAlignmentOfType(cg->target_data, storage);
+    if (bytes > UINT64_MAX / 8 || align > UINT32_MAX / 8) return NULL;
+    LLVMMetadataRef base = compiler_debug_vector(&cg->debug, type, bytes * 8, align * 8);
+    return compiler_debug_shape_sized(&cg->debug, base, FALSE, shape, borrowed,
+      pointer_bits, bytes * 8);
+  }
+  if (type != TYPE_STRUCT)
+    return compiler_debug_type(&cg->debug, type, shape, borrowed, pointer_bits);
+  struct CodegenStruct* def = structs_resolve(cg, name, tagged);
+  LLVMMetadataRef base = def ? (def->debug_forward ? def->debug_forward : def->debug_type) : NULL;
+  return compiler_debug_shape(&cg->debug, base, FALSE, shape, borrowed, pointer_bits);
+}
+internal void codegen_debug_nominals(struct Codegen* cg, struct AstProgram* program) {
+  for (struct EnumDef* def = program->enums; def; def = def->next) cg->debug_enum_count++;
+  if (cg->debug_enum_count) {
+    cg->debug_enums = backend_alloc(cg->scratch, cg->debug_enum_count, sizeof(*cg->debug_enums), TRUE);
+    for (struct EnumDef* def = program->enums; def; def = def->next) {
+      size_t ordinal = (size_t)(def->type - TYPE_ENUM_BASE) / 32;
+      if (ordinal < cg->debug_enum_count) cg->debug_enums[ordinal].definition = def;
+    }
+  }
+  for (struct CallbackType* cb = program->callbacks; cb; cb = cb->next) cg->debug_callback_count++;
+  if (!cg->debug_callback_count) return;
+  cg->debug_callbacks = backend_alloc(cg->scratch, cg->debug_callback_count,
+    sizeof(*cg->debug_callbacks), TRUE);
+  struct CompilerArenaMark outer = compiler_arena_mark(cg->scratch);
+  struct CallbackType** ordered = backend_alloc(cg->scratch, cg->debug_callback_count,
+    sizeof(*ordered), TRUE);
+  for (struct CallbackType* cb = program->callbacks; cb; cb = cb->next) {
+    size_t ordinal = (size_t)(cb->type - TYPE_CALLBACK_BASE);
+    if (ordinal < cg->debug_callback_count) ordered[ordinal] = cb;
+  }
+  LLVMTypeRef pointer = LLVMPointerTypeInContext(cg->context, 0);
+  unsigned pointer_bits = LLVMPointerSize(cg->target_data) * 8;
+  unsigned align_bits = LLVMABIAlignmentOfType(cg->target_data, pointer) * 8;
+  // Callback signatures can reference only previously declared callbacks.
+  // Struct forward debug references already exist, including structures
+  // that themselves contain a callback of this type.
+  for (size_t i = 0; i < cg->debug_callback_count; i++) {
+    struct CallbackType* cb = ordered[i];
+    if (!cb) continue;
+    struct Ast* sig = cb->signature;
+    unsigned count = (unsigned)sig->function.parameter_count + 1;
+    LLVMMetadataRef small[33];
+    struct CompilerArenaMark mark = compiler_arena_mark(cg->scratch);
+    LLVMMetadataRef* types = count <= 33 ? small :
+      backend_alloc(cg->scratch, count, sizeof(*types), FALSE);
+    types[0] = codegen_debug_type(cg, sig->function.return_type, sig->function.return_struct_name,
+      sig->function.return_struct_tagged, sig->function.return_shape, FALSE);
+    b8 complete = types[0] || (sig->function.return_type == TYPE_VOID && !sig->function.return_shape);
+    for (unsigned j = 1; j < count && complete; j++) {
+      struct Parameter* param = &sig->function.parameters[j - 1];
+      types[j] = codegen_debug_type(cg, param->type, param->struct_name,
+        param->struct_tagged, param->array_length, TRUE);
+      if (!types[j]) complete = FALSE;
+    }
+    if (complete)
+      cg->debug_callbacks[i] = compiler_debug_callback(&cg->debug, cb->name, sig->span,
+        types, count, pointer_bits, align_bits);
+    compiler_arena_rewind(cg->scratch, mark);
+  }
+  compiler_arena_rewind(cg->scratch, outer);
+}
+internal void codegen_debug_composites(struct Codegen* cg, struct AstProgram* program) {
+  // All native layouts have been defined before the debug builder starts.
+  // Establish a reference for every tag before walking fields, without
+  // recursing through the type graph (which may contain pointer cycles).
+  for (int i = 0; i < cg->struct_count; i++) {
+    struct CodegenStruct* item = &cg->structs[i];
+    struct StructDef* def = item->definition;
+    u64 bytes = LLVMABISizeOfType(cg->target_data, item->llvm_type);
+    unsigned align = LLVMABIAlignmentOfType(cg->target_data, item->llvm_type);
+    if (bytes > UINT64_MAX / 8 || align > UINT32_MAX / 8) continue;
+    item->debug_forward = compiler_debug_composite_forward(&cg->debug, def->name,
+      def->span, def->is_union, bytes * 8, align * 8);
+  }
+  codegen_debug_nominals(cg, program);
+  for (int i = 0; i < cg->struct_count; i++) {
+    struct CodegenStruct* item = &cg->structs[i];
+    struct StructDef* def = item->definition;
+    if (!item->debug_forward) continue;
+    LLVMMetadataRef small[64];
+    struct CompilerArenaMark mark = compiler_arena_mark(cg->scratch);
+    LLVMMetadataRef* members = def->field_count <= 64 ? small :
+      backend_alloc(cg->scratch, (size_t)def->field_count, sizeof(*members), FALSE);
+    unsigned count = 0;
+    for (int j = 0; j < def->field_count; j++) {
+      struct StructField* field = &def->fields[j];
+      i64 shape = field->array_length ? field->array_length : shape_pointer(field->is_pointer);
+      LLVMMetadataRef type = codegen_debug_type(cg, field->type, field->struct_name,
+        field->struct_tagged, shape, FALSE);
+      if (!type) continue;
+      LLVMTypeRef storage = field->is_pointer ? LLVMPointerTypeInContext(cg->context, 0) :
+        codegen_declared_type(cg, field->type, field->struct_name, field->struct_tagged);
+      if (field->array_length > 0) storage = LLVMArrayType2(storage, (u64)field->array_length);
+      u64 bytes = LLVMABISizeOfType(cg->target_data, storage);
+      unsigned align = LLVMABIAlignmentOfType(cg->target_data, storage);
+      u64 offset = def->is_union ? 0 : LLVMOffsetOfElement(cg->target_data, item->llvm_type, (unsigned)j);
+      if (bytes > UINT64_MAX / 8 || offset > UINT64_MAX / 8 || align > UINT32_MAX / 8) continue;
+      members[count++] = compiler_debug_member(&cg->debug, item->debug_forward, field->name,
+        field->span, type, bytes * 8, align * 8, offset * 8);
+    }
+    item->debug_type = compiler_debug_composite(&cg->debug, def->name, def->span, def->is_union,
+      LLVMABISizeOfType(cg->target_data, item->llvm_type) * 8,
+      LLVMABIAlignmentOfType(cg->target_data, item->llvm_type) * 8, members, count);
+    compiler_arena_rewind(cg->scratch, mark);
+  }
+  // Resolve only after all member arrays have been consumed by LLVM. No
+  // caller retains a temporary type or an untracked reference to a member.
+  for (int i = 0; i < cg->struct_count; i++) {
+    struct CodegenStruct* item = &cg->structs[i];
+    if (!item->debug_forward) continue;
+    compiler_debug_resolve_composite(item->debug_forward, item->debug_type);
+    item->debug_forward = NULL;
+  }
 }
 
 internal u64 native_layout_amount(struct Codegen* cg, struct Ast* expr) {
@@ -2343,8 +2516,15 @@ internal void codegen_persistent(struct Codegen* cg, struct Ast* stmt) {
   LLVMSetLinkage(slot, LLVMInternalLinkage);
   LLVMSetInitializer(slot, initializer);
   if (stmt->thread_local_storage) LLVMSetThreadLocal(slot, 1);
-  if (stmt->explicit_alignment > LLVMABIAlignmentOfType(cg->target_data, storage_type))
-    LLVMSetAlignment(slot, stmt->explicit_alignment);
+  unsigned align = LLVMABIAlignmentOfType(cg->target_data, storage_type);
+  if (stmt->explicit_alignment > align) {
+    align = stmt->explicit_alignment;
+    LLVMSetAlignment(slot, align);
+  }
+  if (cg->debug.builder && align <= UINT32_MAX / 8)
+    compiler_debug_storage(&cg->debug, slot, name,
+      codegen_debug_type(cg, type, def ? def->name : NULL, TRUE, shape, FALSE),
+      stmt->span, cg->debug.function_scope, align * 8);
   locals_put(cg, name, slot, type);
   struct Local* local = locals_at(cg, cg->locals_count - 1);
   local->array_length = shape;
@@ -2379,7 +2559,16 @@ internal LLVMValueRef codegen_const_storage(struct Codegen* cg, struct Local* lo
 }
 
 internal void codegen_const_decl(struct Codegen* cg, struct Ast* stmt) {
-  if (!stmt->var_decl.constant_data) return;
+  if (!stmt->var_decl.constant_data) {
+    struct Ast* value = stmt->var_decl.value;
+    if (cg->debug.builder && value && value->kind == AST_COMPTIME_VALUE) {
+      enum TypeKind type = stmt->var_decl.type;
+      compiler_debug_constant(&cg->debug, cg->builder, stmt->var_decl.name, type,
+        codegen_debug_type(cg, type, NULL, FALSE, ARRAY_SCALAR, FALSE),
+        value->comptime.bits, stmt->span);
+    }
+    return;
+  }
   locals_put(cg, stmt->var_decl.name, NULL, stmt->var_decl.type);
   struct Local* local = locals_at(cg, cg->locals_count - 1);
   local->array_length = stmt->var_decl.length;
@@ -2387,7 +2576,14 @@ internal void codegen_const_decl(struct Codegen* cg, struct Ast* stmt) {
   local->const_decl = stmt;
 }
 
-internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt);
+internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt);
+internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
+  if (!cg->debug.builder) { codegen_stmt_impl(cg, stmt); return; }
+  LLVMMetadataRef previous = LLVMGetCurrentDebugLocation2(cg->builder);
+  compiler_debug_location(&cg->debug, cg->builder, stmt->span);
+  codegen_stmt_impl(cg, stmt);
+  LLVMSetCurrentDebugLocation2(cg->builder, previous);
+}
 
 // Each block has a local symbol scope. The storage instructions remain in
 // their LLVM basic blocks, but local names are invisible outside the block.
@@ -2395,6 +2591,11 @@ internal void codegen_block(struct Codegen* cg, struct Ast* block) {
   int previous_count = cg->locals_count;
   int previous_scope_start = cg->scope_start;
   cg->scope_start = previous_count;
+  LLVMMetadataRef old_location = NULL, old_scope = NULL;
+  if (cg->debug.builder) {
+    old_location = LLVMGetCurrentDebugLocation2(cg->builder);
+    old_scope = compiler_debug_enter_scope(&cg->debug, cg->builder, block->span);
+  }
 
   for (int i = 0; i < block->block.count; i++) {
     if (LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(cg->builder)))
@@ -2405,6 +2606,10 @@ internal void codegen_block(struct Codegen* cg, struct Ast* block) {
 
   locals_restore(cg, previous_count);
   cg->scope_start = previous_scope_start;
+  if (cg->debug.builder) {
+    cg->debug.scope = old_scope;
+    LLVMSetCurrentDebugLocation2(cg->builder, old_location);
+  }
 }
 
 // A bare if/while body also has its own lexical scope. Braced bodies already
@@ -2413,11 +2618,20 @@ internal void codegen_scoped_stmt(struct Codegen* cg, struct Ast* stmt) {
   int previous_count = cg->locals_count;
   int previous_scope_start = cg->scope_start;
   cg->scope_start = previous_count;
+  LLVMMetadataRef old_location = NULL, old_scope = NULL;
+  if (cg->debug.builder) {
+    old_location = LLVMGetCurrentDebugLocation2(cg->builder);
+    old_scope = compiler_debug_enter_scope(&cg->debug, cg->builder, stmt->span);
+  }
 
   codegen_stmt(cg, stmt);
 
   locals_restore(cg, previous_count);
   cg->scope_start = previous_scope_start;
+  if (cg->debug.builder) {
+    cg->debug.scope = old_scope;
+    LLVMSetCurrentDebugLocation2(cg->builder, old_location);
+  }
 }
 
 // Copy complete array storage, or evaluate the fill expression once and
@@ -2496,7 +2710,7 @@ internal void codegen_loop_backedge(struct Codegen* cg, struct Ast* loop, LLVMBa
   LLVMSetMetadata(branch, kind, LLVMMetadataAsValue(cg->context, id));
 }
 
-internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
+internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
   if (stmt->kind == AST_CONST_DECL) { codegen_const_decl(cg, stmt); return; }
   if ((stmt->kind == AST_VAR_DECL || stmt->kind == AST_ARRAY_DECL ||
        stmt->kind == AST_STRUCT_VAR_DECL) && stmt->persistent_storage) {
@@ -2511,6 +2725,9 @@ internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
       LLVMValueRef slot = codegen_local_alloca(cg, llvm_type, stmt->var_decl.name, stmt->explicit_alignment);
       LLVMBuildStore(cg->builder, value, slot);
       locals_put(cg, stmt->var_decl.name, slot, type);
+      if (cg->debug.builder)
+        compiler_debug_typed_variable(&cg->debug, cg->builder, slot, stmt->var_decl.name,
+          codegen_debug_type(cg, type, NULL, FALSE, ARRAY_SCALAR, FALSE), stmt->span, 0);
     } break;
 
     case AST_STRUCT_VAR_DECL: {
@@ -2531,6 +2748,9 @@ internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
       LLVMBuildStore(cg->builder, value, slot);
       locals_put(cg, stmt->struct_var.name, slot, TYPE_STRUCT);
       locals_at(cg, cg->locals_count - 1)->struct_name = def->name;
+      if (cg->debug.builder)
+        compiler_debug_typed_variable(&cg->debug, cg->builder, slot, stmt->struct_var.name,
+          def->debug_type, stmt->span, 0);
     } break;
 
     case AST_FIELD_ASSIGN: {
@@ -2584,6 +2804,10 @@ internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
       locals_at(cg, cg->locals_count - 1)->array_length = length;
       locals_at(cg, cg->locals_count - 1)->borrowed = shape_is_pointer(length);
       if (def) locals_at(cg, cg->locals_count - 1)->struct_name = def->name;
+      if (cg->debug.builder)
+        compiler_debug_typed_variable(&cg->debug, cg->builder, slot, stmt->array_decl.name,
+          codegen_debug_type(cg, element, stmt->array_decl.struct_name,
+            stmt->array_decl.tagged, length, FALSE), stmt->span, 0);
     } break;
 
     case AST_INDEX_ASSIGN: {
@@ -2839,6 +3063,11 @@ internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
       int previous_count = cg->locals_count;
       int previous_scope_start = cg->scope_start;
       cg->scope_start = previous_count;
+      LLVMMetadataRef old_location = NULL, old_scope = NULL;
+      if (cg->debug.builder) {
+        old_location = LLVMGetCurrentDebugLocation2(cg->builder);
+        old_scope = compiler_debug_enter_scope(&cg->debug, cg->builder, stmt->span);
+      }
 
       // The initializer executes once before checking the condition.
       if (stmt->for_stmt.initializer)
@@ -2882,6 +3111,10 @@ internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
       cg->loop_break = previous_break;
       locals_restore(cg, previous_count);
       cg->scope_start = previous_scope_start;
+      if (cg->debug.builder) {
+        cg->debug.scope = old_scope;
+        LLVMSetCurrentDebugLocation2(cg->builder, old_location);
+      }
       LLVMPositionBuilderAtEnd(cg->builder, end_block);
     } break;
 
@@ -3078,6 +3311,7 @@ internal void codegen_function(struct Codegen* cg, struct Function* fn) {
   LLVMPositionBuilderAtEnd(cg->builder, entry);
 
   if (ast->function.naked) {
+    if (cg->debug.builder) LLVMSetCurrentDebugLocation2(cg->builder, NULL);
     // Do not materialize formal parameters, returns, or any stack slots.
     // The programmer owns the complete native ABI and control flow.
     struct Ast* call = ast->function.body->block.statements[0];
@@ -3091,6 +3325,28 @@ internal void codegen_function(struct Codegen* cg, struct Function* fn) {
     return;
   }
 
+  if (cg->debug.builder) {
+    // Describe supported signatures, including aggregate and pointer returns.
+    // Borrowed parameters have pointer storage even when a bound is specified.
+    unsigned count = (unsigned)ast->function.parameter_count + 1;
+    LLVMMetadataRef small[33];
+    struct CompilerArenaMark mark = compiler_arena_mark(cg->scratch);
+    LLVMMetadataRef* types = count <= 33 ? small : compiler_arena_alloc(cg->scratch,
+      (size_t)count * sizeof(*types), FALSE);
+    types[0] = codegen_debug_type(cg, fn->return_type, ast->function.return_struct_name,
+      ast->function.return_struct_tagged, ast->function.return_shape, FALSE);
+    b8 complete = types[0] || (fn->return_type == TYPE_VOID && !ast->function.return_shape);
+    for (unsigned i = 1; i < count && complete; i++) {
+      struct Parameter* param = &ast->function.parameters[i - 1];
+      types[i] = codegen_debug_type(cg, param->type, param->struct_name,
+        param->struct_tagged, param->array_length, TRUE);
+      if (!types[i]) complete = FALSE;
+    }
+    compiler_debug_function(&cg->debug, cg->builder, fn->llvm_fn, ast->function.name,
+      ast->span, ast->function.is_internal, complete ? types : NULL, complete ? count : 0);
+    compiler_arena_rewind(cg->scratch, mark);
+  }
+
   // Store the incoming LLVM parameters in ordinary Ultima local variables.
   for (int i = 0; i < ast->function.parameter_count; i++) {
     struct Parameter* param = &ast->function.parameters[i];
@@ -3099,6 +3355,10 @@ internal void codegen_function(struct Codegen* cg, struct Function* fn) {
       : codegen_declared_type(cg, param->type, param->struct_name, param->struct_tagged);
     LLVMValueRef slot = codegen_alloca(cg, param_type, param->name);
     LLVMBuildStore(cg->builder, value, slot);
+    if (cg->debug.builder)
+      compiler_debug_typed_variable(&cg->debug, cg->builder, slot, param->name,
+        codegen_debug_type(cg, param->type, param->struct_name, param->struct_tagged,
+          param->array_length, TRUE), param->span, (unsigned)i + 1);
     locals_put(cg, param->name, slot, param->type);
     locals_at(cg, cg->locals_count - 1)->array_length = param->array_length;
     locals_at(cg, cg->locals_count - 1)->borrowed = param->array_length != 0;
@@ -3200,7 +3460,8 @@ internal void optimize_local_level(struct Codegen* cg, unsigned policy) {
   compiler_arena_rewind(cg->scratch, mark);
 }
 
-internal void codegen_module_from_ast(struct Codegen* layout, struct Ast* program, const char* pipeline) {
+internal void codegen_module_from_ast(struct Codegen* layout, struct Ast* program, const char* pipeline,
+    const char* debug_path, const char* debug_directory, b8 external_opt) {
   double ir_started = profile_begin();
   struct Codegen cg = *layout;
   b8 requested_inline = FALSE, requested_local = FALSE;
@@ -3208,10 +3469,19 @@ internal void codegen_module_from_ast(struct Codegen* layout, struct Ast* progra
     if (fn->function.inline_policy == 1) requested_inline = TRUE;
     if (fn->function.optimize_policy > 1) requested_local = TRUE;
   }
-  cg.optimizing = pipeline != NULL || requested_inline || requested_local;
+  cg.optimizing = external_opt || pipeline != NULL || requested_inline || requested_local;
   LLVMContextRef context = cg.context;
   LLVMModuleRef mod = cg.mod;
   cg.builder = LLVMCreateBuilderInContext(context);
+  if (debug_path) {
+#ifdef _WIN32
+    b8 codeview = TRUE;
+#else
+    b8 codeview = FALSE;
+#endif
+    compiler_debug_begin(&cg.debug, mod, context, debug_path, debug_directory, cg.optimizing, codeview);
+    codegen_debug_composites(&cg, program->function.program);
+  }
 
   LLVMTypeRef cpu_supports_args[] = {cg.i32};
   cg.cpu_supports_type = LLVMFunctionType(cg.i32, cpu_supports_args, 1, false);
@@ -3278,6 +3548,9 @@ internal void codegen_module_from_ast(struct Codegen* layout, struct Ast* progra
     if (cg.functions[i].ast->function.body && !(cg.optimizing && cg.functions[i].ast->function.naked))
       codegen_function(&cg, &cg.functions[i]);
 
+  // Finalize debug metadata before verifier/optimizer passes. Naked bodies
+  // emitted after IPO intentionally carry no source debug metadata.
+  compiler_debug_finish(&cg.debug, cg.builder);
   profile_end(PROF_IR, ir_started);
   if (cg.optimizing) {
     double opt_started = profile_begin();
@@ -3285,7 +3558,7 @@ internal void codegen_module_from_ast(struct Codegen* layout, struct Ast* progra
     // them as ordinary IR would allow LLVM to infer noreturn and erase callers.
     // Keep their declarations opaque, including internal ones, until IPO is done.
     if (pipeline) optimize_llvm(mod, cg.target_machine, pipeline);
-    else if (requested_inline) optimize_llvm(mod, cg.target_machine, "always-inline");
+    else if (requested_inline && !external_opt) optimize_llvm(mod, cg.target_machine, "always-inline");
     if (requested_local) {
       for (unsigned policy = 2; policy <= 4; policy++) optimize_local_level(&cg, policy);
       // Positive overrides are now optimized; remove their temporary shields
@@ -3356,7 +3629,8 @@ internal LLVMCodeGenOptLevel optimization_codegen(enum OptimizationLevel level) 
 
 struct TargetOptions {
   enum OptimizationLevel optimization;
-  b8 lto, thin_lto;
+  b8 lto, thin_lto, debug, pgo;
+  const char* profile;
   const char* cpu;
   const char* features;
 };
@@ -3467,9 +3741,13 @@ struct NativeCompilation {
 internal void native_prepare(struct NativeCompilation* native, struct StructDef* structs) {
   if (native->machine) return;
   double started = profile_begin();
-  LLVMInitializeNativeTarget();
-  LLVMInitializeNativeAsmPrinter();
-  LLVMInitializeNativeAsmParser();
+  static b8 initialized;
+  if (!initialized) {
+    LLVMInitializeNativeTarget();
+    LLVMInitializeNativeAsmPrinter();
+    LLVMInitializeNativeAsmParser();
+    initialized = TRUE;
+  }
   struct Codegen* cg = &native->layout;
   native->storage_mark = compiler_arena_mark(cg->scratch);
   cg->context = LLVMContextCreate();
@@ -3517,15 +3795,14 @@ internal b8 native_select_condition(void* context, struct Ast* prefix, struct As
   return valid;
 }
 
-static inline void emit_object_file(LLVMTargetMachineRef tm, LLVMModuleRef mod, char* obj_path) {
+static inline b8 emit_object_file(LLVMTargetMachineRef tm, LLVMModuleRef mod, char* obj_path) {
   char* error = NULL;
   if (LLVMTargetMachineEmitToFile(tm, mod, obj_path, LLVMObjectFile, &error)) {
     fprintf(stderr, "Emit error: %s\n", error);
     LLVMDisposeMessage(error);
-    exit(1);
+    return FALSE;
   }
-
-
+  return TRUE;
 }
 
 static inline char* read_file(const char* path, struct CompilerArena* arena, struct ObjectCache* cache) {
@@ -3612,11 +3889,36 @@ internal b8 valid_library_name(const char* name) {
 
 internal void link_executable(const char* clang_path, const char* obj_path,
                               const char* runtime_input, const char* out_exe,
-                              const char** inputs, int input_count, struct CompilerArena* arena) {
+                              const char** inputs, int input_count, struct CompilerArena* arena, b8 debug, const char* pdb, const char* directory, b8 pgo, b8 instrument) {
   struct CompilerArenaMark mark = compiler_arena_mark(arena);
-  const char** args = backend_alloc(arena, (size_t)input_count + 7, sizeof(*args), TRUE);
+  const char* staged_exe = out_exe;
+  const char* staged_pdb = NULL;
+  const char* backup = NULL;
+  const char* pdb_option = NULL;
+  if (pdb) {
+    if (directory) {
+      staged_exe = compiler_pdb_join(arena,directory,"result.exe");
+      staged_pdb = compiler_pdb_stage_path(arena,directory,pdb);
+      backup = compiler_pdb_join(arena,directory,"previous-pdb.backup");
+      if(staged_pdb)pdb_option=compiler_pdb_option(arena,staged_pdb);
+    }
+    if (!directory || !staged_exe || !staged_pdb || !backup || !pdb_option) {
+      if(directory){remove(obj_path);compiler_pdb_cleanup(directory,staged_exe==out_exe?NULL:staged_exe,staged_pdb);}
+      fprintf(stderr,"Cannot stage debug link\n");exit(1);
+    }
+  }
+  const char** args = backend_alloc(arena, (size_t)input_count + 18, sizeof(*args), TRUE);
   int count = 0;
   args[count++] = clang_path;
+  if (pgo) args[count++] = "--no-default-config";
+  if (instrument) args[count++] = "-fprofile-generate";
+  if (debug) args[count++] = "-g";
+  if (pdb) {
+    args[count++]="-fuse-ld=lld";
+    args[count++]="-Xlinker";args[count++]="/DEBUG:FULL";
+    args[count++]="-Xlinker";args[count++]=pdb_option;
+    args[count++]="-Xlinker";args[count++]="/PDBALTPATH:%_PDB%";
+  }
   args[count++] = obj_path;
   args[count++] = runtime_input;
   for (int i = 0; i < input_count; i++) args[count++] = inputs[i];
@@ -3625,7 +3927,7 @@ internal void link_executable(const char* clang_path, const char* obj_path,
   args[count++] = "-lm";
 #endif
   args[count++] = "-o";
-  args[count++] = out_exe;
+  args[count++] = staged_exe;
   printf("Link:");
   for (int i = 0; i < count; i++) printf(" [%s]", args[i]);
   printf("\n");
@@ -3649,6 +3951,13 @@ internal void link_executable(const char* clang_path, const char* obj_path,
     if (waited == pid && WIFEXITED(status)) rc = WEXITSTATUS(status);
   }
 #endif
+  if(pdb) {
+    if(rc==0&&!compiler_pdb_publish(staged_exe,staged_pdb,out_exe,pdb,backup)) {
+      fprintf(stderr,"Cannot publish executable and PDB: %s\n",out_exe);rc=1;
+    }
+    remove(obj_path);
+    compiler_pdb_cleanup(directory,staged_exe,staged_pdb);
+  }
   compiler_arena_rewind(arena, mark);
   if (rc != 0) {
     fprintf(stderr, "link failed (code=%d)\n", (int)rc);
@@ -3829,8 +4138,8 @@ internal b8 prepare_object_cache(struct ObjectCache* cache, const struct TargetO
   // prepare allocates the persistent entry name, so do not rewind on success.
   b8 ok=(!host||(cpu&&*cpu&&features)) && object_cache_prepare(cache,cwd,triple,
     options->cpu,options->features,cpu,features,
-    (unsigned)options->optimization | (options->thin_lto ? 0x200u : options->lto ? 0x100u : 0u),
-    options->thin_lto ? ULTIMA_CLANG_PATH : NULL,
+    (unsigned)options->optimization | (options->thin_lto ? 0x200u : options->lto ? 0x100u : 0u) | (options->debug ? 0x400u : 0u),
+    (options->thin_lto || options->pgo) ? ULTIMA_CLANG_PATH : NULL,
     (const void*)prepare_object_cache,(const void*)LLVMGetDefaultTargetTriple);
   if(triple) LLVMDisposeMessage(triple);
   if(cpu) LLVMDisposeMessage(cpu);
@@ -3878,11 +4187,19 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
         return 2;
       }
       token_dump_policy = !strcmp(argv[i], "--dump-tokens") ? 1 : 2;
+    } else if (strcmp(argv[i], "-g") == 0 && !target_options.debug) {
+      target_options.debug = TRUE;
     } else if (strcmp(argv[i], "--runtime-source") == 0 && !runtime_source) {
       runtime_source = TRUE;
     } else if ((!strcmp(argv[i], "--lto") || !strcmp(argv[i], "--lto=thin")) && !target_options.lto) {
       target_options.lto = TRUE;
       target_options.thin_lto = !strcmp(argv[i], "--lto=thin");
+    } else if (!strcmp(argv[i], "--profile-generate") && !target_options.pgo) {
+      target_options.pgo = TRUE;
+    } else if (!strcmp(argv[i], "--profile-use") && !target_options.pgo && i+1<argc &&
+               *argv[i+1] && *argv[i+1]!='-' && *argv[i+1]!='@') {
+      target_options.pgo = TRUE;
+      target_options.profile = argv[++i];
     } else if (strcmp(argv[i], "-c") == 0) {
       object_only = TRUE;
     } else if (strncmp(argv[i], "-O", 2) == 0) {
@@ -3945,11 +4262,36 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
     }
   }
 
+  if (target_options.debug && check_only) {
+    fprintf(stderr, "-g requires code generation (not --check)\n");
+    return 2;
+  }
+#if !defined(__linux__) && !defined(_WIN32)
+  if (target_options.debug && !object_only) {
+    fprintf(stderr, "-g currently requires -c on this platform; use the native debug linker externally\n");
+    return 2;
+  }
+#endif
   if (target_options.lto) {
     if (target_options.optimization == OPT_LEGACY) target_options.optimization = OPT_O2;
     if (!object_only || check_only || (target_options.optimization != OPT_O2 && target_options.optimization != OPT_O3)) {
       fprintf(stderr, "--lto requires -c and -O2 or -O3 (use UltimaBuild for executable linking)\n");
       return 2;
+    }
+  }
+  if (target_options.pgo) {
+    if (target_options.optimization == OPT_LEGACY) target_options.optimization = OPT_O2;
+    if (check_only ||
+        (target_options.optimization != OPT_O2 && target_options.optimization != OPT_O3)) {
+      fprintf(stderr,"PGO requires -O2 or -O3 and code generation\n");
+      return 2;
+    }
+    const char* override=getenv("CCC_OVERRIDE_OPTIONS");
+    if(override&&*override) {fprintf(stderr,"PGO does not support CCC_OVERRIDE_OPTIONS\n");return 2;}
+    if(target_options.profile) {
+      FILE* f=fopen(target_options.profile,"rb");
+      if(!f) {fprintf(stderr,"Cannot open PGO profile: %s\n",target_options.profile);return 1;}
+      fclose(f);
     }
   }
   if (!input_file || (runtime_source && (check_only || object_only)) || (check_only && token_dump_policy == 1) || (json_format && !check_only) || (object_only && link_count) ||
@@ -3958,7 +4300,7 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
       (object_cache_directory && (!*object_cache_directory || !object_only || check_only)) ||
       (object_cache_stats && !object_cache_directory)) {
     fprintf(stderr,
-            "Usage: ultima [--check] [--diagnostic-format=json] [--profile-compile|--profile-compile=json] [-c] <file.ult> [-o output] [--source-path path] [--depfile path] [--header-cache directory] [--header-cache-stats] [--object-cache directory] [--object-cache-stats] [--lto|--lto=thin] [-Odev|-O0|-O1|-O2|-O3|-Os|-Oz] [--dump-tokens|--no-token-dump] [--cpu name] [--features +name,-name] [--link path] [--library name] [--runtime-source]\n"
+            "Usage: ultima [--check] [--diagnostic-format=json] [--profile-compile|--profile-compile=json] [-c] <file.ult> [-o output] [--source-path path] [--depfile path] [--header-cache directory] [--header-cache-stats] [--object-cache directory] [--object-cache-stats] [--lto|--lto=thin] [--profile-generate|--profile-use file] [-g] [-Odev|-O0|-O1|-O2|-O3|-Os|-Oz] [--dump-tokens|--no-token-dump] [--cpu name] [--features +name,-name] [--link path] [--library name] [--runtime-source]\n"
             "The JSON diagnostic format requires --check. --dump-tokens requires compilation without --check. --depfile requires object compilation (-c, without --check). --runtime-source requires executable compilation. --object-cache requires object compilation (-c, without --check).\n");
     return 2;
   }
@@ -3973,13 +4315,40 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
     ? DIAGNOSTIC_FORMAT_JSON : DIAGNOSTIC_FORMAT_TEXT);
 
   if (!out_exe) out_exe = object_only ? "main.obj" : "hello.exe";
+  const char* pdb = NULL;
+#ifdef _WIN32
+  if (target_options.debug && !object_only) {
+    pdb=compiler_pdb_path(driver,out_exe);
+    if(!pdb||!compiler_pdb_safe(pdb,TRUE)||!compiler_pdb_executable_safe(out_exe,TRUE)||
+       dependency_same_file(pdb,out_exe)||dependency_same_file(pdb,input_file)||
+       dependency_same_file(out_exe,input_file)||dependency_same_file(pdb,argv[0])||
+       dependency_same_file(out_exe,argv[0])||dependency_same_file(pdb,ULTIMA_CLANG_PATH)||
+       dependency_same_file(out_exe,ULTIMA_CLANG_PATH)) {
+      fprintf(stderr,"Unsafe debug executable or PDB output: %s\n",out_exe);return 1;
+    }
+    for(int i=0;i<link_count;i++)if(dependency_same_file(pdb,link_inputs[i])||dependency_same_file(out_exe,link_inputs[i])) {
+      fprintf(stderr,"Debug output aliases link input: %s\n",link_inputs[i]);return 1;
+    }
+  }
+#endif
   // Protect the shared build artifact (and its source) from accidental output
   // aliases, including existing hard links and symbolic links.
   const char* runtime_object = ULTIMA_RUNTIME_OBJECT_PATH;
   const char* runtime_path = (!runtime_source && *runtime_object) ? runtime_object : ULTIMA_RUNTIME_PATH;
   if (!check_only) {
-    const char* outputs[] = {out_exe, depfile, object_only ? NULL : "main.obj"};
+    const char* outputs[] = {out_exe, depfile, (object_only || pdb) ? NULL : "main.obj", pdb};
     for (size_t i = 0; i < sizeof(outputs)/sizeof(outputs[0]); i++) {
+      if (target_options.pgo && outputs[i] &&
+          ((target_options.profile && dependency_same_file(outputs[i],target_options.profile)) ||
+           dependency_same_file(outputs[i],input_file) || dependency_same_file(outputs[i],argv[0]) ||
+           dependency_same_file(outputs[i],ULTIMA_CLANG_PATH))) {
+        fprintf(stderr,"PGO output aliases a protected input: %s\n",outputs[i]);return 1;
+      }
+      if(target_options.pgo && outputs[i]) {
+        for(int j=0;j<link_count;j++)if(dependency_same_file(outputs[i],link_inputs[j])) {
+          fprintf(stderr,"PGO output aliases link input: %s\n",outputs[i]);return 1;
+        }
+      }
       if (outputs[i] && ((*runtime_object && dependency_same_file(outputs[i], runtime_object)) ||
                          dependency_same_file(outputs[i], ULTIMA_RUNTIME_PATH))) {
         fprintf(stderr, "Output must not overwrite the shared runtime: %s\n", outputs[i]);
@@ -3996,7 +4365,8 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
     }
   }
   struct ObjectCache object_cache={.arena=driver,.directory=object_cache_directory,
-    .valid=object_cache_directory!=NULL && token_dump_policy!=1};
+    .valid=object_cache_directory!=NULL && token_dump_policy!=1,
+    .pgo=target_options.pgo,.profile=target_options.profile};
   double started = profile_begin();
   struct CompilerArena source_storage = {0};
   if (compile_profile.mode) source_storage.stats = &source_arena_stats;
@@ -4010,7 +4380,8 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
     if (prepare_object_cache(&object_cache,&target_options)) {
       object_cache_status="miss";
       // Refuse existing aliases of the cache bundle, including hard links.
-      if (dependency_same_file(out_exe,object_cache.entry) ||
+      if ((target_options.profile && dependency_same_file(target_options.profile,object_cache.entry)) ||
+          dependency_same_file(out_exe,object_cache.entry) ||
           (depfile && dependency_same_file(depfile,object_cache.entry))) {
         fprintf(stderr,"Output must not overwrite an object cache entry\n");
         compiler_arena_dispose(&source_storage);
@@ -4088,7 +4459,7 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
   }
   parser.condition_context = &selection;
   parser.header_cache = header_cache;
-  if (depfile || object_cache_directory) {
+  if (depfile || object_cache_directory || pdb || target_options.pgo) {
     parser.dependency = dependency_add;
     parser.dependency_context = &dependencies;
   }
@@ -4100,19 +4471,19 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
   struct Ast* program = parse_program(&parser);
   // LLVM assembly directives can read arbitrary external files. Until that
   // dependency channel is tracked, never publish units containing assembly.
-  if (target_options.lto) {
+  if (target_options.lto || target_options.pgo) {
     // Naked bodies contain unreachable IR after an assembly return, and
     // volatile assembly requires machine-code liveness guarantees. Do not
     // expose either to a second, link-time optimization pipeline yet.
     if (parser.uses_assembly) {
-      fprintf(stderr, "--lto does not support inline or naked assembly\n");
+      fprintf(stderr, "%s does not support inline or naked assembly\n",target_options.pgo?"PGO":"--lto");
       semantic_scratch_dispose(&selection.scratch);
       parser_dispose(&parser);
       return 1;
     }
     for (struct Ast* fn = program; fn; fn = fn->function.next) {
       if (fn->function.optimize_policy) {
-        fprintf(stderr, "--lto does not support explicit @optimize function levels\n");
+        fprintf(stderr, "%s does not support explicit @optimize function levels\n",target_options.pgo?"PGO":"--lto");
         semantic_scratch_dispose(&selection.scratch);
         parser_dispose(&parser);
         return 1;
@@ -4172,7 +4543,13 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
     return 0;
   }
 
-  if ((depfile || object_cache_directory) && (!dependency_validate(&dependencies, depfile, out_exe) ||
+  if (pdb && !dependency_validate(&dependencies,pdb,out_exe)) {
+    native_dispose(&native);compiler_arena_dispose(&semantic_storage);parser_dispose(&parser);return 1;
+  }
+  if (target_options.pgo && !object_only && !pdb && !dependency_validate(&dependencies,NULL,"main.obj")) {
+    native_dispose(&native);compiler_arena_dispose(&semantic_storage);parser_dispose(&parser);return 1;
+  }
+  if ((depfile || object_cache_directory || target_options.pgo) && (!dependency_validate(&dependencies, depfile, out_exe) ||
                   (depfile && !dependency_validate_paths(&dependencies, out_exe)))) {
     native_dispose(&native);
     compiler_arena_dispose(&semantic_storage);
@@ -4183,14 +4560,15 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
   native_prepare(&native, program->function.program->struct_defs);
   profile_end(PROF_PREPARE, started);
   LLVMModuleRef mod = native.layout.mod;
-  native.layout.lto = target_options.lto;
-  if (target_options.thin_lto) {
+  // External PGO code generation also needs explicit target attributes.
+  native.layout.lto = target_options.lto || target_options.pgo;
+  if (target_options.thin_lto || target_options.pgo) {
     // ThinLTO computes GUIDs for internal symbols from the source filename.
     // The ordinary module name is identical in every Ultima translation unit.
     // Include cwd so independently compiled relative source paths are distinct.
     char* cwd = object_cache_cwd(driver);
     if (!cwd || strlen(cwd) > SIZE_MAX - strlen(input_file) - 2) {
-      fprintf(stderr, "Cannot identify ThinLTO compilation unit\n");
+      fprintf(stderr, "Cannot identify external optimization compilation unit\n");
       native_dispose(&native);
       compiler_arena_dispose(&semantic_storage);
       parser_dispose(&parser);
@@ -4202,11 +4580,20 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
     LLVMSetModuleIdentifier(mod, identity, length - 1);
     LLVMSetSourceFileName(mod, identity, length - 1);
   }
-  const char* pipeline = target_options.thin_lto ?
+  const char* pipeline = target_options.pgo ? NULL : target_options.thin_lto ?
     (target_options.optimization == OPT_O3 ? "thinlto-pre-link<O3>" : "thinlto-pre-link<O2>") : target_options.lto ?
     (target_options.optimization == OPT_O3 ? "lto-pre-link<O3>" : "lto-pre-link<O2>") :
     optimization_pipeline(target_options.optimization);
-  codegen_module_from_ast(&native.layout, program, pipeline);
+  const char* debug_directory = target_options.debug ? object_cache_cwd(driver) : NULL;
+  if (target_options.debug && !debug_directory) {
+    fprintf(stderr, "Cannot determine working directory for debug information\n");
+    native_dispose(&native);
+    compiler_arena_dispose(&semantic_storage);
+    parser_dispose(&parser);
+    return 1;
+  }
+  codegen_module_from_ast(&native.layout, program, pipeline,
+    target_options.debug ? input_file : NULL, debug_directory, target_options.pgo);
 
   print_working_directory(driver);
 
@@ -4214,8 +4601,30 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
   verify_llvm(mod);
   profile_end(PROF_VERIFY, started);
   char* obj_path = object_only ? (char*)out_exe : "main.obj";
+  const char* debug_stage = NULL;
+  if(pdb) {
+    debug_stage=compiler_pdb_directory(driver,out_exe);
+    obj_path=debug_stage?compiler_pdb_join(driver,debug_stage,"unit.obj"):NULL;
+    if(!obj_path) {
+      if(debug_stage)compiler_pdb_cleanup(debug_stage,NULL,NULL);
+      fprintf(stderr,"Cannot stage debug object\n");
+      native_dispose(&native);compiler_arena_dispose(&semantic_storage);parser_dispose(&parser);return 1;
+    }
+  }
   started = profile_begin();
-  if (target_options.lto) {
+  if(target_options.pgo) {
+    LLVMMemoryBufferRef bitcode=LLVMWriteBitcodeToMemoryBuffer(mod);
+    b8 written=bitcode&&compiler_pgo_write(driver,ULTIMA_CLANG_PATH,LLVMGetTarget(mod),
+      LLVMGetBufferStart(bitcode),LLVMGetBufferSize(bitcode),obj_path,
+      target_options.optimization==OPT_O3?"-O3":"-O2",target_options.profile,
+      target_options.lto ? (target_options.thin_lto ? "-flto=thin" : "-flto=full") : NULL);
+    if(bitcode)LLVMDisposeMemoryBuffer(bitcode);
+    if(!written) {
+      fprintf(stderr,"Cannot emit PGO object: %s\n",obj_path);
+      if(debug_stage){remove(obj_path);compiler_pdb_cleanup(debug_stage,NULL,NULL);}
+      native_dispose(&native);compiler_arena_dispose(&semantic_storage);parser_dispose(&parser);return 1;
+    }
+  } else if (target_options.lto) {
     b8 written;
     if (target_options.thin_lto) {
       LLVMMemoryBufferRef bitcode = LLVMWriteBitcodeToMemoryBuffer(mod);
@@ -4231,7 +4640,10 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
       parser_dispose(&parser);
       return 1;
     }
-  } else emit_object_file(native.machine, mod, obj_path);
+  } else if(!emit_object_file(native.machine, mod, obj_path)) {
+    if(debug_stage) {remove(obj_path);compiler_pdb_cleanup(debug_stage,NULL,NULL);}
+    native_dispose(&native);compiler_arena_dispose(&semantic_storage);parser_dispose(&parser);return 1;
+  }
   profile_end(PROF_OBJECT, started);
   started = profile_begin();
   native_dispose(&native);
@@ -4247,7 +4659,8 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
     if (ok && object_cache_directory && object_cache.valid && object_cache.entry) {
       // Check again now that previously absent destinations exist. Do not
       // replace output/depfile paths with a cache bundle on a lexical alias.
-      if (!dependency_same_file(out_exe,object_cache.entry) &&
+      if ((!target_options.profile || !dependency_same_file(target_options.profile,object_cache.entry)) &&
+          !dependency_same_file(out_exe,object_cache.entry) &&
           (!depfile || !dependency_same_file(depfile,object_cache.entry))) {
         double store_started=profile_begin();
         struct CompilerArena cache_write={0};
@@ -4268,17 +4681,34 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
   // Link step to turn obj in exe
   started = profile_begin();
   link_executable(ULTIMA_CLANG_PATH, obj_path, runtime_path, out_exe,
-                  link_inputs, link_count, driver);
+                  link_inputs, link_count, driver, target_options.debug, pdb, debug_stage,
+                  target_options.pgo, target_options.pgo && !target_options.profile);
   profile_end(PROF_LINK, started);
-  compiler_arena_dispose(driver);
-
   printf("Built: %s\n", out_exe);
+  if(pdb)printf("Debug symbols: %s\n",pdb);
+  compiler_arena_dispose(driver);
   profile_report("executable");
 
   return 0;
 }
 
-int main(int argc, char** argv) {
+internal int compile_request(int argc, char** argv) {
+  // A worker can execute multiple requests. None of these counters or source
+  // pointers may survive into the next compilation.
+  memset(&compile_profile, 0, sizeof(compile_profile));
+  struct CompilerArenaStats* stats[] = {
+    &parser_arena_stats, &prefix_arena_stats, &comptime_arena_stats,
+    &semantic_arena_stats, &frame_arena_stats, &string_arena_stats,
+    &source_arena_stats, &token_arena_stats, &temporary_arena_stats,
+    &array_arena_stats, &builder_arena_stats, &backend_arena_stats, &driver_arena_stats
+  };
+  for (size_t i=0;i<sizeof(stats)/sizeof(stats[0]);i++) memset(stats[i],0,sizeof(*stats[i]));
+  identifier_requests=identifier_unique=identifier_input_bytes=identifier_unique_bytes=0;
+  object_cache_status=NULL;object_cache_stored=FALSE;
+  object_cache_lookup_ms=object_cache_store_ms=0;
+  semantic_set_profile_observer(NULL);
+  diagnostic_set_format(DIAGNOSTIC_FORMAT_TEXT);
+  diagnostic_set_source(NULL,NULL);
   // Both arenas have explicit ownership, including early argument/semantic
   // rejection. Fatal diagnostics that exit the process are unchanged.
   struct CompilerArena driver = {0}, backend = {0};
@@ -4292,5 +4722,14 @@ int main(int argc, char** argv) {
   int result = compile_main(argc, argv, &driver, &backend);
   compiler_arena_dispose(&backend);
   compiler_arena_dispose(&driver);
+  diagnostic_set_source(NULL,NULL);
+  semantic_set_profile_observer(NULL);
   return result;
+}
+
+int main(int argc, char** argv) {
+  if(argc>1&&!strcmp(argv[1],"--worker-live"))return compiler_worker_live_run(argc,argv,compile_request);
+  if (argc>1 && !strcmp(argv[1],"--worker-batch"))
+    return compiler_worker_run(argc,argv,compile_request);
+  return compile_request(argc,argv);
 }

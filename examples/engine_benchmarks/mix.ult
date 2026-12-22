@@ -1,0 +1,6 @@
+include "shared.hult";
+
+u32 mix(u32 x) {
+  x = (x ^ (x >> 13)) * (u32)1664525 + (u32)1013904223;
+  return x ^ (x >> 16);
+}

@@ -217,7 +217,17 @@ b8 object_cache_prepare(struct ObjectCache* cache, const char* cwd,
   sha_update(&sha,cache->first->digest,32);
   sha_string(&sha,target); sha_string(&sha,cpu); sha_string(&sha,features);
   sha_string(&sha,host_cpu); sha_string(&sha,host_features); sha_number(&sha,optimization);
-  // ThinLTO serialization also invokes the configured Clang. Use its local
+  // Distinct namespaces for PGO instrumentation and profile consumption.
+  // The profile is a content dependency, not a source/header dependency.
+  if(cache->pgo) {
+    sha_string(&sha,cache->profile?"pgo-use-v1":"pgo-generate-atomic-v1");
+    if(cache->profile) {
+      if(!compiler_cache_file_digest(cache->profile,cache->profile_digest))goto fail;
+      sha_string(&sha,cache->profile);
+      sha_update(&sha,cache->profile_digest,32);
+    }
+  }
+  // ThinLTO and PGO also invoke the configured Clang. Use its local
   // installation metadata and environment just as for the native link key.
   if (external_driver) {
     FILE* f=fopen(external_driver,"rb"); if(!f)goto fail;
@@ -277,7 +287,8 @@ static b8 read_number(struct CacheReader* r,u64* number) {
 b8 object_cache_lookup(const struct ObjectCache* cache, struct CompilerArena* temporary,
                        struct CachedObject* result) {
   *result=(struct CachedObject){0};
-  if(!cache->valid||!cache->entry) return FALSE;
+  if(!cache->valid||!cache->entry||
+     (cache->pgo&&cache->profile&&!compiler_cache_file_matches(cache->profile,cache->profile_digest))) return FALSE;
   struct CompilerArenaMark mark=compiler_arena_mark(temporary);
   size_t n; u8* bytes=read_bounded(cache->entry,temporary,&n),digest[32];
   if(!bytes||n<sizeof(cache_magic)+32+8+8+32) goto miss;
@@ -308,6 +319,7 @@ b8 object_cache_lookup(const struct ObjectCache* cache, struct CompilerArena* te
   }
   u64 object_size;
   if(!read_number(&r,&object_size)||!object_size||object_size!=r.left) goto miss;
+  if(cache->pgo&&cache->profile&&!compiler_cache_file_matches(cache->profile,cache->profile_digest))goto miss;
   result->dependencies=first; result->bytes=take(&r,(size_t)object_size); result->size=(size_t)object_size;
   return TRUE;
 miss:
@@ -358,7 +370,8 @@ static void write_number(struct CacheWriter* w,u64 number) {
 }
 b8 object_cache_store(const struct ObjectCache* cache,const char* output,
                       struct CompilerArena* temporary) {
-  if(!cache->valid||!cache->entry||!cache->count)return FALSE;
+  if(!cache->valid||!cache->entry||!cache->count||
+     (cache->pgo&&cache->profile&&!compiler_cache_file_matches(cache->profile,cache->profile_digest)))return FALSE;
   size_t overhead=sizeof(cache_magic)+32+8+8+32;
   for(const struct ObjectCacheDependency* d=cache->first;d;d=d->next) {
     size_t cost=strlen(d->path)+72;
@@ -381,7 +394,8 @@ b8 object_cache_store(const struct ObjectCache* cache,const char* output,
   }
   write_number(&w,n); write_bytes(&w,object,n);
   u8 digest[32]; sha_finish(&w.sha,digest);
-  ok=w.ok&&fwrite(digest,1,32,file)==32;
+  ok=w.ok&&fwrite(digest,1,32,file)==32&&
+     (!cache->pgo||!cache->profile||compiler_cache_file_matches(cache->profile,cache->profile_digest));
   ok=atomic_end(file,temp,cache->entry,ok);
 done:
   compiler_arena_rewind(temporary,mark);return ok;
@@ -402,9 +416,13 @@ static FILE* link_open_regular(const char* path) {
 #endif
   return fopen(path,"rb");
 }
-static b8 link_digest(const char* path,u8 digest[32]) {
+b8 compiler_cache_file_digest(const char* path,u8 digest[32]) {
   FILE* f=link_open_regular(path);if(!f)return FALSE;
   b8 ok=file_digest(f,digest);fclose(f);return ok;
+}
+b8 compiler_cache_file_matches(const char* path,const u8 digest[32]) {
+  u8 current[32];
+  return compiler_cache_file_digest(path,current)&&!memcmp(current,digest,32);
 }
 // Refuse linker scripts, thin archives and source files. Regular archives and
 // native relocatable objects can still contain implicit link directives; those
@@ -470,6 +488,17 @@ static b8 link_key(const struct LinkCacheRequest* r,struct CompilerArena* arena,
   if(!cwd)goto done;
   sha_string(&sha,cwd);sha_string(&sha,r->output);
   if(r->lto_level) {sha_string(&sha,r->thin_lto?"thin-lto-lld":"full-lto-lld");sha_string(&sha,r->lto_level); if(r->thin_lto)sha_number(&sha,r->thin_jobs); }
+  if(r->pgo) {
+    sha_string(&sha,r->profile?"pgo-use-link-v1":"pgo-generate-runtime-link-v1");
+    // The stamp covers compiler-rt, as well as the other implicit native
+    // linker inputs. Revalidate the profile consumed by the workers.
+    if(r->profile) {
+      if(!r->profile_digest||!compiler_cache_file_matches(r->profile,r->profile_digest))goto done;
+      sha_string(&sha,r->profile);sha_update(&sha,r->profile_digest,32);
+    }
+  }
+  if(r->debug) sha_string(&sha,"native-debug-link-v1");
+  if(r->pdb) {sha_string(&sha,"windows-pdb-link-v1");sha_string(&sha,r->pdb);}
   if(!link_hash_environment(&sha))goto done;
   // The C driver can be large; fingerprint its identity and metadata in
   // addition to the stamp instead of hashing its entire image on every hit.
@@ -509,8 +538,19 @@ b8 link_cache_prepare(const struct LinkCacheRequest* r,struct CompilerArena* are
   for(unsigned i=0;i<32;i++){path[n++]=hex[cache->key[i]>>4];path[n++]=hex[cache->key[i]&15];}
   memcpy(path+n,".ulc",5);cache->entry=path;return TRUE;
 }
-// Fixed 104-byte format: magic, request digest, executable digest, checksum.
-b8 link_cache_hit(const struct LinkCache* cache,const char* output) {
+// Preserve the record format; debug pairs have a distinct key and a combined
+// digest of the executable and PDB, in that order.
+static b8 link_output_digest(const char* output,const char* pdb,u8 digest[32]) {
+  if(!compiler_cache_file_digest(output,digest))return FALSE;
+  if(pdb) {
+    u8 pair[64];memcpy(pair,digest,32);
+    if(!compiler_cache_file_digest(pdb,pair+32))return FALSE;
+    sha_bytes(pair,sizeof(pair),digest);
+  }
+  return TRUE;
+}
+// Fixed 104-byte format: magic, request digest, output digest, checksum.
+b8 link_cache_hit(const struct LinkCache* cache,const char* output,const char* pdb) {
   if(!cache->entry)return FALSE;
   FILE* f=link_open_regular(cache->entry);if(!f)return FALSE;
   u8 bytes[104],digest[32];
@@ -518,12 +558,12 @@ b8 link_cache_hit(const struct LinkCache* cache,const char* output) {
   fclose(f);
   if(!ok||memcmp(bytes,link_magic,8)||memcmp(bytes+8,cache->key,32))return FALSE;
   sha_bytes(bytes,72,digest);
-  return !memcmp(digest,bytes+72,32)&&link_digest(output,digest)&&!memcmp(digest,bytes+40,32);
+  return !memcmp(digest,bytes+72,32)&&link_output_digest(output,pdb,digest)&&!memcmp(digest,bytes+40,32);
 }
 b8 link_cache_result(const struct LinkCacheRequest* r,const struct LinkCache* cache,
-                     struct CompilerArena* arena,const char* staged,u8 digest[32]) {
+                     struct CompilerArena* arena,const char* staged,const char* staged_pdb,u8 digest[32]) {
   u8 key[32];
-  return cache->entry&&link_key(r,arena,key)&&!memcmp(key,cache->key,32)&&link_digest(staged,digest);
+  return cache->entry&&link_key(r,arena,key)&&!memcmp(key,cache->key,32)&&link_output_digest(staged,staged_pdb,digest);
 }
 b8 link_cache_store(const struct LinkCache* cache,struct CompilerArena* arena,const u8 digest[32]) {
   if(!cache->entry)return FALSE;

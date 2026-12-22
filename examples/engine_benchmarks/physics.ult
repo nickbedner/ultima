@@ -1,0 +1,28 @@
+include "shared.hult";
+
+u32 workload(u32 seed, u32 rounds) {
+  f32[2048] positions = 0.0;
+  f32[2048] velocities = 0.0;
+  for (u32 i = 0; i < 2048; i++) {
+    u32 x = mix(seed + i);
+    positions[i] = (f32)(x & 255) * 0.125;
+    velocities[i] = (f32)((i32)((x >> 8) & 31) - 16) * 0.125;
+  }
+  for (u32 step = 0; step < rounds; step++) {
+    for (u32 i = 0; i < 2048; i++) {
+      f32 v = velocities[i] - 0.125;
+      f32 p = positions[i] + v * 0.25;
+      if (p < 0.0) { p = 0.0; v = 2.0; }
+      // Limit speed to preserve exact binary fractions across long runs.
+      if (v > 4.0) { v = 4.0; }
+      if (v < -4.0) { v = -4.0; }
+      positions[i] = p;
+      velocities[i] = v;
+    }
+  }
+  u32 sum = 0;
+  for (u32 i = 0; i < 2048; i++) {
+    sum = sum + (u32)(positions[i] * 256.0) + (u32)((velocities[i] + 4.0) * 256.0);
+  }
+  return sum;
+}

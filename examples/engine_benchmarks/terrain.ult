@@ -1,0 +1,16 @@
+include "shared.hult";
+
+u32 workload(u32 seed, u32 rounds) {
+  u32 sum = 0;
+  for (u32 y = 0; y < rounds; y++) {
+    for (u32 x = 0; x < 4096; x++) {
+      u32 a = mix(seed + (x >> 3) + y * 8191) & 1023;
+      u32 b = mix(seed + (x >> 1) + y * 4099) & 255;
+      u32 c = mix(seed + x + y * 2053) & 63;
+      u32 height = a * 4 + b * 2 + c;
+      if (height > 2600) { sum = sum + height * 3; }
+      else { sum = sum + height; }
+    }
+  }
+  return sum;
+}

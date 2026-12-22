@@ -47,8 +47,10 @@ static b8 run_clang(struct CompilerArena* arena,const char* const* args,size_t c
 #endif
 }
 
-b8 compiler_thinlto_write(struct CompilerArena* arena,const char* clang,
-  const char* triple,const void* bytes,size_t size,const char* output) {
+static b8 write_ir(struct CompilerArena* arena,const char* clang,
+  const char* triple,const void* bytes,size_t size,const char* output,
+  const char* level,const char* profile,const char* lto) {
+  const b8 pgo=level!=NULL;
   struct CompilerArenaMark mark=compiler_arena_mark(arena);
   b8 ok=FALSE,created=FALSE;
   size_t n=strlen(output);
@@ -58,7 +60,7 @@ b8 compiler_thinlto_write(struct CompilerArena* arena,const char* clang,
   // back to full LTO. Default driver configuration files are disabled below.
   const char* override=getenv("CCC_OVERRIDE_OPTIONS");
   if(override&&*override) {
-    fprintf(stderr,"ThinLTO does not support CCC_OVERRIDE_OPTIONS\n");
+    fprintf(stderr,"IR serialization does not support CCC_OVERRIDE_OPTIONS\n");
     goto done;
   }
   if(n>SIZE_MAX-100)goto done;
@@ -86,11 +88,46 @@ b8 compiler_thinlto_write(struct CompilerArena* arena,const char* clang,
   // LLVM-C does not expose a summary-aware bitcode writer. Clang's IR input
   // path emits the summary with its minimal O0 pipeline. Disabling passes
   // entirely would omit the summary, causing LLD to silently use full LTO.
-  const char* args[]={clang,"--no-default-config","-target",triple,"-x","ir","-O0",
-    "-flto=thin","-Xclang","-disable-O0-optnone","-c",input,"-o",result,NULL};
-  if(!run_clang(arena,args,sizeof(args)/sizeof(args[0])-1))goto done;
+  // IR input already carries finalized debug metadata when requested. The
+  // serializer preserves it without adding or replacing source-level metadata.
+  const char* args[24];size_t count=0;
+  args[count++]=clang;args[count++]="--no-default-config";
+  args[count++]="-target";args[count++]=triple;args[count++]="-x";args[count++]="ir";
+  if(pgo) {
+    args[count++]=level;
+    if(lto) args[count++]=lto;
+    // The native Ultima target uses PIC on POSIX, and source names do not
+    // imply C library built-ins. Preserve those choices in the external path.
+    if(!strstr(triple,"windows"))args[count++]="-fPIC";
+    args[count++]="-fno-builtin";
+    args[count++]="-ffp-contract=off";
+    // Instrument before optimizing, and use atomic increments for training
+    // multi-threaded programs. Profile-use builds do not link the runtime.
+    if(profile) {
+      const char* prefix="-fprofile-use=";
+      size_t n=strlen(profile),p=strlen(prefix);
+      if(n>SIZE_MAX-p-1)goto done;
+      char* flag=compiler_arena_alloc(arena,n+p+1,FALSE);
+      if(!flag)goto done;
+      memcpy(flag,prefix,p);memcpy(flag+p,profile,n+1);
+      args[count++]=flag;
+    } else {
+      args[count++]="-fprofile-generate";
+      args[count++]="-fprofile-update=atomic";
+    }
+  } else {
+    args[count++]="-O0";args[count++]="-flto=thin";
+    args[count++]="-Xclang";args[count++]="-disable-O0-optnone";
+  }
+  args[count++]="-c";args[count++]=input;args[count++]="-o";args[count++]=result;args[count]=NULL;
+  if(!run_clang(arena,args,count))goto done;
   unsigned char magic[4];f=fopen(result,"rb");
-  b8 valid=f&&fread(magic,1,4,f)==4&&(!memcmp(magic,"BC\300\336",4)||!memcmp(magic,"\336\300\027\013",4));
+  b8 valid=f&&fread(magic,1,4,f)==4;
+  if(valid) {
+    if(pgo&&!lto) valid=!memcmp(magic,"\177ELF",4)||!memcmp(magic,"\317\372\355\376",4)||
+      !memcmp(magic,"\376\355\372\317",4)||(magic[0]==0x64&&(magic[1]==0x86||magic[1]==0xaa));
+    else valid=!memcmp(magic,"BC\300\336",4)||!memcmp(magic,"\336\300\027\013",4);
+  }
   if(f)fclose(f);
   if(!valid)goto done;
 #ifdef _WIN32
@@ -108,4 +145,17 @@ b8 compiler_thinlto_write(struct CompilerArena* arena,const char* clang,
 #endif
   }
   compiler_arena_rewind(arena,mark);return ok;
+}
+
+b8 compiler_thinlto_write(struct CompilerArena* arena,const char* clang,
+  const char* triple,const void* bytes,size_t size,const char* output) {
+  return write_ir(arena,clang,triple,bytes,size,output,NULL,NULL,NULL);
+}
+
+b8 compiler_pgo_write(struct CompilerArena* arena,const char* clang,
+  const char* triple,const void* bytes,size_t size,const char* output,
+  const char* level,const char* profile,const char* lto) {
+  if(!level||(strcmp(level,"-O2")&&strcmp(level,"-O3"))||(profile&&!*profile)||
+     (lto&&strcmp(lto,"-flto=full")&&strcmp(lto,"-flto=thin")))return FALSE;
+  return write_ir(arena,clang,triple,bytes,size,output,level,profile,lto);
 }

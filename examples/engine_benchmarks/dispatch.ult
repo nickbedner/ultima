@@ -1,0 +1,17 @@
+include "shared.hult";
+
+callback u32 action(u32 value);
+internal u32 common(u32 x) { return (x * 3) ^ (x >> 7); }
+internal u32 rare(u32 x) { return mix(x) + 19; }
+
+u32 workload(u32 seed, u32 rounds) {
+  u32 value = seed;
+  for (u32 step = 0; step < rounds; step++) {
+    for (u32 i = 0; i < 4096; i++) {
+      action op = common;
+      if (((i + seed + step) & 31) == 0) { op = rare; }
+      value = op(value);
+    }
+  }
+  return value;
+}

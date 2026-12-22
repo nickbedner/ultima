@@ -85,6 +85,16 @@ against someone who can deliberately alter the cache and its checksums.
   diagnostics from the original build. Successful normal compilation is the
   prerequisite for publication.
 
+## Profile-guided optimization
+
+Both `--profile-generate` and `--profile-use file` support object caching.
+The PGO mode, indexed profile contents and path, external Clang installation
+metadata, and environment are included in the fingerprint. Profile changes
+are checked before reuse and cache publication. Keep the profile and toolchain
+stable throughout compilation. Profile inputs are not included in header
+dependency files; add them explicitly to build-system dependencies. See
+[PGO caching](pgo.md#incremental-pgo-builds).
+
 ## Benchmarking
 
 ```powershell

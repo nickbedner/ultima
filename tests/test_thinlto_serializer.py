@@ -34,3 +34,24 @@ with tempfile.TemporaryDirectory(prefix='ultima thin serializer ') as directory:
     run(helper,clang,triple,'bad.bc','main.obj',ok=False)
     assert (work/'main.obj').read_bytes()==old
     assert not list(work.glob('*.ultima-thin-*'))
+    # Preserve finalized debug metadata when serializing IR from another
+    # frontend. An observable noinline helper prevents total dead-code removal.
+    (work/'debug_main.c').write_text('int debug_helper(int); volatile int seed=21; int main(void){return debug_helper(seed)!=42;}\n')
+    (work/'debug_helper.c').write_text('__attribute__((noinline)) int debug_helper(int x){int doubled=x*2;return doubled;}\n')
+    for name in ('debug_main','debug_helper'):
+        run(clang,'-g','-O2','-emit-llvm','-c',f'{name}.c','-o',f'{name}.bc')
+        run(helper,clang,triple,f'{name}.bc',f'{name}.obj')
+        ir=run(clang,'-x','ir','-S','-emit-llvm',f'{name}.obj','-o','-').stdout
+        assert 'DICompileUnit' in ir and f'{name}.c' in ir
+        if name=='debug_helper': assert 'DILocalVariable' in ir
+    debug_options = ['-Xlinker','/DEBUG:FULL','-Xlinker','/PDB:debug.pdb'] if sys.platform=='win32' else []
+    run(clang,'-g','-O2','-flto=thin','-fuse-ld=lld',*options,*debug_options,'debug_main.obj','debug_helper.obj','-o','debug.exe')
+    run(work/'debug.exe')
+    if sys.platform=='win32': data=(work/'debug.pdb').read_bytes()
+    elif sys.platform=='darwin':
+        # Mach-O executable debug info is normally packaged externally; the
+        # preceding IR inspection verifies metadata retention before linking.
+        data=None
+    else: data=(work/'debug.exe').read_bytes();assert b'.debug_line' in data
+    if data is not None:
+        assert b'debug_main.c' in data and b'debug_helper.c' in data

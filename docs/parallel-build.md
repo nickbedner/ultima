@@ -19,6 +19,8 @@ source separately if it is already included as a unity-build implementation.
 
 - `-j N`: maximum concurrent compiler processes, 1 to 64. Default is the
   lesser of eight and the reported logical processor count. `-j 1` is serial.
+- `--persistent-workers`: opt in to bounded multi-request compiler processes.
+  See [Persistent worker scheduling](#persistent-worker-scheduling).
 - `-o path`: required final executable path.
 - `-Odev`, `-O0`, `-O1`, `-O2`, `-O3`, `-Os`, `-Oz`, `--cpu name`, and
   `--features list`: forwarded to all workers. Redundant token dumps are
@@ -33,6 +35,9 @@ source separately if it is already included as a unity-build implementation.
   link, in their command-line order. External C sources are compiled by Clang
   during that final link, not by the parallel worker pool.
 - `--runtime-source`: link the runtime source instead of its precompiled object.
+- `-g`: emit native debug information, forwarding the flag to all workers
+  and the final link. Windows links automatically publish a PDB using LLD;
+  macOS still requires external debug linking. See [Native debug information](debug-info.md).
 - `--lto`: use full LLVM LTO at `-O2` (default) or `-O3`. Workers emit
   bitcode and the driver selects LLD. See [LTO](lto.md).
 - `--lto=thin`: use ThinLTO instead, with the selected `-j` backend job limit.
@@ -75,6 +80,38 @@ streamed to the parent's console and may interleave. A forced termination can
 leave a staging directory behind; it is safe to remove after its workers have
 stopped. Normal success and failure clean up the driver's temporary objects.
 
+## Persistent worker scheduling
+
+```powershell
+UltimaBuild -Odev --persistent-workers -j 8 --object-cache build/object-cache -o game.exe main.ult physics.ult graphics.ult audio.ult
+```
+
+The default remains one compiler process per unit. With this option, a worker
+compiles up to eight independent requests before retiring. The driver dispatches
+one unit at a time to available workers and immediately assigns another unit when
+it observes a successful completion, without waiting for a preassigned batch.
+A worker that reaches its request limit is shut down and replaced if work remains.
+Each request creates fresh compilation arenas, parser and semantic contexts,
+LLVM context, module, target machine and object-cache request. Process startup
+and LLVM target registration are reused; profiling and diagnostics are reset.
+
+The private, versioned protocol uses length-prefixed request files and sequenced
+completion records in the private staging directory. Files are published by
+rename after closing and polled with a short sleep when idle. Diagnostics remain
+on stdout/stderr. Idle workers detect the loss of their parent process.
+A failed request or unexpected worker exit stops new dispatch; already-running
+requests are drained and the previous executable is preserved. The compiler
+cannot recover from a fatal diagnostic within a process. Workers do not persist
+across builds, and custom compiler overrides must implement the matching private
+live-worker protocol. The old private batch entry point remains for compatibility.
+PGO, LTO, debug and cache flags are forwarded unchanged.
+
+The driver reports how many compiler processes it launched. To measure the
+trade-off, run the existing benchmark twice with identical arguments, once
+with and once without `--persistent-workers`. The option is also available
+on the benchmark script. No performance improvement is assumed from process
+count alone.
+
 ## Incremental linking
 
 ```powershell
@@ -99,13 +136,18 @@ directory, requested output path, process environment, and the configured C
 driver's path, identity, size and timestamps. The C driver itself is not fully
 content-hashed; its installation is also covered by the stamp. No environment
 strings are written to disk. Paths and the order of explicit link inputs matter.
+For PGO, the key additionally includes the instrumentation/profile-use mode and
+the indexed profile content digest and path. The stamp must cover the configured
+compiler-rt profiling runtime as well as the usual implicit linker inputs.
+Keep the profile unchanged throughout the build. See [PGO caching](pgo.md#incremental-pgo-builds).
 The staging filenames do not participate in the key. For LTO builds,
 the ordered worker bitcode contents replace native object contents and the
 link fingerprint includes the LTO mode and optimization level.
 
 A matching 104-byte `.ulc` record validates both the request and the SHA-256
-digest of the existing executable. A hit skips the linker and does not rewrite
-the executable. Missing or modified output, changed inputs, or an invalid record
+digest of the existing executable. Windows debug link records use a distinct
+request key and a combined digest of the executable and PDB. A hit skips the
+linker and does not rewrite either file. Missing or modified output, changed inputs, or an invalid record
 cause a normal link. Cache records are published atomically after a successful
 staged executable publication. Failed builds do not replace a successful output
 or publish a new record. If inputs change during linking, the record is not

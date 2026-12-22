@@ -146,3 +146,21 @@ incremental-link and failure tests, plus native Clang worker/LLD tests on POSIX.
 Link tests skip with CTest return code 77 only when a standalone Clang/LLD LTO
 probe fails. A failure to compile or link actual Ultima bitcode after that probe
 succeeds is a test failure, not a skip.
+
+## Debug information with LTO
+
+Use `-g` with either LTO mode at `-O2` or `-O3`. Debug metadata is finalized
+before the pre-link passes, preserved by bitcode serialization and lowered at
+the final link. On Windows the driver publishes a companion PDB. Debug and
+non-debug cache keys remain distinct. Cross-module inlining and elimination
+can limit stepping and variable availability. The ordinary LTO restrictions
+remain in force; see [Native debug information](debug-info.md).
+
+## Profile-guided optimization with LTO
+
+Both LTO modes support `--profile-generate` and `--profile-use file`.
+Clang performs PGO and the corresponding pre-link pipeline together.
+Ultima object and executable link caches support both PGO modes;
+LLD-managed ThinLTO backend caching is also supported. Train and rebuild with
+the same LTO mode, target settings and optimization level. See
+[Profile-guided optimization](pgo.md#pgo-with-full-lto-or-thinlto).

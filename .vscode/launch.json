@@ -1,7 +1,20 @@
 {
-  // Note: These are for when launched with c/cpp tools
+  // Ultima program launches and existing C/C++ compiler-debug configurations.
   "version": "0.2.0",
   "configurations": [
+    {
+      "name": "Ultima: Debug Active File",
+      "type": "ultima",
+      "request": "launch",
+      "stopAtEntry": false
+    },
+    {
+      "name": "Ultima: Debug Example",
+      "type": "ultima",
+      "request": "launch",
+      "sources": ["${workspaceFolder}/examples/debugger_demo.ult"],
+      "stopAtEntry": true
+    },
     {
       "name": "Launch VS",
       "type": "cppvsdbg",

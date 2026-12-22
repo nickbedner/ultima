@@ -10,7 +10,9 @@ Build with CMake<br/>
 
 For fast development compilation, use `-Odev`. For native code optimization, use `-O0`, `-O1`, `-O2`, `-O3`, `-Os`, or `-Oz`. Existing builds without a flag keep the previous behavior. See [Optimization levels](docs/optimization.md).
 
-Use `UltimaBuild -Odev -j 8 --object-cache build/object-cache -o game.exe main.ult physics.ult` for parallel multi-unit executable builds. See [Native parallel builds](docs/parallel-build.md), including optional [incremental linking](docs/parallel-build.md#incremental-linking). For optional full link-time optimization, use `UltimaBuild -O3 --lto -j 8 -o game.exe main.ult physics.ult`. For scalable release optimization, replace `--lto` with `--lto=thin` and optionally add `--thinlto-cache build/backend-cache`. See [LTO](docs/lto.md) for toolchain requirements and restrictions.
+Use `UltimaBuild -Odev -j 8 --object-cache build/object-cache -o game.exe main.ult physics.ult` for parallel multi-unit executable builds. See [Native parallel builds](docs/parallel-build.md), including optional [incremental linking](docs/parallel-build.md#incremental-linking). For optional full link-time optimization, use `UltimaBuild -O3 --lto -j 8 -o game.exe main.ult physics.ult`. For scalable release optimization, replace `--lto` with `--lto=thin` and optionally add `--thinlto-cache build/backend-cache`. See [LTO](docs/lto.md) for toolchain requirements and restrictions. For execution-guided release optimization, see [Profile-guided optimization](docs/pgo.md) (`--profile-generate` and `--profile-use`, optionally with full LTO or ThinLTO and incremental object/link caching).
+
+For optional native source line tables and scalar, pointer, array, structure, union, enum, callback, SIMD vector, mask, static-duration variable debugging, and scalar constant descriptions, use `Ultima -g -O0 -c math.ult -o math.obj`. Windows `-g` executable builds automatically emit a companion PDB using Clang/LLD. See [Native debug information](docs/debug-info.md) for platform-specific linking and current limits. For optimized debugging, use `UltimaBuild -g -O3 --lto=thin -o game.exe main.ult physics.ult` (or full `--lto`). The VS Code extension now offers an Ultima native launch configuration (F5); see [VS Code debugging](editors/vscode/README.md#debug-ultima-programs).
 
 ### Influences
 
@@ -157,3 +159,5 @@ Enforce semicolon for readability?<br>
 Contracts?<br>
 
 Native x86-64 inline assembly: [syntax and constraints](docs/inline-assembly.md).
+
+For deterministic engine-kernel performance comparisons, see [Engine benchmarks](docs/engine-benchmarks.md).

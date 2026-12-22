@@ -1,0 +1,2 @@
+u32 mix(u32 x);
+u32 workload(u32 seed, u32 rounds);

@@ -1,0 +1,21 @@
+// Set a breakpoint on the return or the call to inspect a native frame.
+struct point alias point {
+  f32 x, y;
+}
+
+global u32 updates = 0;
+
+f32 advance(point* p, f32 amount) @noinline {
+  f32 previous = p->x;
+  p->x = p->x + amount;
+  updates++;
+  return previous;
+}
+
+i64 main() {
+  point location = {10.0, 20.0};
+  f32 old = advance(&location, 2.0);
+  print(old);
+  print(location.x);
+  return 0;
+}

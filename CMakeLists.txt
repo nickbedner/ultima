@@ -35,7 +35,7 @@ add_dependencies(Ultima ultima_runtime)
 
 # The native build driver launches separate compiler processes and does not
 # link LLVM itself. Keep its runtime and C driver settings in sync with Ultima.
-add_executable(UltimaBuild src/driver_build.c src/compiler_arena.c src/compiler_object_cache.c)
+add_executable(UltimaBuild src/driver_build.c src/compiler_arena.c src/compiler_object_cache.c src/compiler_pdb.c)
 target_link_libraries(UltimaBuild PRIVATE ${CMAKE_DL_LIBS})
 target_include_directories(UltimaBuild PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_definitions(UltimaBuild PRIVATE
@@ -580,6 +580,9 @@ if(BUILD_TESTING)
         # Optional VS Code diagnostics test: no npm packages or VS Code host required.
         find_program(ULTIMA_NODE_EXECUTABLE NAMES node)
         if(ULTIMA_NODE_EXECUTABLE)
+          add_test(NAME vscode_debugger
+            COMMAND "${ULTIMA_NODE_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/vscode_debugger_test.js")
           add_test(NAME vscode_diagnostics
             COMMAND "${ULTIMA_NODE_EXECUTABLE}"
               "${CMAKE_CURRENT_SOURCE_DIR}/tests/vscode_diagnostics_test.js"
@@ -3875,6 +3878,27 @@ if(BUILD_TESTING)
               "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_parallel_build.py"
               "$<TARGET_FILE:UltimaBuild>" "${case}")
           endforeach()
+          foreach(case IN ITEMS object optimized cache reject naked direct parallel scalars scopes optimized_vars mixed_signature wide_signature pointers fixed_arrays borrowed_arrays aggregate_shapes composite_layout recursive_composite union_composite wide_composite partial_composite enum_types enum_shapes callback_types callback_cycle wide_callback simd_vectors simd_masks simd_shapes simd_signatures storage_globals storage_persist storage_tls storage_shapes constant_globals constant_locals constant_no_storage)
+            if((case STREQUAL "direct" OR case STREQUAL "parallel") AND NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32))
+              continue()
+            endif()
+            add_test(NAME compiler_debug_${case} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_debug_info.py"
+              "$<TARGET_FILE:Ultima>" "$<TARGET_FILE:UltimaBuild>" "${case}")
+          endforeach()
+          if(WIN32)
+            add_test(NAME compiler_debug_pdb_failure COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_debug_info.py"
+              "$<TARGET_FILE:Ultima>" "$<TARGET_FILE:UltimaBuild>" pdb_failure)
+          endif()
+          add_executable(ultima_pdb_publication_fixture tests/pdb_publication_fixture.c
+            src/compiler_pdb.c src/compiler_arena.c src/compiler_object_cache.c)
+          target_include_directories(ultima_pdb_publication_fixture PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+          target_link_libraries(ultima_pdb_publication_fixture PRIVATE ${CMAKE_DL_LIBS})
+          add_test(NAME compiler_debug_pdb_publication COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_pdb_publication.py"
+            "$<TARGET_FILE:ultima_pdb_publication_fixture>" "${CMAKE_C_COMPILER}")
+          set_tests_properties(compiler_debug_pdb_publication PROPERTIES SKIP_RETURN_CODE 77)
           foreach(case IN ITEMS object cache reject cross_unit dispatch link_cache failure)
             add_test(NAME compiler_lto_${case} COMMAND "${Python3_EXECUTABLE}"
               "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lto.py"
@@ -3887,6 +3911,25 @@ if(BUILD_TESTING)
               "$<TARGET_FILE:Ultima>" "$<TARGET_FILE:UltimaBuild>" "${CMAKE_C_COMPILER}" "${case}" "--lto=thin")
             set_tests_properties(compiler_thinlto_${case} PROPERTIES SKIP_RETURN_CODE 77)
           endforeach()
+          if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32)
+            foreach(mode IN ITEMS full thin)
+              if(mode STREQUAL "thin")
+                set(debug_lto_flag "--lto=thin")
+              else()
+                set(debug_lto_flag "--lto")
+              endif()
+              add_test(NAME compiler_debug_lto_${mode} COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_debug_lto.py"
+                "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:Ultima>" "${CMAKE_C_COMPILER}" "${debug_lto_flag}" ultima)
+              set_tests_properties(compiler_debug_lto_${mode} PROPERTIES SKIP_RETURN_CODE 77)
+              if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+                add_test(NAME compiler_debug_lto_driver_${mode} COMMAND "${Python3_EXECUTABLE}"
+                  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_debug_lto.py"
+                  "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:ultima_build_worker_fixture>" "${CMAKE_C_COMPILER}" "${debug_lto_flag}" worker)
+                set_tests_properties(compiler_debug_lto_driver_${mode} PROPERTIES SKIP_RETURN_CODE 77)
+              endif()
+            endforeach()
+          endif()
           add_executable(ultima_thinlto_serializer_fixture tests/thinlto_serializer_fixture.c
             src/compiler_thinlto.c src/compiler_arena.c)
           target_include_directories(ultima_thinlto_serializer_fixture PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
@@ -3894,10 +3937,75 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_thinlto_serializer.py"
             "$<TARGET_FILE:ultima_thinlto_serializer_fixture>" "${CMAKE_C_COMPILER}")
           set_tests_properties(compiler_thinlto_serializer PROPERTIES SKIP_RETURN_CODE 77)
+          foreach(mode IN ITEMS ultima profile)
+            add_test(NAME compiler_persistent_workers_${mode} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_persistent_workers.py" "${mode}"
+              "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:Ultima>")
+          endforeach()
+          add_test(NAME compiler_engine_benchmark_oracle COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_engine_benchmark.py" oracle)
+          add_test(NAME compiler_engine_benchmark_native COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_engine_benchmark.py" native
+            "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:Ultima>")
+          if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR WIN32)
+            add_test(NAME compiler_engine_benchmark_pgo COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_engine_benchmark.py" pgo
+              "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:Ultima>" "${CMAKE_C_COMPILER}")
+            set_tests_properties(compiler_engine_benchmark_pgo PROPERTIES SKIP_RETURN_CODE 77)
+          endif()
+          add_executable(ultima_pgo_cache_fixture tests/pgo_cache_fixture.c
+            src/compiler_object_cache.c src/compiler_arena.c)
+          target_include_directories(ultima_pgo_cache_fixture PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+          target_link_libraries(ultima_pgo_cache_fixture PRIVATE ${CMAKE_DL_LIBS})
+          add_test(NAME compiler_pgo_cache_keys COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_pgo_cache.py"
+            "$<TARGET_FILE:ultima_pgo_cache_fixture>" "${CMAKE_C_COMPILER}")
+          add_executable(ultima_pgo_serializer_fixture tests/pgo_serializer_fixture.c
+            src/compiler_thinlto.c src/compiler_arena.c)
+          target_include_directories(ultima_pgo_serializer_fixture PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+          add_test(NAME compiler_pgo_serializer COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_pgo.py" serializer "${CMAKE_C_COMPILER}"
+            "$<TARGET_FILE:ultima_pgo_serializer_fixture>")
+          set_tests_properties(compiler_pgo_serializer PROPERTIES SKIP_RETURN_CODE 77)
+          add_test(NAME compiler_pgo_integration COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_pgo.py" ultima "${CMAKE_C_COMPILER}"
+            "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:Ultima>")
+          set_tests_properties(compiler_pgo_integration PROPERTIES SKIP_RETURN_CODE 77)
+          foreach(mode IN ITEMS full thin)
+            add_test(NAME compiler_pgo_serializer_${mode} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_pgo.py" serializer "${CMAKE_C_COMPILER}"
+              "$<TARGET_FILE:ultima_pgo_serializer_fixture>" "${mode}")
+            add_test(NAME compiler_pgo_integration_${mode} COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_pgo.py" ultima "${CMAKE_C_COMPILER}"
+              "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:Ultima>" "${mode}")
+            set_tests_properties(compiler_pgo_serializer_${mode} compiler_pgo_integration_${mode} PROPERTIES SKIP_RETURN_CODE 77)
+          endforeach()
           if(UNIX)
-            add_executable(ultima_build_worker_fixture tests/build_worker_fixture.c)
+            add_executable(ultima_build_worker_fixture tests/build_worker_fixture.c src/compiler_arena.c)
+            target_include_directories(ultima_build_worker_fixture PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
             target_compile_definitions(ultima_build_worker_fixture PRIVATE
                 TEST_CLANG="${CMAKE_C_COMPILER}")
+            add_test(NAME compiler_pgo_driver COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_pgo.py" worker "${CMAKE_C_COMPILER}"
+              "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:ultima_build_worker_fixture>")
+            set_tests_properties(compiler_pgo_driver PROPERTIES SKIP_RETURN_CODE 77)
+            foreach(mode IN ITEMS full thin)
+              add_test(NAME compiler_pgo_driver_${mode} COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_pgo.py" worker "${CMAKE_C_COMPILER}"
+                "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:ultima_build_worker_fixture>" "${mode}")
+              set_tests_properties(compiler_pgo_driver_${mode} PROPERTIES SKIP_RETURN_CODE 77)
+            endforeach()
+            if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+              add_test(NAME compiler_debug_driver COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_debug_driver.py"
+                "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:ultima_build_worker_fixture>")
+            endif()
+            add_test(NAME compiler_persistent_workers_native COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_persistent_workers.py" worker
+              "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:ultima_build_worker_fixture>")
+            add_test(NAME compiler_dynamic_workers_native COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_dynamic_workers.py"
+              "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:ultima_build_worker_fixture>")
             add_test(NAME compiler_parallel_build_scheduler COMMAND "${Python3_EXECUTABLE}"
               "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_build_scheduler.py"
               "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:ultima_build_worker_fixture>")
@@ -3924,10 +4032,16 @@ if(BUILD_TESTING)
           endif()
         endif()
 
+        add_executable(ultima_debug_scalar_fixture tests/debug_scalar_fixture.c src/compiler_debug.c)
+        target_include_directories(ultima_debug_scalar_fixture PRIVATE ${LLVM_INCLUDE_DIRS} "${CMAKE_CURRENT_SOURCE_DIR}/include")
+        target_compile_definitions(ultima_debug_scalar_fixture PRIVATE ${LLVM_DEFINITIONS})
+        target_link_libraries(ultima_debug_scalar_fixture PRIVATE LLVM-C ${CMAKE_DL_LIBS})
+        add_test(NAME compiler_debug_scalar_metadata COMMAND ultima_debug_scalar_fixture)
+
         # Runs only in build profiles with BUILD_TESTING=ON.
         add_custom_target(ultima_check ALL
                 COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure -C $<CONFIG>
-                DEPENDS Ultima UltimaBuild
+                DEPENDS Ultima UltimaBuild ultima_debug_scalar_fixture
                         ultima_compiler_arena_test
                         ultima_diagnostic_storage_test
                         ultima_compiler_strings_test
@@ -3963,6 +4077,15 @@ if(BUILD_TESTING)
                 COMMENT "Running Ultima lexer, parser, and native program tests"
                 USES_TERMINAL
                 VERBATIM)
+        if(TARGET ultima_pdb_publication_fixture)
+                add_dependencies(ultima_check ultima_pdb_publication_fixture)
+        endif()
+        if(TARGET ultima_pgo_cache_fixture)
+                add_dependencies(ultima_check ultima_pgo_cache_fixture)
+        endif()
+        if(TARGET ultima_pgo_serializer_fixture)
+                add_dependencies(ultima_check ultima_pgo_serializer_fixture)
+        endif()
         if(TARGET ultima_thinlto_serializer_fixture)
                 add_dependencies(ultima_check ultima_thinlto_serializer_fixture)
         endif()

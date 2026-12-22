@@ -13,6 +13,7 @@ parser.add_argument('--units', type=int, default=16)
 parser.add_argument('--jobs', type=int, nargs='+', default=[1, 2, 4, 8])
 parser.add_argument('--repeats', type=int, default=5)
 parser.add_argument('--level', choices=['Odev','O0','O1','O2','O3','Os','Oz'], default='Odev')
+parser.add_argument('--persistent-workers', action='store_true', help='Measure bounded multi-request compiler processes')
 parser.add_argument('--link-cache-stamp', type=Path, help='Caller-managed implicit native toolchain fingerprint')
 args = parser.parse_args()
 stamp = args.link_cache_stamp.resolve() if args.link_cache_stamp else None
@@ -42,6 +43,8 @@ with tempfile.TemporaryDirectory(prefix='ultima-parallel-benchmark-') as directo
 
     def sample(jobs, cached, link_cached=False):
         command = [str(driver), '-'+args.level, '-j', str(jobs), '-o', str(output), 'main.ult', *units]
+        if args.persistent_workers:
+            command.append('--persistent-workers')
         if cached:
             command += ['--object-cache', str(cache), '--object-cache-stats']
         if link_cached:
@@ -56,6 +59,7 @@ with tempfile.TemporaryDirectory(prefix='ultima-parallel-benchmark-') as directo
             raise RuntimeError(f'Unexpected output: {p2.stdout!r} {p2.stderr!r}')
         return elapsed, p.stderr.count('Object cache: hit'), p.stderr.count('Object cache: miss, stored'), 'Link cache: hit' in p.stdout
 
+    print('Worker mode:', 'dynamic bounded persistent workers' if args.persistent_workers else 'one process per unit')
     for j in args.jobs:
         uncached = [sample(j, False)[0] for _ in range(args.repeats)]
         cold, warm, warm_link = [], [], []

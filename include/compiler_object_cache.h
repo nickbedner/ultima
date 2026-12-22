@@ -18,6 +18,9 @@ struct ObjectCache {
   const char* directory;
   char* entry;
   b8 valid;
+  b8 pgo;
+  const char* profile; // NULL for instrumentation (or non-PGO).
+  u8 profile_digest[32];
   u8 key[32];
   struct ObjectCacheDependency* first;
   struct ObjectCacheDependency* last;
@@ -48,16 +51,23 @@ b8 object_cache_restore(const struct CachedObject* object, const char* output,
 b8 object_cache_store(const struct ObjectCache* cache, const char* output,
                       struct CompilerArena* temporary);
 
+// Stable streaming content fingerprint for a regular input file.
+b8 compiler_cache_file_digest(const char* path, u8 digest[32]);
+b8 compiler_cache_file_matches(const char* path, const u8 digest[32]);
+
 // Local incremental link records contain only a request key and the digest of
 // the published executable. They never contain executable bytes.
 struct LinkCacheRequest {
   const char* directory;
   const char* stamp;
   const char* output;
+  const char* pdb; // Optional final debug sidecar.
   const char* driver;
   const char* runtime;
   const char* lto_level; // NULL for ordinary native linking.
-  b8 thin_lto;
+  b8 thin_lto, debug, pgo;
+  const char* profile;
+  const u8* profile_digest; // Captured before dispatching compilation workers.
   unsigned thin_jobs;
   const char* const* objects;
   size_t object_count;
@@ -70,10 +80,10 @@ struct LinkCache {
 };
 b8 link_cache_prepare(const struct LinkCacheRequest* request,
                       struct CompilerArena* arena, struct LinkCache* cache);
-b8 link_cache_hit(const struct LinkCache* cache, const char* output);
+b8 link_cache_hit(const struct LinkCache* cache, const char* output, const char* pdb);
 // Compute from the private staged executable, before publication. Publish the
 // record only after executable publication succeeds.
 b8 link_cache_result(const struct LinkCacheRequest* request, const struct LinkCache* cache,
-                     struct CompilerArena* arena, const char* staged, u8 digest[32]);
+                     struct CompilerArena* arena, const char* staged, const char* staged_pdb, u8 digest[32]);
 b8 link_cache_store(const struct LinkCache* cache, struct CompilerArena* arena,
                     const u8 digest[32]);

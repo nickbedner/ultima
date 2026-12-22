@@ -2,11 +2,13 @@
   "name": "ultima-language",
   "displayName": "Ultima Language Support",
   "description": "Language support for Ultima",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "main": "./extension.js",
   "activationEvents": [
     "onLanguage:ultima",
-    "onCommand:ultima.checkCurrentFile"
+    "onCommand:ultima.checkCurrentFile",
+    "onDebugResolve:ultima",
+    "onCommand:ultima.debugCurrentFile"
   ],
   "engines": {
     "vscode": "^1.90.0"
@@ -40,6 +42,10 @@
       {
         "command": "ultima.checkCurrentFile",
         "title": "Ultima: Check Current File"
+      },
+      {
+        "command": "ultima.debugCurrentFile",
+        "title": "Ultima: Debug Current File"
       }
     ],
     "configuration": {
@@ -61,8 +67,99 @@
           "minimum": 0,
           "maximum": 5000,
           "description": "Delay after typing before running Ultima --check, in milliseconds."
+        },
+        "ultima.debug.builderPath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional UltimaBuild executable path; defaults to the companion beside the configured compiler."
         }
       }
-    }
+    },
+    "breakpoints": [
+      {
+        "language": "ultima"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "ultima",
+        "label": "Ultima (Native)",
+        "languages": [
+          "ultima"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Translation units to compile; defaults to the active .ult file."
+              },
+              "build": {
+                "type": "boolean",
+                "default": true,
+                "description": "Build using UltimaBuild before launch; false launches an externally built executable."
+              },
+              "program": {
+                "type": "string",
+                "description": "Executable output or existing executable when build is false."
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Program working directory; defaults to the workspace folder."
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": []
+              },
+              "stopAtEntry": {
+                "type": "boolean",
+                "default": false
+              },
+              "optimization": {
+                "type": "string",
+                "enum": [
+                  "O0",
+                  "Odev",
+                  "O1",
+                  "O2",
+                  "O3",
+                  "Os",
+                  "Oz"
+                ],
+                "default": "O0"
+              },
+              "jobs": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64,
+                "default": 8
+              },
+              "buildArgs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": [],
+                "description": "Additional supported UltimaBuild CPU, cache and link options."
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "name": "Ultima: Debug Active File",
+            "type": "ultima",
+            "request": "launch",
+            "stopAtEntry": false
+          }
+        ]
+      }
+    ]
   }
 }

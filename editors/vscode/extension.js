@@ -188,6 +188,7 @@ function activate(context) {
 
   context.subscriptions.push(provider);
   create_checker(vscode, context);
+  require('./debugger').create_debugger(vscode, context);
 }
 
 module.exports = { activate };

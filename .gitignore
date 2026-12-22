@@ -3,3 +3,5 @@ build-release/
 build-relwithdebinfo/
 build-release-tests/
 .cache/
+
+.ultima-debug/

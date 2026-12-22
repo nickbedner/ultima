@@ -22,7 +22,8 @@ Ultima -Oz -c small.ult -o small.obj
 There is intentionally no implicit change to existing builds. Choose `-O2` for
 release builds that benefit from optimization and omit the option when fast
 iteration and the previous code generation behavior are preferred, or use `-Odev` for the lightweight development pipeline described below. `-O0` is
-not a source-level debugger or debug information option. Actual time and size
+not a debug information option; use [`-g`](debug-info.md) independently for
+source line tables. Actual time and size
 vary by program and LLVM version. Invalid and duplicate levels are rejected.
 `--check` accepts the option but never generates or optimizes a function body.
 

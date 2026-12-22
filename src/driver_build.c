@@ -5,6 +5,8 @@
 #endif
 #include "compiler_arena.h"
 #include "compiler_object_cache.h"
+#include "compiler_pdb.h"
+#include "compiler_worker_live.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +20,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <signal.h>
 #endif
 #ifndef ULTIMA_COMPILER_PATH
 #define ULTIMA_COMPILER_PATH "./Ultima"
@@ -40,7 +43,7 @@ typedef pid_t Worker;
 #define NO_WORKER 0
 #endif
 struct Unit { const char* source; char* object; };
-struct Job { Worker process; size_t unit; };
+struct Job { Worker process; size_t unit; size_t count; };
 
 static void* allocate(struct CompilerArena* arena, size_t count, size_t size) {
   if (size && count > SIZE_MAX/size) return NULL;
@@ -196,6 +199,108 @@ static int wait_job(struct Job* jobs,size_t count,size_t* index) {
   return 1;
 #endif
 }
+// Nonblocking process observation is required even if a worker exits without
+// a completion (fatal diagnostic, crash or incompatible compiler override).
+static int poll_worker(Worker process) {
+#ifdef _WIN32
+  DWORD wait=WaitForSingleObject(process,0);
+  if(wait==WAIT_TIMEOUT)return 0;
+  DWORD code=1;
+  b8 ok=wait==WAIT_OBJECT_0&&GetExitCodeProcess(process,&code)&&code==0;
+  CloseHandle(process);return ok?1:-1;
+#else
+  int status;pid_t p;
+  do {p=waitpid(process,&status,WNOHANG);}while(p<0&&errno==EINTR);
+  if(!p)return 0;
+  return p==process&&WIFEXITED(status)&&WEXITSTATUS(status)==0?1:-1;
+#endif
+}
+static void terminate_worker(Worker process) {
+#ifdef _WIN32
+  TerminateProcess(process,1);WaitForSingleObject(process,INFINITE);CloseHandle(process);
+#else
+  kill(process,SIGKILL);int status;while(waitpid(process,&status,0)<0&&errno==EINTR){}
+#endif
+}
+struct LiveJob {
+  Worker process;
+  struct CompilerWorkerMailbox box;
+  const char* prefix;
+  size_t unit;
+  u32 requests;
+  b8 busy,stopping;
+};
+static b8 schedule_live(struct CompilerArena* arena,const char* directory,const char* compiler,
+                        const char** flags,size_t flag_count,const char** args,
+                        struct Unit* units,size_t unit_count,unsigned workers,size_t* completed) {
+  struct LiveJob live[MAX_WORKERS]={0};
+  size_t next=0,active=0,launched=0; b8 failed=FALSE;
+  if(workers>unit_count)workers=(unsigned)unit_count;
+  char parent[32];
+#ifdef _WIN32
+  snprintf(parent,sizeof(parent),"%lu",(unsigned long)GetCurrentProcessId());
+#else
+  snprintf(parent,sizeof(parent),"%lu",(unsigned long)getpid());
+#endif
+  for(unsigned i=0;i<workers;i++) {
+    size_t length=strlen(directory);
+    char* prefix=length<=SIZE_MAX-64?allocate(arena,length+64,1):NULL;
+    if(prefix)snprintf(prefix,length+64,"%s/worker-%u",directory,i);
+    live[i].prefix=prefix;
+    if(!prefix||!compiler_worker_mailbox(arena,prefix,&live[i].box)){failed=TRUE;break;}
+  }
+  while(active||(!failed&&next<unit_count)) {
+    b8 progress=FALSE;
+    // Observe every worker before assigning more work. A fatal failure stops
+    // dispatch, but already-running requests are allowed to finish.
+    for(unsigned i=0;i<workers;i++) {
+      struct LiveJob* j=&live[i];if(j->process==NO_WORKER)continue;
+      int exited=poll_worker(j->process);
+      if(exited) {
+        if(exited<0||!j->stopping) {
+          fprintf(stderr,"Compilation failed: %s (worker exited)\n",units[j->unit].source);failed=TRUE;
+        }
+        compiler_worker_mailbox_cleanup(&j->box);j->process=NO_WORKER;active--;progress=TRUE;continue;
+      }
+      if(j->busy) {
+        int ack=compiler_worker_completion(&j->box,j->requests);
+        if(ack<0) {
+          fprintf(stderr,"Compilation failed: %s (invalid worker completion)\n",units[j->unit].source);
+          failed=TRUE;terminate_worker(j->process);compiler_worker_mailbox_cleanup(&j->box);
+          j->process=NO_WORKER;active--;progress=TRUE;
+        } else if(ack>0) {j->busy=FALSE;(*completed)++;progress=TRUE;}
+      }
+    }
+    for(unsigned i=0;i<workers;i++) {
+      struct LiveJob* j=&live[i];
+      if(j->process==NO_WORKER) {
+        if(failed||next==unit_count)continue;
+        size_t n=0;args[n++]=compiler;args[n++]="--worker-live";args[n++]=j->prefix;args[n++]=parent;
+        for(size_t f=0;f<flag_count;f++)args[n++]=flags[f];args[n]=NULL;
+        j->process=start_process(arena,args,n);
+        if(j->process==NO_WORKER){fprintf(stderr,"Cannot start compiler worker\n");failed=TRUE;continue;}
+        j->requests=0;j->busy=FALSE;j->stopping=FALSE;j->unit=next;active++;launched++;progress=TRUE;
+      }
+      if(j->busy||j->stopping)continue;
+      if(failed||next==unit_count||j->requests==COMPILER_WORKER_BATCH_MAX) {
+        if(compiler_worker_send(&j->box,0,NULL))j->stopping=TRUE;
+        else {fprintf(stderr,"Cannot stop compiler worker\n");failed=TRUE;terminate_worker(j->process);compiler_worker_mailbox_cleanup(&j->box);j->process=NO_WORKER;active--;}
+      } else {
+        struct CompilerWorkerUnit request={units[next].source,units[next].object};
+        j->unit=next;
+        if(compiler_worker_send(&j->box,j->requests+1,&request)) {
+          j->requests++;j->busy=TRUE;printf("[%zu/%zu] Compile %s (persistent worker)\n",next+1,unit_count,units[next].source);next++;
+        } else {
+          fprintf(stderr,"Cannot send compiler worker request\n");failed=TRUE;terminate_worker(j->process);compiler_worker_mailbox_cleanup(&j->box);j->process=NO_WORKER;active--;
+        }
+      }
+      progress=TRUE;
+    }
+    if(!progress&&active)compiler_worker_pause();
+  }
+  printf("UltimaBuild: %zu compiler processes for %zu units\n",launched,unit_count);
+  return !failed&&*completed==unit_count;
+}
 static b8 publish(const char* from,const char* to) {
 #ifdef _WIN32
   return MoveFileExA(from,to,MOVEFILE_REPLACE_EXISTING)!=0;
@@ -204,7 +309,9 @@ static b8 publish(const char* from,const char* to) {
 #endif
 }
 static void cleanup(const char* directory,struct Unit* units,size_t count,const char* executable) {
-  for(size_t i=0;i<count;i++) if(units[i].object) remove(units[i].object);
+  for(size_t i=0;i<count;i++) {
+    if(units[i].object) remove(units[i].object);
+  }
   if(executable) remove(executable);
 #ifdef _WIN32
   if(!RemoveDirectoryA(directory)) fprintf(stderr,"Could not remove staging directory: %s\n",directory);
@@ -213,15 +320,16 @@ static void cleanup(const char* directory,struct Unit* units,size_t count,const 
 #endif
 }
 static int usage(void) {
-  fputs("Usage: UltimaBuild [-j N] [-Odev|-O0|-O1|-O2|-O3|-Os|-Oz] [--cpu name] [--features list] [--object-cache dir] [--object-cache-stats] [--header-cache dir] [--header-cache-stats] [--link path] [--library name] [--runtime-source] [--lto|--lto=thin] [--thinlto-cache dir] [--link-cache dir --link-cache-stamp file] [--compiler path] -o executable unit.ult [unit.ult ...]\n",stderr);
+  fputs("Usage: UltimaBuild [-j N] [--persistent-workers] [-Odev|-O0|-O1|-O2|-O3|-Os|-Oz] [--cpu name] [--features list] [--object-cache dir] [--object-cache-stats] [--header-cache dir] [--header-cache-stats] [--link path] [--library name] [--runtime-source] [-g] [--lto|--lto=thin] [--thinlto-cache dir] [--profile-generate|--profile-use file] [--link-cache dir --link-cache-stamp file] [--compiler path] -o executable unit.ult [unit.ult ...]\n",stderr);
   return 2;
 }
 static int build(int argc,char** argv,struct CompilerArena* arena) {
   const char* compiler=ULTIMA_COMPILER_PATH; const char* output=NULL;
   const char* runtime=ULTIMA_RUNTIME_OBJECT_PATH;
   const char* link_cache_dir=NULL;const char* link_stamp=NULL; b8 named_library=FALSE;
-  b8 lto=FALSE,thin_lto=FALSE;const char* opt_arg=NULL;const char* thin_cache=NULL;
-  unsigned workers=default_jobs(); b8 jobs_set=FALSE,compiler_set=FALSE,runtime_set=FALSE;
+  b8 pgo=FALSE;const char* profile=NULL;u8 profile_digest[32];
+  b8 lto=FALSE,thin_lto=FALSE,debug=FALSE;const char* opt_arg=NULL;const char* thin_cache=NULL;
+  unsigned workers=default_jobs(); b8 jobs_set=FALSE,compiler_set=FALSE,runtime_set=FALSE,persistent_workers=FALSE;
   b8 cache=FALSE,cache_stats=FALSE,header=FALSE,header_stats=FALSE,cpu=FALSE,features=FALSE,opt=FALSE;
   struct Unit* units=allocate(arena,(size_t)argc,sizeof(*units));
   const char** flags=allocate(arena,(size_t)argc+2,sizeof(*flags));
@@ -233,9 +341,16 @@ static int build(int argc,char** argv,struct CompilerArena* arena) {
   for(int i=1;i<argc;i++) {
     const char* a=argv[i];
     if(!strcmp(a,"-j")&&!jobs_set&&i+1<argc) { jobs_set=TRUE;workers=parse_jobs(argv[++i]);if(!workers)return usage(); }
+    else if(!strcmp(a,"--persistent-workers")&&!persistent_workers) persistent_workers=TRUE;
     else if(!strcmp(a,"-o")&&!output&&i+1<argc&&path_argument(argv[i+1])) output=argv[++i];
     else if(!strcmp(a,"--compiler")&&!compiler_set&&i+1<argc&&path_argument(argv[i+1])) {compiler_set=TRUE;compiler=argv[++i];}
+    else if(!strcmp(a,"-g")&&!debug) {debug=TRUE;flags[flag_count++]=a;}
     else if((!strcmp(a,"--lto")||!strcmp(a,"--lto=thin"))&&!lto) {lto=TRUE;thin_lto=!strcmp(a,"--lto=thin");flags[flag_count++]=a;}
+    else if(!strcmp(a,"--profile-generate")&&!pgo) {pgo=TRUE;flags[flag_count++]=a;}
+    else if(!strcmp(a,"--profile-use")&&!pgo&&i+1<argc&&path_argument(argv[i+1])) {
+      pgo=TRUE;flags[flag_count++]=a;profile=argv[++i];flags[flag_count++]=profile;
+      protected_paths[protected_count++]=profile;
+    }
     else if(!strcmp(a,"--thinlto-cache")&&!thin_cache&&i+1<argc&&path_argument(argv[i+1])) thin_cache=argv[++i];
     else if(!strcmp(a,"--runtime-source")&&!runtime_set) {runtime_set=TRUE;runtime=ULTIMA_RUNTIME_PATH;}
     else if(!strcmp(a,"--link")&&i+1<argc&&path_argument(argv[i+1])) {links[link_count++]=argv[++i];protected_paths[protected_count++]=argv[i];}
@@ -254,6 +369,20 @@ static int build(int argc,char** argv,struct CompilerArena* arena) {
   }
   if(!unit_count||!output||(cache_stats&&!cache)||(header_stats&&!header)||((link_cache_dir!=NULL)!=(link_stamp!=NULL))) return usage();
   if(thin_cache&&!thin_lto) return usage();
+  if(pgo) {
+    if(!opt_arg) {opt_arg="-O2";flags[flag_count++]=opt_arg;}
+    if(strcmp(opt_arg,"-O2")&&strcmp(opt_arg,"-O3")) {
+      fprintf(stderr,"PGO requires -O2 or -O3\n");return 2;
+    }
+    const char* override=getenv("CCC_OVERRIDE_OPTIONS");
+    if(override&&*override) {fprintf(stderr,"PGO does not support CCC_OVERRIDE_OPTIONS\n");return 2;}
+    if(profile&&!compiler_cache_file_digest(profile,profile_digest)) {
+      fprintf(stderr,"Cannot read stable regular PGO profile: %s\n",profile);return 1;
+    }
+  }
+#if !defined(__linux__) && !defined(_WIN32)
+  if(debug) {fprintf(stderr,"-g executable linking is not yet supported on this platform; use Ultima -g -c\n");return 2;}
+#endif
   if(lto) {
     if(!opt_arg) {opt_arg="-O2";flags[flag_count++]=opt_arg;}
     if(strcmp(opt_arg,"-O2")&&strcmp(opt_arg,"-O3")) {
@@ -261,6 +390,20 @@ static int build(int argc,char** argv,struct CompilerArena* arena) {
     }
   }
   if(!*runtime) runtime=ULTIMA_RUNTIME_PATH;
+  const char* pdb=NULL;
+#ifdef _WIN32
+  if(debug) {
+    pdb=compiler_pdb_path(arena,output);
+    if(!pdb||!compiler_pdb_safe(pdb,TRUE)||same_file(output,pdb)||same_file(pdb,argv[0])||
+       same_file(pdb,compiler)||same_file(pdb,ULTIMA_CLANG_PATH)||same_file(pdb,ULTIMA_RUNTIME_PATH)||
+       same_file(pdb,runtime)||(*ULTIMA_RUNTIME_OBJECT_PATH&&same_file(pdb,ULTIMA_RUNTIME_OBJECT_PATH))||
+       (link_stamp&&same_file(pdb,link_stamp))) {
+      fprintf(stderr,"Unsafe PDB output: %s\n",pdb?pdb:output);return 1;
+    }
+    for(size_t i=0;i<unit_count;i++)if(same_file(pdb,units[i].source)) {fprintf(stderr,"PDB aliases source: %s\n",pdb);return 1;}
+    for(size_t i=0;i<protected_count;i++)if(same_file(pdb,protected_paths[i])) {fprintf(stderr,"PDB aliases link input: %s\n",pdb);return 1;}
+  }
+#endif
   if(!output_safe(output)||same_file(output,argv[0])||same_file(output,compiler)||same_file(output,ULTIMA_CLANG_PATH)||same_file(output,ULTIMA_RUNTIME_PATH)||same_file(output,runtime)||(*ULTIMA_RUNTIME_OBJECT_PATH&&same_file(output,ULTIMA_RUNTIME_OBJECT_PATH))) {
     fprintf(stderr,"Unsafe executable output: %s\n",output);return 1;
   }
@@ -270,12 +413,17 @@ static int build(int argc,char** argv,struct CompilerArena* arena) {
   FILE* check=fopen(runtime,"rb"); if(!check) {fprintf(stderr,"Cannot open runtime: %s\n",runtime);return 1;} fclose(check);
   char* dir=staging_directory(arena,output);
   if(!dir) {fprintf(stderr,"Cannot create staging directory for %s\n",output);return 1;}
-  char* exe=stage_path(arena,dir,0,TRUE); b8 failed=!exe;
+  char* exe=stage_path(arena,dir,0,TRUE);
+  char* staged_pdb=pdb?compiler_pdb_stage_path(arena,dir,pdb):NULL;
+  char* pdb_backup=pdb?compiler_pdb_join(arena,dir,"previous-pdb.backup"):NULL;
+  b8 failed=!exe||(pdb&&(!staged_pdb||!pdb_backup));
   for(size_t i=0;i<unit_count&&!failed;i++) {units[i].object=stage_path(arena,dir,i,FALSE);if(!units[i].object)failed=TRUE;}
   const char** args=allocate(arena,flag_count+6,sizeof(*args)); if(!args)failed=TRUE;
   struct Job jobs[MAX_WORKERS]; size_t active=0,next=0,completed=0;
   printf("UltimaBuild: %zu units, up to %u workers\n",unit_count,workers);
-  while(active||(!failed&&next<unit_count)) {
+  if(persistent_workers&&!failed) {
+    failed=!schedule_live(arena,dir,compiler,flags,flag_count,args,units,unit_count,workers,&completed);
+  } else while(active||(!failed&&next<unit_count)) {
     while(!failed&&next<unit_count&&active<workers) {
       size_t n=0;args[n++]=compiler;args[n++]="-c";
       for(size_t i=0;i<flag_count;i++)args[n++]=flags[i];
@@ -283,7 +431,7 @@ static int build(int argc,char** argv,struct CompilerArena* arena) {
       printf("[%zu/%zu] Compile %s\n",next+1,unit_count,units[next].source);
       Worker p=start_process(arena,args,n);
       if(p==NO_WORKER) {fprintf(stderr,"Cannot start compiler for %s\n",units[next].source);failed=TRUE;break;}
-      jobs[active++]=(struct Job){p,next++};
+      jobs[active++]=(struct Job){p,next,1};next++;
     }
     if(active) {
       size_t slot=0; int result=wait_job(jobs,active,&slot);
@@ -291,6 +439,9 @@ static int build(int argc,char** argv,struct CompilerArena* arena) {
       else completed++;
       jobs[slot]=jobs[--active];
     }
+  }
+  if(!failed&&profile&&!compiler_cache_file_matches(profile,profile_digest)) {
+    fprintf(stderr,"PGO profile changed during compilation; existing executable unchanged\n");failed=TRUE;
   }
   // Refuse a custom worker that silently ignores --lto. LLVMWriteBitcodeToFile
   // emits raw bitcode or the Darwin bitcode wrapper, not a native object.
@@ -305,14 +456,25 @@ static int build(int argc,char** argv,struct CompilerArena* arena) {
   if(!failed) {
     // All objects are linked in input order regardless of worker completion.
     size_t count=0;
-    const char** link=allocate(arena,unit_count+link_count+18,sizeof(*link));
+    const char** link=allocate(arena,unit_count+link_count+28,sizeof(*link));
     if(!link) failed=TRUE;
     else {
       link[count++]=ULTIMA_CLANG_PATH;
+      if(pgo)link[count++]="--no-default-config";
+      if(pgo&&!profile)link[count++]="-fprofile-generate";
       for(size_t i=0;i<unit_count;i++)link[count++]=units[i].object;
       link[count++]=runtime;
       for(size_t i=0;i<link_count;i++)link[count++]=links[i];
-      if(lto) {link[count++]=thin_lto?"-flto=thin":"-flto=full";link[count++]="-fuse-ld=lld";link[count++]=opt_arg;}
+      if(debug) link[count++]="-g";
+      if(pdb) {
+        char* option=compiler_pdb_option(arena,staged_pdb);
+        if(!option){failed=TRUE;goto link_done;}
+        link[count++]="-fuse-ld=lld";
+        link[count++]="-Xlinker";link[count++]="/DEBUG:FULL";
+        link[count++]="-Xlinker";link[count++]=option;
+        link[count++]="-Xlinker";link[count++]="/PDBALTPATH:%_PDB%";
+      }
+      if(lto) {link[count++]=thin_lto?"-flto=thin":"-flto=full";if(!pdb)link[count++]="-fuse-ld=lld";link[count++]=opt_arg;}
       char jobs_option[64];
       if(thin_lto) {
 #ifdef _WIN32
@@ -348,13 +510,16 @@ static int build(int argc,char** argv,struct CompilerArena* arena) {
       link[count++]="-lm";
 #endif
       link[count++]="-o";link[count++]=exe;link[count]=NULL;
-      struct LinkCacheRequest request={.directory=link_cache_dir,.stamp=link_stamp,.output=output,
-        .driver=ULTIMA_CLANG_PATH,.runtime=runtime,.lto_level=lto?opt_arg:NULL,.thin_lto=thin_lto,.thin_jobs=workers,.objects=link+1,.object_count=unit_count,
-        .inputs=protected_paths,.input_count=protected_count};
+      struct LinkCacheRequest request={.directory=link_cache_dir,.stamp=link_stamp,.output=output,.pdb=pdb,
+        .driver=ULTIMA_CLANG_PATH,.runtime=runtime,.lto_level=lto?opt_arg:NULL,.thin_lto=thin_lto,.thin_jobs=workers,.debug=debug,.objects=link+1+(pgo?1:0)+(pgo&&!profile?1:0),.object_count=unit_count,
+        .pgo=pgo,.profile=profile,.profile_digest=profile?profile_digest:NULL,
+        .inputs=links,.input_count=link_count};
       if(link_cache_dir) {
         if(runtime_set||named_library||!link_cache_prepare(&request,arena,&record))
           puts("Link cache: bypass (untracked inputs or unavailable cache)");
-        else if(output_safe(output)&&link_cache_hit(&record,output)) {
+        else if(profile&&same_file(profile,record.entry)) {
+          fprintf(stderr,"Link cache entry aliases PGO profile\n");failed=TRUE;goto link_done;
+        } else if(output_safe(output)&&link_cache_hit(&record,output,pdb)) {
           puts("Link cache: hit");reused=TRUE;
         } else puts("Link cache: miss");
       }
@@ -362,18 +527,24 @@ static int build(int argc,char** argv,struct CompilerArena* arena) {
         printf("UltimaBuild: linking %zu objects\n",unit_count);
         Worker p=start_process(arena,link,count);
         if(p==NO_WORKER)failed=TRUE;
-        else {jobs[0]=(struct Job){p,0};size_t slot;failed=wait_job(jobs,1,&slot)!=0;}
+        else {jobs[0]=(struct Job){p,0,1};size_t slot;failed=wait_job(jobs,1,&slot)!=0;}
         if(failed)fprintf(stderr,"Link failed; existing executable unchanged\n");
-        else if(record.entry)record_ready=link_cache_result(&request,&record,arena,exe,result_digest);
+        else if(record.entry)record_ready=link_cache_result(&request,&record,arena,exe,staged_pdb,result_digest);
       }
     }
   }
 link_done:
-  if(!failed&&!reused&&(!output_safe(output)||!output_safe(exe)||!publish(exe,output))) {fprintf(stderr,"Cannot publish executable: %s\n",output);failed=TRUE;}
+  if(!failed&&profile&&!compiler_cache_file_matches(profile,profile_digest)) {
+    fprintf(stderr,"PGO profile changed during linking; existing executable unchanged\n");failed=TRUE;
+  }
+  if(!failed&&!reused&&(!output_safe(output)||!output_safe(exe)||!(pdb?compiler_pdb_publish(exe,staged_pdb,output,pdb,pdb_backup):publish(exe,output)))) {fprintf(stderr,"Cannot publish executable: %s\n",output);failed=TRUE;}
   if(!failed&&record_ready) puts(link_cache_store(&record,arena,result_digest)?"Link cache: stored":"Link cache: not stored");
+  if(staged_pdb)remove(staged_pdb);
   cleanup(dir,units,unit_count,exe);
   if(failed) {fprintf(stderr,"UltimaBuild failed (%zu/%zu units completed)\n",completed,unit_count);return 1;}
-  printf("Built: %s (%zu units)\n",output,completed);return 0;
+  printf("Built: %s (%zu units)\n",output,completed);
+  if(pdb)printf("Debug symbols: %s\n",pdb);
+  return 0;
 }
 int main(int argc,char** argv) {
   struct CompilerArena arena={0};int result=build(argc,argv,&arena);compiler_arena_dispose(&arena);return result;
