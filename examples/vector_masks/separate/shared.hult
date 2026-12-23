@@ -1,2 +1,2 @@
-mask[4] above(vector i32[4] a, vector i32[4] b);
-vector i32[4] choose(mask[4] m, vector i32[4] a, vector i32[4] b);
+mask[4] above(simd i32[4] a, simd i32[4] b);
+simd i32[4] choose(mask[4] m, simd i32[4] a, simd i32[4] b);

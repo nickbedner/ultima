@@ -1,1 +1,1 @@
-const vector f64[4] A = {0.0,0.0,0.0,0.0}; const vector f64[4] B = {1.0,-1.0,1.0,-1.0}; const C = A/B; const X = reduce_min(C); const Y = reduce_max(C); i64 main() { print(1.0 / X < 0.0); print(1.0 / Y > 0.0); return 0; }
+const simd f64[4] A = {0.0,0.0,0.0,0.0}; const simd f64[4] B = {1.0,-1.0,1.0,-1.0}; const C = A/B; const X = reduce_min(C); const Y = reduce_max(C); i64 main() { print(1.0 / X < 0.0); print(1.0 / Y > 0.0); return 0; }

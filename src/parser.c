@@ -84,12 +84,15 @@ static char* parser_string_copy(struct Parser* p, const char* text) {
 
 void parser_init(struct Parser* p, const char* source) {
   p->nodes = (struct CompilerArena){0};
+  p->node_batch_next = NULL;
+  p->node_batch_remaining = 0;
   p->strings = (struct CompilerStrings){0};
   p->sources = p->tokens = p->temporary = (struct CompilerArena){0};
   p->arrays = p->builders = (struct CompilerArena){0};
   diagnostic_set_default_source(source);
   init_lexer(&p->lexer, source);
   p->loop_depth = 0;
+  p->switch_depth = 0;
   p->callbacks = NULL;
   p->callback_count = 0;
   static struct EnumMember orders[] = {
@@ -131,6 +134,8 @@ void parser_init(struct Parser* p, const char* source) {
 
 void parser_dispose(struct Parser* p) {
   compiler_arena_dispose(&p->nodes);
+  p->node_batch_next = NULL;
+  p->node_batch_remaining = 0;
   compiler_arena_dispose(&p->arrays);
   compiler_arena_dispose(&p->builders);
   compiler_strings_dispose(&p->strings);
@@ -151,8 +156,12 @@ static void* parser_array_alloc(struct Parser* p, size_t count, size_t item_size
 }
 static void* parser_array_finish(struct Parser* p, const void* source,
                                 size_t count, size_t item_size) {
-  void* data = parser_array_alloc(p, count, item_size);
-  if (count) memcpy(data, source, count * item_size);
+  if (!count) return NULL;
+  if (count > SIZE_MAX / item_size) error(p, "Parser array too large");
+  // Every byte is overwritten by the copy; clearing it first is redundant.
+  void* data = compiler_arena_alloc(&p->arrays, count * item_size, FALSE);
+  if (!data) error(p, "Out of memory allocating parser array");
+  memcpy(data, source, count * item_size);
   return data;
 }
 static void* parser_builder_grow(struct Parser* p, void* source, int count,
@@ -169,11 +178,37 @@ static void* parser_builder_grow(struct Parser* p, void* source, int count,
   return data;
 }
 
-static struct Ast* parser_node(struct Parser* p) {
-  struct Ast* node = compiler_arena_alloc(&p->nodes, sizeof(*node), TRUE);
-  if (!node) error(p, "Out of memory allocating AST node");
+// Nodes never rewind or move. Small zeroed batches amortize allocator calls
+// without changing the AST layout or its default-zero fields. Keep batches
+// small to bound tail slack and fit many batches in the arena's 64 KiB blocks.
+#define PARSER_NODE_BATCH 16u
+static void parser_refill_nodes(struct Parser* p) {
+  size_t bytes = PARSER_NODE_BATCH * sizeof(struct Ast);
+  p->node_batch_next = compiler_arena_alloc(&p->nodes, bytes, TRUE);
+  if (!p->node_batch_next) error(p, "Out of memory allocating AST nodes");
+  p->node_batch_remaining = PARSER_NODE_BATCH;
+  // The public profile counts logical AST nodes and their requested bytes,
+  // not slab reservations. Mapped/peak bytes still reflect actual storage.
+  if (p->nodes.stats) {
+    p->nodes.stats->allocations--;
+    p->nodes.stats->requested_bytes -= bytes;
+  }
+}
+static inline struct Ast* parser_node(struct Parser* p) {
+  if (!p->node_batch_remaining) parser_refill_nodes(p);
+  struct Ast* node = p->node_batch_next++;
+  p->node_batch_remaining--;
+  if (p->nodes.stats) {
+    p->nodes.stats->allocations++;
+    p->nodes.stats->requested_bytes += sizeof(*node);
+  }
   return node;
 }
+
+// Small lists need no arena scratch allocation. Overflow still uses the
+// existing geometrically growing builders and stack-ordered arena marks.
+#define PARSER_INLINE_POINTERS 8
+#define PARSER_INLINE_RECORDS 4
 
 static struct Ast* parse_expression(struct Parser* p);
 static struct Ast* parse_statement(struct Parser* p);
@@ -366,8 +401,9 @@ internal struct Ast* parse_call(struct Parser* p, char* name, struct SourceSpan 
   // including functions that shadow intrinsic names, use dynamic arrays.
   int limit = (asm_type != TYPE_INVALID || asm_outputs) ? 32 : INT32_MAX;
   struct CompilerArenaMark mark = compiler_arena_mark(&p->builders);
-  int capacity = 0;
-  struct Ast** args = NULL;
+  struct Ast* local_args[PARSER_INLINE_POINTERS];
+  int capacity = PARSER_INLINE_POINTERS;
+  struct Ast** args = local_args;
   int count = 0;
 
   if (p->current.kind != TOK_RPAREN) {
@@ -507,8 +543,9 @@ internal struct Ast* parse_struct_literal(struct Parser* p) {
   node->kind = AST_STRUCT_LITERAL;
   node->span = span;
   struct CompilerArenaMark mark = compiler_arena_mark(&p->builders);
-  int capacity = 0;
-  struct Ast** values = NULL;
+  struct Ast* local_values[PARSER_INLINE_POINTERS];
+  int capacity = PARSER_INLINE_POINTERS;
+  struct Ast** values = local_values;
   while (p->current.kind != TOK_RBRACE) {
     values = parser_builder_grow(p, values, node->struct_literal.count, &capacity, INT32_MAX, sizeof(*values));
     values[node->struct_literal.count++] =
@@ -1137,7 +1174,7 @@ internal b8 is_type_token(enum TokenKind kind) {
     case TOK_USIZE: case TOK_ISIZE:
     case TOK_R32: case TOK_R64:
     case TOK_BOOL: case TOK_VOID:
-    case TOK_CHAR: case TOK_STR: case TOK_VECTOR: case TOK_MASK: return TRUE;
+    case TOK_CHAR: case TOK_STR: case TOK_SIMD: case TOK_MASK: return TRUE;
     default: return FALSE;
   }
 }
@@ -1146,18 +1183,18 @@ internal enum TypeKind parse_type(struct Parser* p) {
   enum TypeKind type;
   if (match(p, TOK_MASK)) {
     i64 lanes = parse_array_length(p, FALSE, NULL);
-    if (lanes < 2 || lanes > 64 || (lanes & (lanes - 1)))
-      error(p, "Mask lane count must be a power of two from 2 to 64");
+    if (!type_valid_vector_lanes((u64)lanes))
+      error(p, "Mask lane count must be 3 or a power of two from 2 to 64");
     return type_mask((unsigned)lanes);
   }
-  if (match(p, TOK_VECTOR)) {
-    if (p->current.kind == TOK_VECTOR) error(p, "Vector element must be a numeric scalar type");
+  if (match(p, TOK_SIMD)) {
+    if (p->current.kind == TOK_SIMD) error(p, "Vector element must be a numeric scalar type");
     enum TypeKind element = parse_type(p);
     if (!type_is_numeric(element)) error(p, "Vector element must be a numeric scalar type");
     i64 lanes = parse_array_length(p, FALSE, NULL);
     unsigned width = type_is_float(element) ? (element == TYPE_R32 ? 32 : 64) : (unsigned)type_width(element);
-    if (lanes < 2 || lanes > 64 || (lanes & (lanes - 1)) || (u64)lanes * width > 512)
-      error(p, "Vector lane count must be a power of two, at least 2, with total width at most 512 bits");
+    if (!type_valid_vector_lanes((u64)lanes) || (u64)lanes * width > 512)
+      error(p, "Vector lane count must be 3 or a power of two from 2 to 64, with total width at most 512 bits");
     return type_vector(element, (unsigned)lanes);
   }
 
@@ -1323,8 +1360,9 @@ internal struct Ast* parse_array_initializer(struct Parser* p, enum TypeKind typ
   if (length > 0 && match(p, TOK_LBRACE)) {
     // Allocate according to the number of written initializers, not the bound.
     struct CompilerArenaMark mark = compiler_arena_mark(&p->builders);
-    int capacity = 0;
-    struct Ast** values = NULL;
+    struct Ast* local_values[PARSER_INLINE_POINTERS];
+    int capacity = PARSER_INLINE_POINTERS;
+    struct Ast** values = local_values;
     while (p->current.kind != TOK_RBRACE) {
       int count = node->array_decl.value_count;
       if (!bound && count == length) error(p, "Too many array initializer values");
@@ -1552,6 +1590,63 @@ static struct Ast* parse_statement_inner(struct Parser* p) {
     return node;
   }
 
+  if (match(p, TOK_SWITCH)) {
+    struct Ast* node = parser_node(p);
+    node->kind = AST_SWITCH;
+    node->span = start_span;
+    expect(p, TOK_LPAREN, "Expected '(' after switch");
+    node->switch_stmt.selector = parse_expression(p);
+    expect(p, TOK_RPAREN, "Expected ')' after switch selector");
+    expect(p, TOK_LBRACE, "Expected '{' after switch selector");
+    struct CompilerArenaMark mark = compiler_arena_mark(&p->builders);
+    struct Ast* inline_cases[PARSER_INLINE_POINTERS];
+    struct Ast** cases = inline_cases;
+    int count = 0, capacity = PARSER_INLINE_POINTERS;
+    b8 has_default = FALSE;
+    p->switch_depth++;
+    while (p->current.kind != TOK_RBRACE) {
+      struct Ast* arm = parser_node(p);
+      arm->kind = AST_SWITCH_CASE;
+      arm->span = p->current.span;
+      if (match(p, TOK_CASE)) arm->switch_case.label = parse_expression(p);
+      else if (match(p, TOK_DEFAULT)) {
+        if (has_default) error(p, "Duplicate default case");
+        has_default = TRUE;
+      } else error(p, "Expected case or default in switch");
+      expect(p, TOK_COLON, "Expected ':' after switch label");
+      struct CompilerArenaMark body_mark = compiler_arena_mark(&p->builders);
+      struct Ast* inline_body[PARSER_INLINE_POINTERS];
+      struct Ast** statements = inline_body;
+      int n = 0, cap = PARSER_INLINE_POINTERS;
+      while (p->current.kind != TOK_CASE && p->current.kind != TOK_DEFAULT && p->current.kind != TOK_RBRACE) {
+        if (p->current.kind == TOK_EOF) error(p, "Expected '}' after switch");
+        if (n == INT32_MAX) error(p, "Too many statements in switch case");
+        statements = parser_builder_grow(p, statements, n, &cap, INT32_MAX, sizeof(*statements));
+        statements[n++] = parse_statement(p);
+      }
+      struct Ast* body = parser_node(p);
+      body->kind = AST_BLOCK;
+      body->span = arm->span;
+      body->block.count = n;
+      body->block.statements = parser_array_finish(p, statements, (size_t)n, sizeof(*statements));
+      compiler_arena_rewind(&p->builders, body_mark);
+      arm->switch_case.body = body;
+      if (count == INT32_MAX) error(p, "Too many switch cases");
+      cases = parser_builder_grow(p, cases, count, &capacity, INT32_MAX, sizeof(*cases));
+      cases[count++] = arm;
+    }
+    p->switch_depth--;
+    expect(p, TOK_RBRACE, "Expected '}' after switch");
+    struct Ast* list = parser_node(p);
+    list->kind = AST_BLOCK;
+    list->span = start_span;
+    list->block.count = count;
+    list->block.statements = parser_array_finish(p, cases, (size_t)count, sizeof(*cases));
+    compiler_arena_rewind(&p->builders, mark);
+    node->switch_stmt.cases = list;
+    return node;
+  }
+
   // while (condition) statement; or while (condition) { ... }
   if (match(p, TOK_WHILE)) {
     expect(p, TOK_LPAREN, "Expected '(' after while");
@@ -1619,7 +1714,7 @@ static struct Ast* parse_statement_inner(struct Parser* p) {
   }
 
   if (match(p, TOK_BREAK)) {
-    if (p->loop_depth == 0)
+    if (p->loop_depth == 0 && p->switch_depth == 0)
       error(p, "break outside loop");
 
     expect(p, TOK_SEMI, "Expected ';' after break");
@@ -1814,8 +1909,9 @@ internal struct Ast* parse_function_block(struct Parser* p, b8 expression) {
   expect(p, TOK_LBRACE, "Expected '{'");
 
   struct CompilerArenaMark mark = compiler_arena_mark(&p->builders);
-  int capacity = 0;
-  struct Ast** statements = NULL;
+  struct Ast* local_statements[PARSER_INLINE_POINTERS];
+  int capacity = PARSER_INLINE_POINTERS;
+  struct Ast** statements = local_statements;
   int count = 0;
   b8 has_tail = FALSE;
 
@@ -1948,8 +2044,9 @@ static struct Ast* parse_function(struct Parser* p, char* owner) {
   if (!match(p, TOK_LPAREN))
     error(p, "Unexpected token after function");
   struct CompilerArenaMark mark = compiler_arena_mark(&p->builders);
-  int capacity = 0;
-  struct Parameter* params = NULL;
+  struct Parameter local_params[PARSER_INLINE_RECORDS] = {0};
+  int capacity = PARSER_INLINE_RECORDS;
+  struct Parameter* params = local_params;
   struct CompilerMemberIndex parameter_index = {0};
   int count = 0;
   if (owner) {
@@ -2118,11 +2215,13 @@ internal struct StructDef* parse_struct_definition(struct Parser* p,
   }
   expect(p, TOK_LBRACE, "Expected '{' after struct name or alias");
   struct CompilerArenaMark mark = compiler_arena_mark(&p->builders);
-  int field_capacity = 0, constant_capacity = 0;
+  struct StructField local_fields[PARSER_INLINE_RECORDS];
+  struct StructConstant local_constants[PARSER_INLINE_RECORDS];
+  int field_capacity = PARSER_INLINE_RECORDS, constant_capacity = PARSER_INLINE_RECORDS;
   struct CompilerMemberIndex field_index = {0};
-  struct StructField* fields = NULL;
+  struct StructField* fields = local_fields;
   int count = 0;
-  struct StructConstant* constants = NULL;
+  struct StructConstant* constants = local_constants;
   int constant_count = 0;
   while (p->current.kind != TOK_RBRACE) {
     if (p->current.kind == TOK_AT) {
@@ -2233,9 +2332,10 @@ internal void parse_enum_definition(struct Parser* p) {
   def->type = type_enum((unsigned)p->enum_count++ + TYPE_ENUM_BUILTINS, underlying);
   expect(p, TOK_LBRACE, "Expected '{' after enum underlying type");
   struct CompilerArenaMark mark = compiler_arena_mark(&p->builders);
-  int capacity = 0;
+  struct EnumMember local_members[PARSER_INLINE_RECORDS];
+  int capacity = PARSER_INLINE_RECORDS;
   struct CompilerMemberIndex member_index = {0};
-  struct EnumMember* members = NULL;
+  struct EnumMember* members = local_members;
   int width = type_width(underlying);
   u64 mask = width == 64 ? UINT64_MAX : (1ULL << width) - 1;
   u64 maximum = type_is_signed(underlying) ? mask >> 1 : mask;
@@ -2298,8 +2398,9 @@ internal void parse_callback_type(struct Parser* p) {
   advance(p);
   expect(p, TOK_LPAREN, "Expected '(' after callback type name");
   struct CompilerArenaMark mark = compiler_arena_mark(&p->builders);
-  int capacity = 0;
-  struct Parameter* params = NULL;
+  struct Parameter local_params[PARSER_INLINE_RECORDS] = {0};
+  int capacity = PARSER_INLINE_RECORDS;
+  struct Parameter* params = local_params;
   if (p->current.kind != TOK_RPAREN) do {
     if (sig->function.parameter_count == INT32_MAX) error(p, "Too many callback parameters");
     params = parser_builder_grow(p, params, sig->function.parameter_count, &capacity, INT32_MAX, sizeof(*params));

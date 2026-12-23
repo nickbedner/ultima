@@ -1,1 +1,1 @@
-const vector i32[4] A = {1,2,3,4}; i64 main() { vector i32[4]* p = &A; return 0; }
+const simd i32[4] A = {1,2,3,4}; i64 main() { simd i32[4]* p = &A; return 0; }

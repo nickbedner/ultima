@@ -1,9 +1,9 @@
 include "shared.hult";
 i64 main() {
-  vector i32[4] a = {1, 20, 3, 22};
-  vector i32[4] b = {2, 10, 4, 11};
+  simd i32[4] a = {1, 20, 3, 22};
+  simd i32[4] b = {2, 10, 4, 11};
   mask[4] m = above(a,b);
-  vector i32[4] c = choose(m,a,b);
+  simd i32[4] c = choose(m,a,b);
   print(c[1] + c[3]);
   return 0;
 }

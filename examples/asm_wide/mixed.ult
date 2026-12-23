@@ -1,7 +1,7 @@
 void work(f32* p) @cpu("+avx512f") {
-  vector f32[4] a=vector_load_unaligned(p,4);
-  vector f32[8] b=vector_load_unaligned(p+4,8);
-  vector f32[16] c=vector_load_unaligned(p+12,16);
+  simd f32[4] a=vector_load_unaligned(p,4);
+  simd f32[8] b=vector_load_unaligned(p+4,8);
+  simd f32[16] c=vector_load_unaligned(p+12,16);
   asm_outputs("vaddps $0, $0, $0\nvaddps $1, $1, $1\nvaddps $2, $2, $2", "={xmm0},={ymm1},={zmm2},0,1,2", &a,&b,&c,a,b,c);
   vector_store_unaligned(p,a); vector_store_unaligned(p+4,b); vector_store_unaligned(p+12,c);
 }

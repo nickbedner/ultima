@@ -1,1 +1,1 @@
-i64 main() { i32[4] a = 1; vector i32[4] b = (vector i32[4])a; return 0; }
+i64 main() { i32[4] a = 1; simd i32[4] b = (simd i32[4])a; return 0; }

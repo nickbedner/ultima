@@ -1,1 +1,1 @@
-const A = (vector u8[64])255; const B = A + (vector u8[64])1; i64 main() { print(A[63]); print(B[63]); print(size(B)); return 0; }
+const A = (simd u8[64])255; const B = A + (simd u8[64])1; i64 main() { print(A[63]); print(B[63]); print(size(B)); return 0; }

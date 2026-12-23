@@ -1,1 +1,1 @@
-i64 main() { vector f32[4] a=(vector f32[4])21.0; vector f32[4] c=(vector f32[4])0.0; @pure asm { fadd v0.4s,v1.4s,v1.4s; } outputs(v0:c) inputs(v1:a); if (all(c==(vector f32[4])42.0)) { print(42); return 0; } return 1; }
+i64 main() { simd f32[4] a=(simd f32[4])21.0; simd f32[4] c=(simd f32[4])0.0; @pure asm { fadd v0.4s,v1.4s,v1.4s; } outputs(v0:c) inputs(v1:a); if (all(c==(simd f32[4])42.0)) { print(42); return 0; } return 1; }

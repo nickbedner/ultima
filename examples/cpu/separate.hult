@@ -1,7 +1,7 @@
-@comptime if (size(vector f32[8]) == 32) {
+@comptime if (size(simd f32[8]) == 32) {
   const LANES = 8;
 } else {
   const LANES = 4;
 }
-vector f32[8] add_wide(vector f32[8] a, vector f32[8] b);
-vector u32[8] add_int(vector u32[8] a, vector u32[8] b);
+simd f32[8] add_wide(simd f32[8] a, simd f32[8] b);
+simd u32[8] add_int(simd u32[8] a, simd u32[8] b);

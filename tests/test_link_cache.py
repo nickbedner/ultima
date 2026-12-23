@@ -119,6 +119,67 @@ with tempfile.TemporaryDirectory(prefix='ultima link cache ') as directory:
             subprocess.run(['ar', 'rcsT', str(archive), str(obj)], check=True)
             run('--link', str(archive), sources=('main.ult',), status='bypass'); execute()
         assert not cache.exists()
+    elif case == 'automatic':
+        import hashlib
+        import struct
+        if not sys.platform.startswith('linux') or not shutil.which('ar'):
+            sys.exit(77)
+        probe = work / 'probe.c'
+        probe.write_text('int main(void) { return 0; }\n')
+        p = subprocess.run([str(clang), '-fuse-ld=lld', str(probe), '-Xlinker',
+                            '--dependency-file', '-Xlinker', str(work / 'probe.d'),
+                            '-o', str(work / 'probe')], capture_output=True)
+        if p.returncode or not (work / 'probe.d').is_file():
+            sys.exit(77)
+        libdir = work / 'libraries #$ with spaces'; libdir.mkdir()
+        source = libdir / 'native.c'; obj = libdir / 'native.o'
+        archive = libdir / 'libanswer.a'
+        auto = (*opts, '--link-cache-dependencies')
+        library_env = {'LIBRARY_PATH': str(libdir)}
+
+        def build_library(value, thin=False):
+            source.write_text(f'int answer(void) {{ return {value}; }}\n')
+            subprocess.run([str(clang), '-c', str(source), '-o', str(obj)], check=True)
+            if archive.exists(): archive.unlink()
+            subprocess.run(['ar', 'rcsT' if thin else 'rcs', str(archive), str(obj)], check=True)
+
+        def automatic(status, ok=True):
+            return run('--library', 'answer', sources=('main.ult',), cache_opts=auto,
+                       extra_env=library_env, status=status, ok=ok)
+
+        build_library(42)
+        automatic('miss'); execute()
+        entries = list(cache.glob('*.uld')); assert len(entries) == 1, entries
+        entry = entries[0]; valid = entry.read_bytes()
+        assert str(archive).encode() in valid and b'.ultima-build-' not in valid
+        assert b'libc' in valid
+        original_mtime = output.stat().st_mtime_ns
+        automatic('hit'); execute(); assert output.stat().st_mtime_ns == original_mtime
+        # Only a resolved library changes. Neither the stamp nor worker object
+        # changes, and restoring the archive timestamp must not hide it.
+        old = archive.stat(); build_library(43)
+        os.utime(archive, ns=(old.st_atime_ns, old.st_mtime_ns))
+        automatic('miss'); execute(1); automatic('hit')
+        # Corrupt and checksummed-but-malformed records fail closed.
+        valid = entry.read_bytes()
+        malformed = valid[:72] + struct.pack('<Q', 2**63) + valid[80:-32]
+        for data in (valid[:-1], valid+b'x', malformed+hashlib.sha256(malformed).digest()):
+            entry.write_bytes(data); automatic('miss'); execute(1); automatic('hit')
+        # A failed link must not replace the last executable or record.
+        valid = entry.read_bytes(); previous = output.read_bytes(); archive.unlink()
+        automatic('miss', ok=False)
+        assert output.read_bytes() == previous and entry.read_bytes() == valid
+        # Thin archive members are not reliably reported by LLD; do not cache.
+        build_library(42, thin=True)
+        for _ in range(2):
+            p = automatic('miss'); assert 'not stored' in p.stdout; execute()
+        assert entry.read_bytes() == valid
+        # Restore ordinary archive, then ensure automatic and legacy keys are separate.
+        build_library(42); automatic('miss'); automatic('hit'); execute()
+        run('--library', 'answer', sources=('main.ult',), extra_env=library_env, status='bypass')
+        assert not list(cache.glob('*.ulc'))
+        p = run(cache_opts=('--link-cache-dependencies',), ok=False)
+        assert p.returncode == 2
     elif case == 'failure':
         run(status='miss'); original = output.read_bytes(); entry = record().read_bytes()
         other.write_text('bad syntax!\n')

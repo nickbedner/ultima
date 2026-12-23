@@ -1,6 +1,6 @@
 void work(f32* p) @cpu("+avx2") {
-  vector f32[8] a=vector_load_unaligned(p,8);
-  vector f32[8] b=asm(vector f32[8],"vxorps ymm5, ymm5, ymm5\nvaddps $0, $0, $0","=x,0,~{ymm5}",a); vector_store_unaligned(p,b);
+  simd f32[8] a=vector_load_unaligned(p,8);
+  simd f32[8] b=asm(simd f32[8],"vxorps ymm5, ymm5, ymm5\nvaddps $0, $0, $0","=x,0,~{ymm5}",a); vector_store_unaligned(p,b);
 }
 i64 main() {
   f32[8] p=21;

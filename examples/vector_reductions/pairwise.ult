@@ -1,3 +1,3 @@
-f32 sum(vector f32[4] x) @expression { reduce_add(x); }
-f32 product(vector f32[4] x, vector f32[4] y) @expression { dot(x,y); }
-i64 main() { vector f32[4] a = {100000000000000000000.0,1.0,-100000000000000000000.0,1.0}; vector f32[4] b = (vector f32[4])1.0; print(sum(a)); print(product(a,b)); return 0; }
+f32 sum(simd f32[4] x) @expression { reduce_add(x); }
+f32 product(simd f32[4] x, simd f32[4] y) @expression { dot(x,y); }
+i64 main() { simd f32[4] a = {100000000000000000000.0,1.0,-100000000000000000000.0,1.0}; simd f32[4] b = (simd f32[4])1.0; print(sum(a)); print(product(a,b)); return 0; }

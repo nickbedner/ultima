@@ -1,4 +1,4 @@
-vector f32[4] fused_vec(vector f32[4] a, vector f32[4] b, vector f32[4] c) @expression { fma(a,b,c); }
-vector f32[4] ordinary_vec(vector f32[4] a, vector f32[4] b, vector f32[4] c) @expression { a*b+c; }
+simd f32[4] fused_vec(simd f32[4] a, simd f32[4] b, simd f32[4] c) @expression { fma(a,b,c); }
+simd f32[4] ordinary_vec(simd f32[4] a, simd f32[4] b, simd f32[4] c) @expression { a*b+c; }
 f64 fused_scalar(f64 a, f64 b, f64 c) @expression { fma(a,b,c); }
 f64 ordinary_scalar(f64 a, f64 b, f64 c) @expression { a*b+c; }

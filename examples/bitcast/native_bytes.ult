@@ -1,8 +1,8 @@
 i64 main() {
   u32[4] words = {16909060,84281096,151653132,219025168};
-  vector u32[4] source = vector_load_unaligned(words,4);
-  vector u8[16] bytes = bitcast(vector u8[16],source);
-  vector u8[16] expected = vector_load_unaligned((u8*)&words[0],16);
+  simd u32[4] source = vector_load_unaligned(words,4);
+  simd u8[16] bytes = bitcast(simd u8[16],source);
+  simd u8[16] expected = vector_load_unaligned((u8*)&words[0],16);
   print(all(bytes == expected));
   return 0;
 }

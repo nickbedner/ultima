@@ -1,1 +1,1 @@
-i64 main() { vector f64[16] a = {0.0}; return 0; }
+i64 main() { simd f64[16] a = {0.0}; return 0; }

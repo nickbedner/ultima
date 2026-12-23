@@ -1,1 +1,1 @@
-i64 main() { mask[3] m = {true,false,true}; return 0; }
+i64 main() { mask[5] m = {true,false,true}; return 0; }

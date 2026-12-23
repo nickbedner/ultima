@@ -13,8 +13,8 @@ u32 swap(u32 value) @expression {
   asm(u32, "bswap $0", "=r,0", value);
 }
 
-vector f32[4] packed_add(vector f32[4] a, vector f32[4] b) @expression {
-  asm(vector f32[4], "addps $0, $2", "=x,0,x", a, b);
+simd f32[4] packed_add(simd f32[4] a, simd f32[4] b) @expression {
+  asm(simd f32[4], "addps $0, $2", "=x,0,x", a, b);
 }
 
 void write(u32* address, u32 value) {
@@ -133,9 +133,9 @@ used as clobbers. Masks use the separate `k` constraint; sub-128-bit numeric vec
 
 ```ult
 void packed_add(f32* a, f32* b, f32* result) @cpu("+avx2") {
-  vector f32[8] x = vector_load_unaligned(a, 8);
-  vector f32[8] y = vector_load_unaligned(b, 8);
-  vector f32[8] sum = asm(vector f32[8], "vaddps $0, $1, $2", "=x,x,x", x, y);
+  simd f32[8] x = vector_load_unaligned(a, 8);
+  simd f32[8] y = vector_load_unaligned(b, 8);
+  simd f32[8] sum = asm(simd f32[8], "vaddps $0, $1, $2", "=x,x,x", x, y);
   vector_store_unaligned(result, sum);
 }
 ```
@@ -167,8 +167,8 @@ u32 rotate(u32 value) @expression {
   asm(u32, "rol $0, $2", "=r,0,i", value, ROTATION);
 }
 
-vector f32[4] reverse(vector f32[4] a) @expression {
-  asm(vector f32[4], "shufps $0, $0, $2", "=x,0,i", a, 27);
+simd f32[4] reverse(simd f32[4] a) @expression {
+  asm(simd f32[4], "shufps $0, $0, $2", "=x,0,i", a, 27);
 }
 ```
 
@@ -289,9 +289,9 @@ The packed register widths and conservative feature requirements are:
 | `mask[64]` | 64 bits | AVX512F and AVX512BW |
 
 ```ult
-void masked_add(vector f32[16]* dst, mask[16]* active) @cpu("+avx512f") {
-  vector f32[16] a = *dst;
-  *dst = @pure asm(vector f32[16],
+void masked_add(simd f32[16]* dst, mask[16]* active) @cpu("+avx512f") {
+  simd f32[16] a = *dst;
+  *dst = @pure asm(simd f32[16],
     "vaddps $0 {$3} {z}, $1, $2", "=x,x,x,k", a, a, *active);
 }
 ```
@@ -462,8 +462,8 @@ u32 add(u32 a, u32 b) {
   return result;
 }
 
-vector f32[4] packed_add(vector f32[4] a, vector f32[4] b) {
-  vector f32[4] result = (vector f32[4])0.0;
+simd f32[4] packed_add(simd f32[4] a, simd f32[4] b) {
+  simd f32[4] result = (simd f32[4])0.0;
   @pure asm {
     fadd $dst.4s, $lhs.4s, $rhs.4s;
   } outputs(w dst: result) inputs(w lhs: a, w rhs: b);

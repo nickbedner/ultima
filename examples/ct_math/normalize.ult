@@ -1,1 +1,1 @@
-const vector f32[4] V={1.0,2.0,2.0,0.0}; const LENGTH=sqrt(dot(V,V)); const N=V/(vector f32[4])LENGTH; i64 main() { print((i32)LENGTH); print(all(N==V/(vector f32[4])3.0)); return 0; }
+const simd f32[4] V={1.0,2.0,2.0,0.0}; const LENGTH=sqrt(dot(V,V)); const N=V/(simd f32[4])LENGTH; i64 main() { print((i32)LENGTH); print(all(N==V/(simd f32[4])3.0)); return 0; }

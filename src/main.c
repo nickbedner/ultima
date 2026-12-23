@@ -44,6 +44,7 @@
 #include "compiler_pdb.h"
 #include "compiler_thinlto.h"
 #include "compiler_worker_live.h"
+#include "compiler_worker_ipc.h"
 
 #ifndef ULTIMA_CLANG_PATH
 #define ULTIMA_CLANG_PATH "C:\\LLVM-dev\\bin\\clang.exe"
@@ -2008,6 +2009,9 @@ internal LLVMValueRef codegen_vector_reduction(struct Codegen* cg, struct Ast* c
   }
   while (lanes > 1) {
     unsigned half = lanes / 2;
+    unsigned tail = lanes & 1;
+    LLVMValueRef last = tail ? LLVMBuildExtractElement(cg->builder, value,
+      LLVMConstInt(cg->i32, lanes - 1, false), "reduce.tail") : NULL;
     LLVMValueRef even[32], odd[32];
     for (unsigned i = 0; i < half; i++) {
       even[i] = LLVMConstInt(cg->i32, 2*i, false);
@@ -2049,7 +2053,19 @@ internal LLVMValueRef codegen_vector_reduction(struct Codegen* cg, struct Ast* c
         value = LLVMBuildSelect(cg->builder, choose, a, b, "reduce.extreme");
       }
     }
-    lanes = half;
+    if (tail) {
+      // Carry the unpaired lane forward unchanged; do not pad with an
+      // arithmetic identity (which could change signed zero or NaN behavior).
+      LLVMValueRef indices[33];
+      for (unsigned i = 0; i < half; i++)
+        indices[i] = LLVMConstInt(cg->i32, i, false);
+      indices[half] = LLVMGetUndef(cg->i32);
+      value = LLVMBuildShuffleVector(cg->builder, value, LLVMGetUndef(LLVMTypeOf(value)),
+        LLVMConstVector(indices, half + 1), "reduce.carry");
+      value = LLVMBuildInsertElement(cg->builder, value, last,
+        LLVMConstInt(cg->i32, half, false), "reduce.append");
+    }
+    lanes = half + tail;
   }
   LLVMValueRef result = LLVMBuildExtractElement(cg->builder, value, LLVMConstInt(cg->i32, 0, false), "reduce.result");
   return element == TYPE_BOOL ? LLVMBuildTrunc(cg->builder, result, cg->i1, "reduce.bool") : result;
@@ -3020,6 +3036,36 @@ internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
     case AST_BLOCK:
       codegen_block(cg, stmt);
       break;
+
+    case AST_SWITCH: {
+      LLVMValueRef selector = codegen_expr(cg, stmt->switch_stmt.selector, stmt->switch_stmt.type);
+      LLVMValueRef fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(cg->builder));
+      LLVMBasicBlockRef end = LLVMAppendBasicBlockInContext(cg->context, fn, "switch.end");
+      LLVMBasicBlockRef default_block = end;
+      struct Ast* list = stmt->switch_stmt.cases;
+      unsigned count = 0;
+      for (int i = 0; i < list->block.count; i++) {
+        if (list->block.statements[i]->switch_case.label) count++;
+        else default_block = LLVMAppendBasicBlockInContext(cg->context, fn, "switch.default");
+      }
+      LLVMValueRef dispatch = LLVMBuildSwitch(cg->builder, selector, default_block, count);
+      LLVMBasicBlockRef previous_break = cg->loop_break;
+      cg->loop_break = end;
+      for (int i = 0; i < list->block.count; i++) {
+        struct Ast* arm = list->block.statements[i];
+        LLVMBasicBlockRef block = default_block;
+        if (arm->switch_case.label) {
+          block = LLVMAppendBasicBlockInContext(cg->context, fn, "switch.case");
+          LLVMAddCase(dispatch, LLVMConstInt(LLVMTypeOf(selector), arm->switch_case.bits, false), block);
+        }
+        LLVMPositionBuilderAtEnd(cg->builder, block);
+        codegen_scoped_stmt(cg, arm->switch_case.body);
+        if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(cg->builder))) LLVMBuildBr(cg->builder, end);
+      }
+      cg->loop_break = previous_break;
+      LLVMPositionBuilderAtEnd(cg->builder, end);
+      if (!LLVMGetFirstUse(LLVMBasicBlockAsValue(end))) LLVMBuildUnreachable(cg->builder);
+    } break;
 
     case AST_WHILE: {
       LLVMValueRef fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(cg->builder));
@@ -4728,6 +4774,9 @@ internal int compile_request(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
+#if defined(__linux__) || defined(_WIN32)
+  if(argc>1&&!strcmp(argv[1],"--worker-ipc"))return compiler_worker_ipc_run(argc,argv,compile_request);
+#endif
   if(argc>1&&!strcmp(argv[1],"--worker-live"))return compiler_worker_live_run(argc,argv,compile_request);
   if (argc>1 && !strcmp(argv[1],"--worker-batch"))
     return compiler_worker_run(argc,argv,compile_request);

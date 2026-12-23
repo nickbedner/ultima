@@ -1,1 +1,1 @@
-void f(f32* p) { vector f32[8] a=vector_load_unaligned(p,8); vector f32[8] b=asm(vector f32[8],"vaddps $0, $0, $0","=x,0",a); vector_store_unaligned(p,b); }
+void f(f32* p) { simd f32[8] a=vector_load_unaligned(p,8); simd f32[8] b=asm(simd f32[8],"vaddps $0, $0, $0","=x,0",a); vector_store_unaligned(p,b); }

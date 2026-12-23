@@ -1,0 +1,36 @@
+enum State : u8 { MENU, GAME }
+global i32 calls = 0;
+i32 select_value() { calls++; return -2; }
+i32 classify(State state) {
+  switch (state) {
+    case State.MENU: return 10;
+    case State.GAME: return 20;
+    default: return 30;
+  }
+}
+i32 calculate(i32 n) {
+  i32 result = 0;
+  for (i32 i=0; i<4; i++) {
+    switch (i) {
+      case 0: continue;
+      case 1: result += n; break;
+      default: result += i;
+    }
+  }
+  return result;
+}
+const VALUE = calculate(10);
+i64 main() {
+  switch (select_value()) {
+    case -2: print(1);
+    case 3: print(2);
+    default: print(3);
+  }
+  print(calls);
+  print(classify(State.GAME));
+  print(calculate(10));
+  print(VALUE);
+  switch (5) { case 4: print(99); }
+  switch (5) { default: print(4); case 5: print(5); }
+  return 0;
+}

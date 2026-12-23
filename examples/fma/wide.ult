@@ -1,1 +1,1 @@
-i64 main() { vector f64[8] a = (vector f64[8])2.0; vector f64[8] b = (vector f64[8])3.0; vector f64[8] c = (vector f64[8])4.0; vector f64[8] result = fma(a,b,c); print(all(result == (vector f64[8])10.0)); return 0; }
+i64 main() { simd f64[8] a = (simd f64[8])2.0; simd f64[8] b = (simd f64[8])3.0; simd f64[8] c = (simd f64[8])4.0; simd f64[8] result = fma(a,b,c); print(all(result == (simd f64[8])10.0)); return 0; }

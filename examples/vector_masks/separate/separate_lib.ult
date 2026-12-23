@@ -1,3 +1,3 @@
 include "shared.hult";
-mask[4] above(vector i32[4] a, vector i32[4] b) @expression { a > b; }
-vector i32[4] choose(mask[4] m, vector i32[4] a, vector i32[4] b) @expression { select(m, a, b); }
+mask[4] above(simd i32[4] a, simd i32[4] b) @expression { a > b; }
+simd i32[4] choose(mask[4] m, simd i32[4] a, simd i32[4] b) @expression { select(m, a, b); }

@@ -1,5 +1,5 @@
-i64 main() { vector f32[4] a = {0.0, 1.0, -1.0, 0.0}; vector f32[4] b = {0.0, 0.0, 0.0, -1.0};
-vector f32[4] c = a / b; vector f32[4] zero = (vector f32[4])0.0;
+i64 main() { simd f32[4] a = {0.0, 1.0, -1.0, 0.0}; simd f32[4] b = {0.0, 0.0, 0.0, -1.0};
+simd f32[4] c = a / b; simd f32[4] zero = (simd f32[4])0.0;
 mask[4] m = c == zero; print(m[0]); print(m[3]);
 m = c != zero; print(m[0]); print(m[3]);
 m = c > zero; print(m[0]); print(m[1]); print(m[2]);

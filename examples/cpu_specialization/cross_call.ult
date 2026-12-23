@@ -1,1 +1,1 @@
-vector f32[8] helper() { return (vector f32[8])1.0; } void f() @cpu("+avx2") { vector f32[8] x = helper(); } i64 main() { return 0; }
+simd f32[8] helper() { return (simd f32[8])1.0; } void f() @cpu("+avx2") { simd f32[8] x = helper(); } i64 main() { return 0; }

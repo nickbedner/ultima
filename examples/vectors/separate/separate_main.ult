@@ -1,2 +1,2 @@
 include "vector.hult";
-i64 main() { vector i32[4] a = {1, 2, 3, 20}; vector i32[4] b = {4, 5, 6, 22}; vector i32[4] c = sum(a, b); print(c[3]); return 0; }
+i64 main() { simd i32[4] a = {1, 2, 3, 20}; simd i32[4] b = {4, 5, 6, 22}; simd i32[4] c = sum(a, b); print(c[3]); return 0; }

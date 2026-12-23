@@ -12,6 +12,9 @@
 struct CompilerArenaBlock {
   struct CompilerArenaBlock* next;
   size_t size, used;
+  // Upper bound of bytes exposed before a rewind. Beyond this point, all
+  // unallocated storage is still zero from the original OS mapping.
+  size_t dirty_end;
   max_align_t alignment;
 };
 
@@ -51,7 +54,12 @@ void* compiler_arena_alloc(struct CompilerArena* arena, size_t bytes, b8 clear) 
     // smaller suitable one exists. The spare list has a bounded capacity.
     struct CompilerArenaBlock** best = NULL;
     for (struct CompilerArenaBlock** at = &arena->spare; *at; at = &(*at)->next) {
-      if ((*at)->size >= size && (!best || (*at)->size < (*best)->size)) best = at;
+      if ((*at)->size >= size && (!best || (*at)->size < (*best)->size)) {
+        best = at;
+        // No block can be smaller than either the request or the minimum
+        // mapping size. Avoid scanning the rest of the spare list on a hit.
+        if ((*at)->size == size || (*at)->size == 65536) break;
+      }
     }
     if (best) {
       block = *best;
@@ -72,6 +80,7 @@ void* compiler_arena_alloc(struct CompilerArena* arena, size_t bytes, b8 clear) 
       block = memory;
 #endif
       block->size = size;
+      block->dirty_end = sizeof(*block);
       if (arena->stats) {
         struct CompilerArenaStats* s = arena->stats;
         s->blocks++; s->mapped_bytes += size; s->live_bytes += size;
@@ -82,9 +91,15 @@ void* compiler_arena_alloc(struct CompilerArena* arena, size_t bytes, b8 clear) 
     block->used = sizeof(*block);
     arena->block = block;
   }
-  void* data = (unsigned char*)block + block->used;
-  block->used += needed;
-  if (clear) memset(data, 0, bytes);
+  size_t start = block->used;
+  void* data = (unsigned char*)block + start;
+  block->used = start + needed;
+  // mmap/VirtualAlloc provide zero-filled fresh pages. Only clear the
+  // intersection with storage that may have been written before a rewind.
+  if (clear && start < block->dirty_end) {
+    size_t dirty = block->dirty_end - start;
+    memset(data, 0, bytes < dirty ? bytes : dirty);
+  }
   if (arena->stats) {
     arena->stats->allocations++;
     arena->stats->requested_bytes += bytes;
@@ -108,13 +123,18 @@ void compiler_arena_rewind(struct CompilerArena* arena, struct CompilerArenaMark
     struct CompilerArenaBlock* block = arena->block;
     arena->block = block->next;
     if (block->size <= ARENA_SPARE_LIMIT - arena->spare_bytes) {
+      if (block->dirty_end < block->used) block->dirty_end = block->used;
       block->used = sizeof(*block);
       block->next = arena->spare;
       arena->spare = block;
       arena->spare_bytes += block->size;
     } else arena_release_block(arena, block);
   }
-  if (arena->block) arena->block->used = mark.used;
+  if (arena->block) {
+    struct CompilerArenaBlock* block = arena->block;
+    if (block->dirty_end < block->used) block->dirty_end = block->used;
+    block->used = mark.used;
+  }
   if (arena->stats) arena->stats->rewinds++;
 }
 

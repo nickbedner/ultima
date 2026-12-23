@@ -1,1 +1,1 @@
-i64 main() { vector u8[4] a = {1,2,3,4}; u64 result = reduce_add(a); print(result); return 0; }
+i64 main() { simd u8[4] a = {1,2,3,4}; u64 result = reduce_add(a); print(result); return 0; }

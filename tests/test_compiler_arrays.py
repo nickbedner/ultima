@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory(prefix='ultima-arrays-') as directory:
         a = run('u32 id(u32 x) { return x; }\nvoid empty() {}\n' +
                 '\n'.join(f'u32 fn_{i}() {{ return id(id({i})); }}' for i in range(80)) + '\ni64 main() { return 0; }')
         assert a['parser_arrays']['requested_bytes'] < 4096, a
-        assert a['parser_arrays']['blocks'] == a['parser_builders']['blocks'] == 1, a
+        assert a['parser_arrays']['blocks'] == 1 and a['parser_builders']['blocks'] == 0, a
         assert a['parser_builders']['rewinds'] > 200, a
     elif case == 'calls':
         params = ', '.join(f'u32 a{i}' for i in range(32))

@@ -10,6 +10,7 @@
 #include <unistd.h>
 #include <sys/wait.h>
 #include "compiler_worker_live.h"
+#include "compiler_worker_ipc.h"
 #ifndef TEST_CLANG
 #define TEST_CLANG "/usr/bin/clang"
 #endif
@@ -72,6 +73,9 @@ static int compile_fixture(int argc,char** argv) {
 }
 
 int main(int argc,char** argv) {
+#ifdef __linux__
+  if(argc>1&&!strcmp(argv[1],"--worker-ipc"))return compiler_worker_ipc_run(argc,argv,compile_fixture);
+#endif
   if(argc>1&&!strcmp(argv[1],"--worker-live"))return compiler_worker_live_run(argc,argv,compile_fixture);
   if(argc>1&&!strcmp(argv[1],"--worker-batch"))return compiler_worker_run(argc,argv,compile_fixture);
   return compile_fixture(argc,argv);

@@ -1,1 +1,1 @@
-const vector i32[4] A = {1,2,3,4}; vector i32[4] invalid() { vector i32[4] a = {1,2,3,4}; i32 i = 5; a[i]=0; return a; } const X = select(A==A,A,invalid()); i64 main() {  return 0; }
+const simd i32[4] A = {1,2,3,4}; simd i32[4] invalid() { simd i32[4] a = {1,2,3,4}; i32 i = 5; a[i]=0; return a; } const X = select(A==A,A,invalid()); i64 main() {  return 0; }

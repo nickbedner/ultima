@@ -1,11 +1,11 @@
 struct packet alias packet {
-  vector i32[4] lanes;
+  simd i32[4] lanes;
 }
 global packet stored = {{1, 2, 3, 4}};
-global vector i32[4][2] values = {{5, 6, 7, 8}, {9, 10, 11, 12}};
-thread_local vector i32[4] local = {13, 14, 15, 16};
+global simd i32[4][2] values = {{5, 6, 7, 8}, {9, 10, 11, 12}};
+thread_local simd i32[4] local = {13, 14, 15, 16};
 i64 main() {
-  vector i32[4]* ptr = &stored.lanes;
+  simd i32[4]* ptr = &stored.lanes;
   print(ptr[0][2]);
   ptr[0][2] = 30;
   print(stored.lanes[2]);

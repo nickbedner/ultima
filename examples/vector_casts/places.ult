@@ -1,9 +1,9 @@
-struct packet alias packet { vector i32[4] lanes; }
+struct packet alias packet { simd i32[4] lanes; }
 i64 main() {
   packet a = {{1, 2, 3, 4}};
-  vector i32[4]* ptr = &a.lanes;
-  vector f32[4] b = (vector f32[4])*ptr;
-  a.lanes = (vector i32[4])b;
+  simd i32[4]* ptr = &a.lanes;
+  simd f32[4] b = (simd f32[4])*ptr;
+  a.lanes = (simd i32[4])b;
   print(a.lanes[3]);
   return 0;
 }

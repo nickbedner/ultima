@@ -1,1 +1,1 @@
-i64 main() { vector u32[4] v = {1,2,3,4294967295}; i64 n = 33; vector u32[4] a = rotate_left(v,n); vector u32[4] b = rotate_right(a,n); for (i32 i = 0; i < 4; i++) { print(a[i]); print(b[i]); } return 0; }
+i64 main() { simd u32[4] v = {1,2,3,4294967295}; i64 n = 33; simd u32[4] a = rotate_left(v,n); simd u32[4] b = rotate_right(a,n); for (i32 i = 0; i < 4; i++) { print(a[i]); print(b[i]); } return 0; }

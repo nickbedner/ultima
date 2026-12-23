@@ -1,1 +1,1 @@
-i64 main() { vector f32[8] a=(vector f32[8])0.0; asm { nop; } outputs(w dst:a); return 0; }
+i64 main() { simd f32[8] a=(simd f32[8])0.0; asm { nop; } outputs(w dst:a); return 0; }

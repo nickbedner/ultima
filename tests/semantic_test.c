@@ -1,5 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
 
 #include "parser.h"
 #include "semantic.h"
@@ -20,8 +22,8 @@ static void check_program(const char* source, b8 expected) {
 static void arena_lifetime(b8 reject) {
   struct Parser parser;
   parser_init(&parser, reject
-    ? "const vector u32[4] V = {1,2,3,4}; i64 main() { print(missing); return 0; }"
-    : "const vector u32[4] V = {1,2,3,4}; i64 main() { print(V[3]); return 0; }");
+    ? "const simd u32[4] V = {1,2,3,4}; i64 main() { print(missing); return 0; }"
+    : "const simd u32[4] V = {1,2,3,4}; i64 main() { print(V[3]); return 0; }");
   struct Ast* program = parse_program(&parser);
   struct CompilerArenaStats stats = {0}, scratch_stats = {0};
   struct CompilerArena storage = {.stats = &stats};
@@ -48,7 +50,7 @@ static void frame_lifetime(b8 reject) {
   struct Parser parser;
   parser_init(&parser, reject
     ? "i32 f(i32 n) { return f(n); } const V = f(1); i64 main() { return 0; }"
-    : "vector u32[4] f(u32 n) { if (n == 0) return (vector u32[4])1; return f(n - 1) + (vector u32[4])1; } const V = f(12); i64 main() { return 0; }");
+    : "simd u32[4] f(u32 n) { if (n == 0) return (simd u32[4])1; return f(n - 1) + (simd u32[4])1; } const V = f(12); i64 main() { return 0; }");
   struct Ast* program = parse_program(&parser);
   struct CompilerArenaStats frames = {0};
   struct SemanticScratch scratch = {0};
@@ -185,7 +187,157 @@ static void member_ordinals(void) {
   parser_dispose(&parser);
 }
 
+// Exercise cache hits across shadowing, scope removal, slot reuse, global
+// collection, and isolated compile-time calls. Check actual folded values.
+static void binding_cache(void) {
+  const char* source =
+    "const BASE = (u32)10; "
+    "u32 read() { return BASE; } "
+    "u32 run(u32 BASE) { "
+      "u32 a=0; u32 b=0; u32 c=0; u32 d=0; u32 e=0; u32 f=0; u32 g=0; u32 h=0; "
+      "u32 sum=BASE+BASE; "
+      "{ u32 BASE=3; sum += BASE+BASE; BASE+=1; sum+=BASE; } "
+      "{ u32 BASE=5; sum += BASE+BASE; } "
+      "return sum+BASE+read(); } "
+    "const VALUE=run(7); "
+    "const BEFORE=OS_LINUX; const OS_LINUX=(u32)31; const AFTER=OS_LINUX; "
+    "i64 main() { u32 value=VALUE; { bool value=true; if(value) print(1); } "
+      "value+=1; print(value); return 0; }";
+  struct Parser parser;
+  parser_init(&parser, source);
+  struct Ast* program = parse_program(&parser);
+  struct CompilerArena storage = {0};
+  assert(semantic_analyze(program, &storage));
+  struct Ast* decl = program->function.program->globals;
+  assert(decl->var_decl.value->comptime.bits == 10);
+  decl=decl->storage_next;
+  assert(decl->var_decl.value->kind == AST_COMPTIME_VALUE);
+  assert(decl->var_decl.value->comptime.bits == 51);
+  decl=decl->storage_next;
+  assert(decl->var_decl.value->comptime.bits == 2);
+  decl=decl->storage_next->storage_next;
+  assert(decl->var_decl.value->comptime.bits == 31);
+  compiler_arena_dispose(&storage);
+  parser_dispose(&parser);
+  check_program("i64 main() { u32 a=1; print(a); { bool a=true; print(a); } a+=1; return 0; }", TRUE);
+  check_program("i64 main() { { u32 gone=1; print(gone); } print(gone); return 0; }", FALSE);
+  check_program("i64 main() { u32 a=1; print(a); { bool a=true; a+=1; } return 0; }", FALSE);
+  check_program("u32 child() { return caller; } u32 parent() { u32 caller=1; return child(); } const V=parent(); i64 main(){return 0;}", FALSE);
+  check_program("i64 main() { bool OS_LINUX=true; if(OS_LINUX) print(1); return 0; }", TRUE);
+  check_program("i64 main() { bool ARCH_X64=true; if(ARCH_X64) print(1); return 0; }", TRUE);
+}
+
+// Reparse before each timed sample: semantic analysis lowers the AST in place.
+// Time only semantic analysis, not lexer/parser or arena disposal.
+static void binding_benchmark(unsigned rounds, b8 wide) {
+  const unsigned statements=12000;
+  const char* narrow="i64 main() { u32 a=1; u32 b=2; u32 sum=0; ";
+  const char* line="sum += a*b + a+b; ";
+  const char* suffix="return 0; }";
+  size_t capacity=4096 + statements*strlen(line);
+  char* source=malloc(capacity);
+  if (!source) exit(1);
+  size_t used=(size_t)snprintf(source, capacity, "%s", narrow);
+  if(wide) for(unsigned i=0;i<96;i++)
+    used+=(size_t)snprintf(source+used, capacity-used, "u32 local%u=%u; ",i,i);
+  for(unsigned i=0;i<statements;i++) {
+    memcpy(source+used,line,strlen(line)); used+=strlen(line);
+  }
+  memcpy(source+used,suffix,strlen(suffix)+1); used+=strlen(suffix);
+  double elapsed=0;
+  for(unsigned i=0;i<rounds;i++) {
+    struct Parser parser;
+    parser_init(&parser,source);
+    struct Ast* program=parse_program(&parser);
+    struct CompilerArena storage={0};
+    clock_t start=clock();
+    b8 valid=semantic_analyze(program,&storage);
+    elapsed+=(double)(clock()-start)/CLOCKS_PER_SEC;
+    if(!valid) exit(1);
+    compiler_arena_dispose(&storage); parser_dispose(&parser);
+  }
+  printf("semantic %s: %.3f MiB/s (%.6f s, %u rounds)\n",wide?"wide":"narrow",(double)used*rounds/(1024.0*1024.0*elapsed),elapsed,rounds);
+  free(source);
+}
+
+static void switch_cases(void) {
+  check_program("i32 f(i8 n) { switch(n) { case -128: return 1; default: return 2; } } i64 main() { return 0; }", TRUE);
+  check_program("enum E:u8 { A, B } i32 f(E n) { switch(n) { case E.A: return 1; case E.B: return 2; default: return 3; } } i64 main(){return 0;}", TRUE);
+  check_program("i64 main(){ i32 x=1; switch(x){case 1:i32 n=2; break; default:i32 n=3; print(n);} switch(x){} return 0;}", TRUE);
+  check_program("i64 main(){ i32 x=1; while(x<4){switch(x){case 1:x++;continue; case 2:break; default:while(x<4){break;}} x++;}return 0;}", TRUE);
+  check_program("i64 main(){ u64 x=18446744073709551615; switch(x){case 18446744073709551615:break; case 0:break;}return 0;}", TRUE);
+  check_program("i64 main(){i32 x=1; const i32 K=1; switch(x){case K:break; case 1:break;}return 0;}", FALSE);
+  check_program("i64 main(){i8 x=1; switch(x){case 128:break;}return 0;}", FALSE);
+  check_program("i64 main(){i32 x=1; switch(x){case x:break;}return 0;}", FALSE);
+  check_program("i64 main(){switch(true){case 1:break;}return 0;}", FALSE);
+  check_program("i64 main(){switch(1){case 1:i32 x=1; default:print(x);}return 0;}", FALSE);
+  check_program("i32 f(i32 x){switch(x){case 1:return 1;}} i64 main(){return 0;}", FALSE);
+  check_program("i32 f(i32 x){switch(x){case 1:break;return 1;default:return 2;}} i64 main(){return 0;}", FALSE);
+  check_program("enum E:u8 { A, B } enum F:u8 { A } i64 main(){E x=E.A;switch(x){case F.A:break;}return 0;}", FALSE);
+  struct Parser parser;
+  parser_init(&parser, "i32 f(i32 n){i32 r=0; for(i32 i=0;i<4;i++){switch(i){case 0:continue;case 1:r+=n;break;default:r+=i;}}return r;} const V=f(10); i64 main(){return 0;}");
+  struct CompilerArena storage = {0};
+  struct Ast* program = parse_program(&parser);
+  assert(semantic_analyze(program, &storage));
+  assert(program->function.program->globals->var_decl.value->comptime.bits == 15);
+  compiler_arena_dispose(&storage);
+  parser_dispose(&parser);
+}
+
+static void simd_keyword(void) {
+  check_program(
+    "simd f32[4] add(simd f32[4] a, simd f32[4] b) { return a+b; } "
+    "const simd f32[4] V = {1.0,2.0,3.0,4.0}; "
+    "const W = add(V,V); "
+    "i64 main() { simd f32[4] v=add(V,W); print(v[2]); return 0; }", TRUE);
+  check_program(
+    "struct vec3 alias vec3 { f32 x,y,z; } "
+    "i64 main() { vec3 p={1.0,2.0,3.0}; i32 vector=1; print(p.x); print(vector); return 0; }", TRUE);
+}
+
+static void simd_three(void) {
+  struct Parser parser;
+  parser_init(&parser,
+    "bool verify() { "
+    "simd i32[3] a={2,4,9}; simd i32[3] b={1,2,3}; "
+    "simd i32[3] c=a+b; mask[3] m=a>b; "
+    "simd i32[3] r=shuffle(c,2,0,1); "
+    "mask[3] tail={false,false,true}; mask[3] not_tail=!tail; "
+    "simd f32[3] f={1.0,2.0,4.0}; simd f32[3] z={0.0,0.0,0.0}; "
+    "simd f32[3] neg={1.0,1.0,-1.0}; simd f32[3] signed_z=z/neg; "
+    "simd f32[3] nan=z/z; simd f32[3] last_nan={1.0,2.0,nan[2]}; "
+    "return c[2]==12 && r[0]==12 && r[2]==6 && all(m) && any(tail) && !all(not_tail) "
+    "&& reduce_add(a)==15 && dot(a,b)==37 && reduce_min(a)==2 && reduce_max(a)==9 "
+    "&& reduce_add(f)==7.0 && dot(f,f)==21.0 && 1.0/reduce_min(signed_z)<0.0 "
+    "&& reduce_max(last_nan)!=reduce_max(last_nan); } "
+    "const VERIFIED=verify(); i64 main(){return 0;}");
+  struct CompilerArena storage = {0};
+  struct Ast* program = parse_program(&parser);
+  assert(semantic_analyze(program, &storage));
+  assert(program->function.program->globals->var_decl.value->comptime.bits == 1);
+  compiler_arena_dispose(&storage);
+  parser_dispose(&parser);
+  check_program("i64 main(){simd i32[3] v={1,2,3}; print(v[3]);return 0;}", FALSE);
+  check_program("i64 main(){i32[2] a={1,2}; simd i32[3] v=vector_load_unaligned(a,3);return 0;}", FALSE);
+  check_program("i64 main(){simd i32[3] v={1,2,3}; i32[2] a={0,0}; vector_store_unaligned(a,v);return 0;}", FALSE);
+  check_program("i64 main(){simd f64[3] v={1.0,2.0,3.0}; simd f64[3] w=shuffle(v,2,1,0); print(w[0]);return 0;}", TRUE);
+  check_program("i64 main(){simd i32[3] v={1,2,3}; simd i32[4] w={1,2,3,4}; v=v+w;return 0;}", FALSE);
+}
+
 int main(int argc, char** argv) {
+  if (argc > 1 && strcmp(argv[1], "simd_three") == 0) { simd_three(); return 0; }
+  if (argc > 1 && strcmp(argv[1], "simd") == 0) { simd_keyword(); return 0; }
+  if (argc > 1 && strcmp(argv[1], "switch") == 0) { switch_cases(); return 0; }
+  if (argc > 1 && strcmp(argv[1], "bindings") == 0) {
+    binding_cache();
+    return 0;
+  }
+  if (argc > 1 && strcmp(argv[1], "--benchmark-bindings") == 0) {
+    unsigned rounds=argc>2?(unsigned)strtoul(argv[2],NULL,10):20;
+    if (!rounds || rounds>10000) return 1;
+    binding_benchmark(rounds,argc>3 && strcmp(argv[3],"wide")==0);
+    return 0;
+  }
   if (argc > 1 && strcmp(argv[1], "member_ordinals") == 0) {
     member_ordinals();
     return 0;

@@ -1,3 +1,3 @@
 global i32 calls = 0;
-vector i32[4] make(i32 id) { calls = calls * 10 + id; return (vector i32[4])id; }
-i64 main() { vector i32[4] a = shuffle(make(1),make(2),0,4,3,7); print(calls); print(a[0]); print(a[1]); vector i32[2] b = shuffle(make(3),0,0); print(calls); print(b[1]); return 0; }
+simd i32[4] make(i32 id) { calls = calls * 10 + id; return (simd i32[4])id; }
+i64 main() { simd i32[4] a = shuffle(make(1),make(2),0,4,3,7); print(calls); print(a[0]); print(a[1]); simd i32[2] b = shuffle(make(3),0,0); print(calls); print(b[1]); return 0; }

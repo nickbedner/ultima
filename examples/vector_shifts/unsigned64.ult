@@ -1,1 +1,1 @@
-i64 main() { vector u64[2] a = {1,1}; vector u64[2] b = a << 63; print(b[0]); b = b >> 63; print(b[1]); return 0; }
+i64 main() { simd u64[2] a = {1,1}; simd u64[2] b = a << 63; print(b[0]); b = b >> 63; print(b[1]); return 0; }

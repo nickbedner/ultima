@@ -1,1 +1,1 @@
-i64 main() { vector f32[8] a=(vector f32[8])1.0; vector f32[8] b=@pure asm(vector f32[8],"vaddps $0, $1, $1","=x,x",a); return 0; }
+i64 main() { simd f32[8] a=(simd f32[8])1.0; simd f32[8] b=@pure asm(simd f32[8],"vaddps $0, $1, $1","=x,x",a); return 0; }

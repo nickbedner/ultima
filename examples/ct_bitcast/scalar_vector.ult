@@ -1,1 +1,1 @@
-const u64 B=9223372036854775809; const V=bitcast(vector f32[2],B); const R=bitcast(u64,V); i64 main() { u64 b=B; print(R); print(bitcast(u64,V)); print(all(bitcast(vector u32[2],V)==bitcast(vector u32[2],b))); return 0; }
+const u64 B=9223372036854775809; const V=bitcast(simd f32[2],B); const R=bitcast(u64,V); i64 main() { u64 b=B; print(R); print(bitcast(u64,V)); print(all(bitcast(simd u32[2],V)==bitcast(simd u32[2],b))); return 0; }

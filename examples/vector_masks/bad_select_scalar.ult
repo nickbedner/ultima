@@ -1,1 +1,1 @@
-i64 main() { vector i32[4] a = {1,2,3,4}; mask[4] m = a > a; i32 b = select(m, 1, 2); return 0; }
+i64 main() { simd i32[4] a = {1,2,3,4}; mask[4] m = a > a; i32 b = select(m, 1, 2); return 0; }

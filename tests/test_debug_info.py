@@ -301,7 +301,7 @@ i64 main() {
   return 0;
 }
 """,
-            'partial_composite': """struct debug_partial alias debug_partial { u32 field_before; vector u32[4] hidden_vector; u32 field_after; }
+            'partial_composite': """struct debug_partial alias debug_partial { u32 field_before; simd u32[4] hidden_vector; u32 field_after; }
 i64 main() {
   debug_partial partial_value = {1, {0, 0, 0, 0}, 42};
   print(partial_value.field_after);
@@ -487,10 +487,11 @@ i64 main() {
         import re
         programs = {
             'simd_vectors': """i64 main() {
-  vector i8[2] tiny_vector = {1, 2};
-  vector u32[4] integer_vector = {42, 2, 3, 4};
-  vector f32[8] float_vector = (vector f32[8])1.0;
-  vector f64[8] wide_vector = (vector f64[8])2.0;
+  simd i8[2] tiny_vector = {1, 2};
+  simd u32[4] integer_vector = {42, 2, 3, 4};
+  simd f32[3] three_vector = {1.0, 2.0, 3.0};
+  simd f32[8] float_vector = (simd f32[8])1.0;
+  simd f64[8] wide_vector = (simd f64[8])2.0;
   print(integer_vector[0]);
   return 0;
 }
@@ -498,36 +499,37 @@ i64 main() {
             'simd_masks': """i64 main() {
   mask[2] short_mask = {true, false};
   mask[4] four_mask = {true, false, true, false};
+  mask[3] three_mask = {true, false, true};
   mask[8] eight_mask = {true, false, true, false, true, false, true, false};
   mask[16] sixteen_mask = {MASK16};
   mask[32] thirtytwo_mask = {MASK32};
   mask[64] sixtyfour_mask = {MASK64};
-  if (short_mask[0] && four_mask[2] && eight_mask[4] && sixteen_mask[0] && thirtytwo_mask[0] && sixtyfour_mask[0]) print(42);
+  if (short_mask[0] && three_mask[2] && four_mask[2] && eight_mask[4] && sixteen_mask[0] && thirtytwo_mask[0] && sixtyfour_mask[0]) print(42);
   return 0;
 }
 """,
-            'simd_shapes': """struct debug_packet alias debug_packet { u8 tag; vector u32[4] vector_field; mask[4] mask_field; u32 tail; }
+            'simd_shapes': """struct debug_packet alias debug_packet { u8 tag; simd u32[4] vector_field; mask[4] mask_field; u32 tail; }
 i64 main() {
   debug_packet packet_value = {1, {42, 2, 3, 4}, {true, false, true, false}, 7};
-  vector u32[4]* vector_pointer = &packet_value.vector_field;
+  simd u32[4]* vector_pointer = &packet_value.vector_field;
   mask[4]* mask_pointer = &packet_value.mask_field;
-  vector u32[4][2] vector_array = {{1, 2, 3, 4}, {5, 6, 7, 8}};
+  simd u32[4][2] vector_array = {{1, 2, 3, 4}, {5, 6, 7, 8}};
   mask[4][2] mask_array = {{true, false, true, false}, {false, true, false, true}};
   print(vector_pointer[0][0]);
   return 0;
 }
 """,
-            'simd_signatures': """vector u32[4] identity_vector(vector u32[4] incoming_vector) @noinline { return incoming_vector; }
+            'simd_signatures': """simd u32[4] identity_vector(simd u32[4] incoming_vector) @noinline { return incoming_vector; }
 mask[4] identity_mask(mask[4] incoming_mask) @noinline { return incoming_mask; }
-u32 read_buffer(vector u32[4][2] borrowed_vectors, mask[4][] borrowed_masks) {
+u32 read_buffer(simd u32[4][2] borrowed_vectors, mask[4][] borrowed_masks) {
   if (borrowed_masks[0][0]) return borrowed_vectors[0][0];
   return 0;
 }
 i64 main() {
-  vector u32[4] result_vector = identity_vector((vector u32[4])42);
+  simd u32[4] result_vector = identity_vector((simd u32[4])42);
   mask[4] initial_mask = {true, false, true, false};
   mask[4] result_mask = identity_mask(initial_mask);
-  vector u32[4][2] values = result_vector;
+  simd u32[4][2] values = result_vector;
   mask[4][2] masks = result_mask;
   print(read_buffer(values, masks));
   return 0;
@@ -537,8 +539,8 @@ i64 main() {
         for lanes in (16, 32, 64):
             programs['simd_masks'] = programs['simd_masks'].replace('MASK' + str(lanes), ', '.join('true' if j % 2 == 0 else 'false' for j in range(lanes)))
         expected = {
-            'simd_vectors': ('tiny_vector', 'integer_vector', 'float_vector', 'wide_vector'),
-            'simd_masks': ('short_mask', 'four_mask', 'eight_mask', 'sixteen_mask', 'thirtytwo_mask', 'sixtyfour_mask'),
+            'simd_vectors': ('tiny_vector', 'integer_vector', 'three_vector', 'float_vector', 'wide_vector'),
+            'simd_masks': ('short_mask', 'three_mask', 'four_mask', 'eight_mask', 'sixteen_mask', 'thirtytwo_mask', 'sixtyfour_mask'),
             'simd_shapes': ('debug_packet', 'vector_field', 'mask_field', 'vector_pointer', 'mask_pointer', 'vector_array', 'mask_array'),
             'simd_signatures': ('incoming_vector', 'incoming_mask', 'borrowed_vectors', 'borrowed_masks', 'result_vector', 'result_mask'),
         }[case]
@@ -553,7 +555,7 @@ i64 main() {
             if case == 'simd_masks':
                 assert 'DW_AT_GNU_vector' not in info, info
                 assert '(boolean)' in info, info
-                for lanes in (2, 4, 8, 16, 32, 64):
+                for lanes in (2, 3, 4, 8, 16, 32, 64):
                     assert re.search(r'DW_AT_count\s*:\s*' + str(lanes) + r'\s*$', info, re.M) or re.search(r'DW_AT_upper_bound\s*:\s*' + str(lanes-1) + r'\s*$', info, re.M), info
             else:
                 assert 'DW_AT_GNU_vector' in info, info
@@ -619,7 +621,7 @@ global u32 scalar_storage = 42;
 global u32* raw_storage = &scalar_storage;
 global debug_state state_storage = debug_state.READY;
 global debug_fn handler_storage = identity;
-global vector u32[4] vector_storage = {1, 2, 3, 4};
+global simd u32[4] vector_storage = {1, 2, 3, 4};
 global mask[4] mask_storage = {true, false, true, false};
 i64 main() {
   print(pair_storage.first + pair_storage.second);
@@ -727,7 +729,7 @@ i64 main() { print((i32)DEBUG_STATE); return 0; }
 """,
             'constant_no_storage': """const u64 DEBUG_UNUSED = 123456;
 const f64 DEBUG_UNUSED_FLOAT = 1.5;
-const vector u32[4] DEBUG_UNUSED_VECTOR = {1, 2, 3, 4};
+const simd u32[4] DEBUG_UNUSED_VECTOR = {1, 2, 3, 4};
 i64 main() { const u32 debug_unused_local = 99; return 0; }
 """,
         }

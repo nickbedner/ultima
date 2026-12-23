@@ -2,162 +2,248 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-Ultima is a WIP language designed for system/game programming with an emphasis on performance, control flow, simplicity, and fast compile times
+Ultima is a work-in-progress systems programming language for game engines, graphics, physics, and other performance-sensitive software. It emphasizes explicit memory control, expressive control flow, data-oriented programming, simplicity, and fast compilation.
 
-## Getting Started
+Ultima combines C-style systems programming with native SIMD, compile-time execution, and an LLVM backend targeting native x86-64 and ARM64 code. The language is under active development; the examples in **Language today** describe implemented features, while **Planned language features** describes the design direction, not yet-supported syntax.
 
-Build with CMake<br/>
+## Getting started
 
-For fast development compilation, use `-Odev`. For native code optimization, use `-O0`, `-O1`, `-O2`, `-O3`, `-Os`, or `-Oz`. Existing builds without a flag keep the previous behavior. See [Optimization levels](docs/optimization.md).
+Build with CMake, a C23-capable Clang toolchain, and an LLVM installation exposing the `LLVM-C` CMake target. Install the native linker and use LLD for the supported LTO and incremental linker-dependency paths. Set `LLVM_DIR` to the directory containing `LLVMConfig.cmake`. The supplied Windows presets contain local toolchain paths; adjust them for your installation.
 
-Use `UltimaBuild -Odev -j 8 --object-cache build/object-cache -o game.exe main.ult physics.ult` for parallel multi-unit executable builds. See [Native parallel builds](docs/parallel-build.md), including optional [incremental linking](docs/parallel-build.md#incremental-linking). For optional full link-time optimization, use `UltimaBuild -O3 --lto -j 8 -o game.exe main.ult physics.ult`. For scalable release optimization, replace `--lto` with `--lto=thin` and optionally add `--thinlto-cache build/backend-cache`. See [LTO](docs/lto.md) for toolchain requirements and restrictions. For execution-guided release optimization, see [Profile-guided optimization](docs/pgo.md) (`--profile-generate` and `--profile-use`, optionally with full LTO or ThinLTO and incremental object/link caching).
-
-For optional native source line tables and scalar, pointer, array, structure, union, enum, callback, SIMD vector, mask, static-duration variable debugging, and scalar constant descriptions, use `Ultima -g -O0 -c math.ult -o math.obj`. Windows `-g` executable builds automatically emit a companion PDB using Clang/LLD. See [Native debug information](docs/debug-info.md) for platform-specific linking and current limits. For optimized debugging, use `UltimaBuild -g -O3 --lto=thin -o game.exe main.ult physics.ult` (or full `--lto`). The VS Code extension now offers an Ultima native launch configuration (F5); see [VS Code debugging](editors/vscode/README.md#debug-ultima-programs).
-
-### Influences
-
-C - Base of language, many C pragma optimizations core part of Ultima<br>
-C++ - Strings, cross platform threading, attirbutes<br>
-D - Array slices, variant, attirbutes, alias<br>
-GLSL - Vectors, matrices, operators<br>
-Go - Defer<br>
-Jai - Data-oriented design, reduced friction<br>
-Java - String concatenation, text output formatting, annotations, array style<br>
-Rust - Types, match, tagged union<br>
-HolyC - Types, switch without range check<br>
-Python - Style, snake case<br>
-Zig - Optimality<br>
-
-### Examples
-
+```sh
+cmake -S . -B build -DCMAKE_C_COMPILER=clang -DLLVM_DIR=/path/to/llvm/lib/cmake/llvm -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
 ```
+
+On Windows, replace the LLVM path with your installation path and use the corresponding `.exe` names. The commands below assume the built executables are on your PATH or invoked by their full paths.
+
+Save this as `hello.ult`:
+
+```ult
 i64 main() {
-  print("Hello World!\n");
-
-  // Regular for loop
-  for (i32 loop_num = 0; loop_num < 10; loop_num++)
-    print("Loop num: " + loop_num + "\n");
-
-  // Same loop but unrolled
-  unroll for (i32 loop_num = 0; loop_num < 10; loop_num++)
-    print("Loop num: " + loop_num + "\n");
-
-  // Now in parallel similar to openmp
-  parallel for (i32 loop_num = 0; loop_num < 10; loop_num++)
-    print("Loop num: " + loop_num + "\n");
-
-  // Switches break by default and have many new useful features
-  i8 test_value = 2;
-  // Assignment, case ranges, case or
-  i8 new_value = switch (test_value) {
-    case 0..4: 10;
-    case 5 || 7: 20;
-  }
-
-  // Fallthrough keyword
-  fallthrough switch (test_value) {
-    case 0: print("Miss\n");
-    case 1: print("Miss\n");
-    case 2: print("Hit\n");
-    case 3: print("Hit\n");
-    case 4: print("Hit\n");
-  }
-
-  // Use jump similar to switch but does not perform a range check for performance
-  jump (test_value) {
-    case 0: print("First jump\n");
-    case 1: print("Second jump\\n");
-    case 2: print("Yadda yadda yadda\n");
-  }
-
-  // Safetly get out of nested loops without goto or return with escape
-  for (i32 x = 0; x < 4; x++) {
-    for (i32 y = 0; y < 4; y++) {
-      for (i32 z = 0; z < 4; z++) {
-        print("x: %i32 y: %i32 z: %i32\n", x, y, z);
-        if (x == 2 && y == 2 && z == 2)
-          escape 3; // Go up three loop levels
-      }
-    }
-  }
-
-  // Tagged unions are supported through variant
-  struct Menu { void* menu_elements };
-  struct Game { void* game_elements };
-  variant State { struct Menu, struct Game };
-
-  variant State cur_state = (struct Game){ NULL };
-  switch (cur_state) {
-    case struct Menu: print("Current state is menu\n");
-    case struct Game: print("Current state is game\n");
-  }
-
-  // Junk array
-  i32[1024] array_stuff = {0};
-
+  print("Hello, world!");
   return 0;
 }
+```
 
-// Expression attribute to automatically return value of final function line
-// Nodiscard attribute to provide compiler warning if returned value isn't used
+```sh
+Ultima -Odev hello.ult -o hello
+```
+
+Use `--check` to validate a program without emitting native code, or `-c` to emit a native object file. `print()` adds a newline automatically.
+
+## Language today
+
+### Types, memory and aggregates
+
+Numeric types have explicit widths: `i8`, `i16`, `i32`, `i64`, their unsigned counterparts, `f32` and `f64` (also `r32` and `r64`). Native-sized integers, `bool`, ASCII `char`, immutable UTF-8 `str`, raw pointers, arrays, structs, unions, enums and callbacks are available.
+
+```ult
+struct Point alias Point {
+  f32 x, y;
+  const ZERO = {0.0, 0.0};
+
+  f32 total() @expression @nodiscard {
+    x + y;
+  }
+}
+
+i64 main() {
+  Point p = {3.0, 4.0};
+  f32 total = p.total();
+  i32[4] values = {1, 2, 3, 4};
+  i32* ptr = &values[0];
+  print(total);
+  print(*ptr);
+  return 0;
+}
+```
+
+Arrays use type-first syntax. Raw pointers expose explicit addressing and dereferencing; they do not carry ownership or bounds. Use `size`, `alignment`, `offset`, and `align(N)` for layout control. Storage duration uses `global`, `persist`, and `thread_local`; private function linkage uses `internal`. There is no overloaded C-style `static` keyword. There is no garbage collector or built-in general-purpose heap allocator.
+
+See [integer types](docs/integer-types.md), [floating-point types](docs/floating-point.md), [arrays and pointers](docs/arrays.md), [structs](docs/structs.md), [unions](docs/unions.md), [enums](docs/enumerations.md), [storage](docs/storage.md), and [memory primitives](docs/memory-primitives.md).
+
+### Native game mathematics and SIMD
+
+Built-in mathematical vectors are aliases of native SIMD types, not user-defined structs or wrappers.
+
+| Elements | Two lanes | Three lanes | Four lanes |
+| --- | --- | --- | --- |
+| `f32` | `vec2` | `vec3` | `vec4` |
+| `f64` | `dvec2` | `dvec3` | `dvec4` |
+| `i32` | `ivec2` | `ivec3` | `ivec4` |
+| `u32` | `uvec2` | `uvec3` | `uvec4` |
+
+```ult
+vec3 advance(vec3 position, vec3 velocity, f32 dt) {
+  return position + velocity * (vec3)dt;
+}
+
+i64 main() {
+  vec3 position = {0.0, 10.0, 0.0};
+  vec3 velocity = {1.0, 2.0, 3.0};
+  vec3 result = advance(position, velocity, 0.5);
+  simd f32[3] same_type = result;
+  print(same_type[1]);
+  print(dot(result, velocity));
+  return 0;
+}
+```
+
+General-purpose SIMD uses `simd T[N]`, such as `simd f32[8]` or `simd u8[32]`. The compiler supports lane-wise arithmetic, masks, comparisons, selection, shuffles, reductions, explicit broadcasts and memory operations. LLVM selects instructions for the target CPU; a SIMD value need not fit into one hardware register.
+
+`vec3` is identical to `simd f32[3]`: three computational lanes with 16-byte native size and alignment. Packed scalar storage uses three floats (12 bytes); explicit vector load/store intrinsics bridge the layouts. The `simd` keyword replaces `vector`; existing `vector_load_*` and `vector_store_*` names remain unchanged.
+
+See [native SIMD vectors](docs/vectors.md) for supported lane counts, conversions, intrinsics, layout and ABI rules. Implicit scalar broadcasting, named components, swizzling, additional game-math operations and native matrices are planned.
+
+### Control flow
+
+Ordinary C-style `if`, `while`, `for`, `break`, `continue` and `return` are supported. Switch statements evaluate their integer or enum selector once and break implicitly at the end of each case.
+
+```ult
+enum State : u8 { MENU, GAME, PAUSED }
+
+void update(State state) {
+  switch (state) {
+    case State.MENU: print("Menu");
+    case State.GAME: print("Game");
+    case State.PAUSED: print("Paused");
+    default: print("Unknown state");
+  }
+}
+
+i64 main() {
+  update(State.GAME);
+  return 0;
+}
+```
+
+Cases have independent lexical scopes. `break` exits the innermost loop or switch; `continue` targets the innermost loop. Loop-local `@unroll(N)` and `@vectorize(N)` attributes request LLVM optimizations rather than changing execution semantics.
+
+See [switch statements](docs/switch.md) and [optimization controls](docs/optimization.md#loop-local-controls).
+
+### Compile-time execution and headers
+
+Ultima uses ordinary language expressions and functions at compile time instead of a textual preprocessor. `const`, `@comptime` expressions, and `@comptime if` conditional compilation provide compile-time computation and selection. `.hult` headers are included once per compilation unit without manual include guards.
+
+```ult
 f32 square(f32 x) @expression @nodiscard {
   x * x;
 }
 
-// Kinda Java/D style hmm, perhaps make this unique to ultima?
-struct vec3 alias vec3 {
-  f32 x, y, z;
+const AREA = square(4.0);
 
-  const ZERO = { 0.0, 0.0, 0.0};
-  const ONE =  { 1.0, 1.0, 1.0};
-  // Note: Think about this, allow reference OR value?
-  // Define exactly what will be added, can mix types?
-  + (vec3* left, vec3* right) @expression
-    { left.x + right.x, left.y + right.y, left.z, + right.z };
-  + (vec3 left, vec3 right) @expression
-    { left.x + right.x, left.y + right.y, left.z, + right.z };
-  + (mat3x3 left, vec3 right) @expression
-    { left.x + right.x, left.y + right.y, left.z, + right.z };
-
-  f32 total() @expression @nodiscard {
-    x + y + z;
-  }
+i64 main() {
+  f32 value = @comptime square(5.0);
+  print(AREA);
+  print(value);
+  return 0;
 }
-
-void another_func()
-  vec3 one = vec3.ONE;
-  vec3 two = vec3.ONE;
-
-  f32 total = one.total();
-
-  vec3 three = one + two;
-  f32 first_value = three[0];
-
 ```
 
-### Thoughts
+`@expression` returns the final expression; ignoring a direct `@nodiscard` call's result is a semantic error. Separate compilation uses native function prototypes and `include "math.hult";`. C interoperability is available through `extern` declarations and native linking.
 
-Compile time code execution with optional on release only in specific areas<br>
-No int/float must have bits<br>
-X64/ARM64 LLVM only<br>
-Operator overloading<br>
-Struct functions<br>
-nullptr?<br>
-defer<br>
-C++/D/Java style function attributes/annotations<br>
-calloc with NULL is malloc but named malloc to handle both and alignment<br>
-Brackets optional indents preferred? Maybe restrict to arrays/struct/unions/variants<br>
-Access struct members like arrays<br>
-No references<br>
-Not for golfing remove {}?<br>
-C style{} for code blocks?<br>
-Enforce semicolon for readability?<br>
+See [compile-time execution](docs/compile-time.md), [conditional compilation](docs/conditional-compilation.md), [constants](docs/constants.md), [headers](docs/headers.md), [function attributes](docs/function-attributes.md), and [external functions](docs/external-functions.md).
 
-* pointer<br>
-& address<br>
-* dereference? Think up something different?<br>
-Contracts?<br>
+## Planned language features
 
-Native x86-64 inline assembly: [syntax and constraints](docs/inline-assembly.md).
+The following examples describe proposed syntax and semantics. They are not yet accepted by the compiler.
 
-For deterministic engine-kernel performance comparisons, see [Engine benchmarks](docs/engine-benchmarks.md).
+### 1. Labeled escapes
+
+Exit a named enclosing loop directly without counting nesting levels or using unrestricted `goto`.
+
+```ult
+outer: for (i32 x = 0; x < 4; x++) {
+  for (i32 y = 0; y < 4; y++) {
+    for (i32 z = 0; z < 4; z++) {
+      if (x == 2 && y == 2 && z == 2)
+        escape outer;
+    }
+  }
+}
+```
+
+`escape outer;` exits the labeled loop and resumes immediately after it. Inserting or removing an intermediate loop does not change the target. The label must name an enclosing loop in the same function. Numeric nesting-level escapes are no longer part of the design. See [labeled escapes](docs/control-flow.md#labeled-escapes-planned).
+
+### 2. Native structure-of-arrays support
+
+A central data-oriented programming goal is to make memory layout a deliberate language choice rather than require manual duplication of data structures.
+
+```ult
+struct Particle alias Particle {
+  vec3 position;
+  vec3 velocity;
+  f32 lifetime;
+}
+```
+
+| Layout | Conceptual storage order |
+| --- | --- |
+| Array of structures (AoS) | `[P0 V0 L0] [P1 V1 L1] ...` |
+| Structure of arrays (SoA) | `[P0 P1 ...] [V0 V1 ...] [L0 L1 ...]` |
+| Array of structures of arrays (AoSoA) | Blocks of `[P0 ... P7] [V0 ... V7] [L0 ... L7]` |
+
+Here `P`, `V`, and `L` represent position, velocity, and lifetime. The diagram omits padding and alignment.
+
+Proposed SoA syntax:
+
+```ult
+soa Particle[1024] particles;
+
+for (i32 i = 0; i < 1024; i++) {
+  particles.position[i] += particles.velocity[i] * dt;
+}
+```
+
+The goal is to keep one logical `Particle` definition while allowing the compiler to lay out fields in contiguous columns or fixed-size blocks. This supports field-wise traversal and portable SIMD, as used in data-oriented rendering and simulation. A column of `vec3` values is not itself three scalar coordinate arrays; component-level splitting and SIMD across particles need explicit design.
+
+Ordinary `Particle[N]` remains AoS. AoSoA block syntax, ABI, padding, initialization, and field views are design work, not implemented behavior. See [native data layouts](docs/data-layouts.md) for the proposed contract.
+
+### 3. Remaining control flow and aggregate features
+
+- Switch ranges, multiple case values, switch expressions and exhaustiveness rules; explicit fallthrough and unchecked `jump` dispatch with a documented selector contract.
+- `defer` and its interaction with all structured scope exits, including labeled escapes.
+- Tagged unions (`variant`) and variant matching, runtime-length slices, struct indexing, and custom operator overloading (including mixed types).
+- More ergonomic game math: scalar broadcasting, compound updates, named vector components, swizzles, constructors, math intrinsics, and native matrices.
+- Parallel `for` loops, scheduling and reductions; deterministic source-level unrolling where LLVM hints are insufficient.
+- String concatenation, length, equality, slicing, explicit allocation/ownership and formatted output.
+- A unified aligned allocation interface with explicit initialization control.
+
+Contracts/assertions and release-only compile-time execution remain open design questions. See the [control-flow design](docs/control-flow.md) and [text types](docs/text-types.md) for current boundaries.
+
+## Building larger projects
+
+| Capability | Example or reference |
+| --- | --- |
+| Fast development builds | `-Odev` |
+| Native optimization | `-O0`, `-O1`, `-O2`, `-O3`, `-Os`, `-Oz` |
+| Parallel compilation and object caching | `UltimaBuild -Odev -j 8 --object-cache build/object-cache -o game.exe main.ult physics.ult` |
+| Incremental linking | `--link-cache`, `--link-cache-stamp`, optional `--link-cache-dependencies` |
+| Persistent compiler workers | `--persistent-workers` or the optional daemon client |
+| Release LTO | `--lto` or `--lto=thin`, optional `--thinlto-cache` |
+| Profile-guided optimization | `--profile-generate`, `--profile-use` |
+| Debug information | `-g` (Windows executable builds produce a PDB with the supported linker) |
+
+The automatic daemon client can reuse workers across compatible builds:
+
+```sh
+python tools/ultima_build.py path/to/UltimaBuild -j 8 -Odev -o game main.ult physics.ult
+```
+
+Use the Windows executable path and output extension on Windows. The daemon is opt-in; stop it before replacing the compiler or build driver. See [parallel builds](docs/parallel-build.md), [object caching](docs/object-cache.md), [LTO](docs/lto.md), [PGO](docs/pgo.md), [native debug information](docs/debug-info.md), and [VS Code integration](editors/vscode/README.md).
+
+## Native systems programming
+
+The optional native libraries expose [virtual memory](docs/virtual-memory.md), [raw memory](docs/raw-memory.md), [threads](docs/threads.md) and [atomics](docs/atomics.md). The compiler also supports [function pointers](docs/function-pointers.md), [inline assembly](docs/inline-assembly.md) and CPU-specific optimization controls. Use [engine benchmarks](docs/engine-benchmarks.md) and the compiler's profiling tools to measure performance rather than assume a particular speedup.
+
+## Influences
+
+C for systems programming and explicit control; C++ for attributes and threading; D for slices, aliases and tagged unions; GLSL for vectors and matrices; Go for `defer`; Jai for data-oriented design and reduced friction; Java for text ergonomics and type-first arrays; Rust for explicit-width types and matching; HolyC for unchecked dispatch; Python for readable naming; and Zig for compile-time programming and explicit systems control.
+
+## Project status
+
+The compiler and build tools are evolving alongside the language. Source implementations and regression tests are available, but feature support does not imply complete validation on every OS, target, ABI or LLVM version. Consult the linked documentation for restrictions, and run the test suite with your own toolchain.
+
+Ultima is released under the [MIT license](LICENSE).

@@ -1,1 +1,1 @@
-i64 main() { vector f32[8] x=asm(vector f32[8],"nop","=x"); return 0; }
+i64 main() { simd f32[8] x=asm(simd f32[8],"nop","=x"); return 0; }

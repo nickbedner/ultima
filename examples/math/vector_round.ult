@@ -1,1 +1,1 @@
-i64 main() { vector f64[4] a = {-2.5,-1.25,1.25,2.5}; vector f64[4] f = floor(a); vector f64[4] c = ceil(a); vector f64[4] t = trunc(a); vector f64[4] n = round(a); print(f[0]); print(f[2]); print(c[1]); print(c[3]); print(t[0]); print(t[2]); print(n[0]); print(n[3]); return 0; }
+i64 main() { simd f64[4] a = {-2.5,-1.25,1.25,2.5}; simd f64[4] f = floor(a); simd f64[4] c = ceil(a); simd f64[4] t = trunc(a); simd f64[4] n = round(a); print(f[0]); print(f[2]); print(c[1]); print(c[3]); print(t[0]); print(t[2]); print(n[0]); print(n[3]); return 0; }

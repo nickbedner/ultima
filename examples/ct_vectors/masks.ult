@@ -1,1 +1,1 @@
-const vector i32[4] A = {1,2,3,4}; const mask[4] M = {true,false,true,false}; const B = A > (vector i32[4])2; const C = !B & M; i64 main() { print(B[0]); print(B[3]); print(C[0]); print(C[2]); mask[4] x = C; x[1] = true; print(x[1]); print(C[1]); return 0; }
+const simd i32[4] A = {1,2,3,4}; const mask[4] M = {true,false,true,false}; const B = A > (simd i32[4])2; const C = !B & M; i64 main() { print(B[0]); print(B[3]); print(C[0]); print(C[2]); mask[4] x = C; x[1] = true; print(x[1]); print(C[1]); return 0; }

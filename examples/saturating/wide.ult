@@ -1,1 +1,1 @@
-i64 main() { vector u8[64] a = (vector u8[64])250; vector u8[64] b = (vector u8[64])10; a[63] = 0; vector u8[64] c = saturating_add(a,b); print(c[0]); print(c[63]); c = saturating_sub(a,b); print(c[0]); print(c[63]); return 0; }
+i64 main() { simd u8[64] a = (simd u8[64])250; simd u8[64] b = (simd u8[64])10; a[63] = 0; simd u8[64] c = saturating_add(a,b); print(c[0]); print(c[63]); c = saturating_sub(a,b); print(c[0]); print(c[63]); return 0; }

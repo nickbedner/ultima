@@ -60,6 +60,12 @@ static inline unsigned type_vector_lanes(enum TypeKind type) {
   return (unsigned)(type - TYPE_VECTOR_BASE) / 32;
 }
 
+// Three lanes are supported for game math; other non-power-of-two widths
+// remain outside the language contract. Shared by declarations and intrinsics.
+static inline b8 type_valid_vector_lanes(u64 lanes) {
+  return lanes >= 2 && lanes <= 64 && (lanes == 3 || !(lanes & (lanes - 1)));
+}
+
 static inline enum TypeKind type_vector(enum TypeKind element, unsigned lanes) {
   return (enum TypeKind)(TYPE_VECTOR_BASE + lanes * 32 + element);
 }
@@ -123,7 +129,7 @@ static inline const char* type_name(enum TypeKind type) {
   if (type_is_callback(type)) return "callback";
   if (type_is_enum(type)) return "enum";
   if (type_is_mask(type)) return "mask";
-  if (type_is_vector(type)) return "vector";
+  if (type_is_vector(type)) return "simd";
   switch (type) {
     case TYPE_I8: return "i8";
     case TYPE_I16: return "i16";

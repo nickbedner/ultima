@@ -1,1 +1,1 @@
-i64 main() { vector i32[4] a = {1, 2, 3, 4}; vector i32[4] c = a / a; return 0; }
+i64 main() { simd i32[4] a = {1, 2, 3, 4}; simd i32[4] c = a / a; return 0; }

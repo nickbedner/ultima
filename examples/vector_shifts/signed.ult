@@ -1,1 +1,1 @@
-i64 main() { vector i32[4] a = {-8,-1,8,2147483647}; vector i32[4] b = a >> 2; print(b[0]); print(b[1]); print(b[2]); print(b[3]); return 0; }
+i64 main() { simd i32[4] a = {-8,-1,8,2147483647}; simd i32[4] b = a >> 2; print(b[0]); print(b[1]); print(b[2]); print(b[3]); return 0; }

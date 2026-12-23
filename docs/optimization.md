@@ -770,7 +770,7 @@ The following limits are intentional and remain unchanged:
 - Compile-time evaluation: 100,000 shared budget units, a maximum of 64 call
   frames, and at most 100,000 scalar slots per aggregate (the shared budget
   can impose a lower practical bound).
-- Numeric SIMD: power-of-two lane counts, at least two lanes, at most 512
+- Numeric SIMD: three lanes or power-of-two lane counts, at least two lanes, at most 512
   total bits; masks have at most 64 lanes. Intrinsics have specific arities.
 - Inline assembly: at most eight outputs, at most 30 combined output
   destinations and inputs in the multiple-output form (and 30 inputs in the
@@ -806,3 +806,95 @@ compiler's native-target-only model or the generated program's runtime limits.
 Use `--object-cache directory` with `-c` to reuse a validated native object and skip
 frontend and backend compilation entirely on a hit. See [object-cache.md](object-cache.md)
 for usage, dependency invalidation, safety boundaries, and benchmarking.
+
+## Lexer-only benchmark
+
+With `BUILD_TESTING` enabled, build `ultima_lexer_test` in Release mode.
+It also accepts an optional standalone scanner benchmark:
+
+```
+ultima_lexer_test --benchmark examples/engine_benchmarks/physics.ult 10000
+```
+
+Pass a NUL-free Ultima source file and a positive repeat count. The benchmark
+loads the file once, repeatedly scans through EOF without a token cache, and
+prints bytes, token count, an aggregate token/span checksum, elapsed seconds
+(from C `clock()`), and MiB/s. Compare the same input and repeat count with the
+same host compiler and optimization level, using several runs. For a baseline,
+build the updated test harness against the previous `src/token.c` in a separate
+build tree. Matching counts and checksum are a smoke check, not a proof of
+identical streams. The measurement excludes parsing, semantic analysis, LLVM,
+and file loading; it is not an end-to-end compilation benchmark.
+
+The scanner dispatches keywords by length and first byte, uses ASCII fast
+paths for identifier and decimal classification, and commits source positions
+once per run of whitespace, comment, identifier or digit bytes. Non-ASCII
+identifier classification retains the C library fallback with unsigned input.
+No padded source buffer, token ABI change or new allocation is required. The
+existing CMake lexer fingerprint automatically invalidates old header-token
+caches when this scanner changes.
+
+## Parser storage fast paths
+
+AST construction reserves zero-initialized batches of 16 nodes from the
+parser's non-rewound node arena. Individual nodes retain stable addresses,
+normal alignment, the existing AST layout, and default-zero metadata. Unused
+slots are freed with the parser; the logical node allocation and requested
+byte profile counters still count only constructed nodes, while mapped and
+peak bytes include reserved space. The batch size is a storage policy, not a
+language limit.
+
+Calls, blocks and aggregate initializers use eight inline pointer slots.
+Parameters, callback signatures, fields, member constants and enum members
+use four inline record slots. Larger lists spill to the existing geometric
+scratch builders. Nested marks still isolate scratch lifetimes, and completed
+arrays are copied into stable arena storage, without an unnecessary initial
+zero fill. Unnamed callback parameters retain zero-initialized optional
+fields. Short-list builds can now report zero mapped builder blocks even
+when the builder rewind counter is nonzero.
+
+`ultima_parser_storage_test` exercises inline and spilled lists, nested
+scratch lifetimes, zero fields, node accounting and stable addresses across
+many arena blocks. Run `ultima_parser_storage_test --benchmark 50` for a
+small-list-heavy generated corpus, or append `large` for a corpus with
+larger lists. It measures lexing, parsing, allocation and disposal together,
+not semantic analysis or code generation. Compare builds with identical
+compiler flags and lexer versions.
+
+## Semantic binding fast paths
+
+An eight-entry per-frame direct-mapped cache uses immutable identifier
+addresses to accelerate repeated local and global binding lookups. A pointer
+miss always falls back to the existing content-based lookup; no language
+identity depends on interning. Positive and negative entries are discarded
+when a binding is added or lexical scope is restored. Child frames start
+empty, and caching is bypassed while the root collects globals. Cached
+values are binding addresses, not inferred types or compile-time values,
+so updates to a live binding remain visible. Target constant spelling is
+checked before symbol lookup, avoiding irrelevant lookups for ordinary names
+while preserving local and instance-field shadowing.
+
+Run `ultima_semantic_test bindings` for regression checks, or
+`ultima_semantic_test --benchmark-bindings 20` (append `wide` for 99
+locals) for generated semantic-only throughput. Parsing and disposal are
+excluded from timing; compare identical parser and optimization settings.
+
+
+## Arena zero-fill fast path
+
+Fresh anonymous mappings from `mmap` or `VirtualAlloc` are guaranteed zeroed.
+The compiler arena skips redundant clearing of storage that has never been
+allocated. Each block retains a conservative dirty-prefix high-water mark,
+updated on rewind (including blocks moved to the spare list). A cleared
+allocation only explicitly zeros the intersection with that prefix; uncleared
+allocations still contribute to it when rewound. It never decreases until a
+block is unmapped. Alignment, stable addresses, allocation statistics and the
+1 MiB spare cap are unchanged. Exact minimum-sized spare matches terminate
+best-fit search early.
+
+Run `ultima_compiler_arena_test zero_ranges` to check mixed cleared and uncleared
+allocations across nested rewinds and block reuse. Run
+`ultima_compiler_arena_test --benchmark 200` for a fresh-mapping workload, or
+`ultima_compiler_arena_test --benchmark 2000 reuse` for repeated scratch use.
+Both benchmarks write to each cache line and report logical allocated MiB per
+CPU second, not total compiler throughput or actual memory bandwidth.

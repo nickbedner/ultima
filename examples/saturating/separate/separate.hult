@@ -1,1 +1,1 @@
-vector u8[4] add(vector u8[4] a, vector u8[4] b);
+simd u8[4] add(simd u8[4] a, simd u8[4] b);

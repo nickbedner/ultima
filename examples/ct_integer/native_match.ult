@@ -1,1 +1,1 @@
-vector u32[4] hash(vector u32[4] a) { return byte_swap(reverse_bits(rotate_left(a,13))) ^ popcount(a); } const vector u32[4] A={1,3,7,4294967295}; const B=hash(A); i64 main() { vector u32[4] actual=hash(A); print(all(actual==B)); return 0; }
+simd u32[4] hash(simd u32[4] a) { return byte_swap(reverse_bits(rotate_left(a,13))) ^ popcount(a); } const simd u32[4] A={1,3,7,4294967295}; const B=hash(A); i64 main() { simd u32[4] actual=hash(A); print(all(actual==B)); return 0; }

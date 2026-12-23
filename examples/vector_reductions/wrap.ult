@@ -1,1 +1,1 @@
-i64 main() { vector u8[4] a = {255,1,2,3}; vector u8[4] b = (vector u8[4])2; print(reduce_add(a)); print(dot(a,b)); vector i8[4] c = {127,1,0,0}; print(reduce_add(c)); return 0; }
+i64 main() { simd u8[4] a = {255,1,2,3}; simd u8[4] b = (simd u8[4])2; print(reduce_add(a)); print(dot(a,b)); simd i8[4] c = {127,1,0,0}; print(reduce_add(c)); return 0; }

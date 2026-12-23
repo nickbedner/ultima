@@ -1,11 +1,11 @@
 global i32 calls = 0;
 f32 get() { calls += 1; return 2.0; }
 i64 main() {
-  vector f32[4] a = (vector f32[4])get();
-  vector f32[4] b = {1.0, 2.0, 3.0, 4.0};
-  vector f32[4] c = a * b;
+  simd f32[4] a = (simd f32[4])get();
+  simd f32[4] b = {1.0, 2.0, 3.0, 4.0};
+  simd f32[4] c = a * b;
   print(c[0]); print(c[3]); print(calls);
-  vector i8[8] narrow = (vector i8[8])257;
+  simd i8[8] narrow = (simd i8[8])257;
   print(narrow[7]);
   return 0;
 }

@@ -20,12 +20,14 @@ typedef void (*ParserSourceSnapshot)(void* context, const char* path, FILE* file
 struct ParserTypeName;
 struct Parser {
   struct CompilerArena nodes;
+  struct Ast* node_batch_next;
+  unsigned node_batch_remaining;
   struct CompilerStrings strings;
   struct CompilerArena sources, tokens, temporary;
   struct CompilerArena arrays, builders;
   struct Lexer lexer;
   struct Token current;
-  int loop_depth;
+  int loop_depth, switch_depth;
   struct CallbackType* callbacks;
   int callback_count;
   struct EnumDef* enums;

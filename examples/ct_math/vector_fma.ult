@@ -1,1 +1,1 @@
-const vector f32[4] A={1.00000011920928955078125,2.0,3.0,4.0}; const vector f32[4] B={0.99999988079071044921875,3.0,4.0,5.0}; const C=(vector f32[4])-1.0; const D=fma(A,B,C); i64 main() { print(bitcast(u32,D[0])); print((i32)D[3]); print(all(D==fma(A,B,C))); return 0; }
+const simd f32[4] A={1.00000011920928955078125,2.0,3.0,4.0}; const simd f32[4] B={0.99999988079071044921875,3.0,4.0,5.0}; const C=(simd f32[4])-1.0; const D=fma(A,B,C); i64 main() { print(bitcast(u32,D[0])); print((i32)D[3]); print(all(D==fma(A,B,C))); return 0; }

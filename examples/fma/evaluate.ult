@@ -1,4 +1,4 @@
 global i32 calls = 0;
 f32 make(i32 n) { calls = calls*10+n; return (f32)n; }
-vector f32[4] make_vec(i32 n) { calls = calls*10+n; return (vector f32[4])(f32)n; }
+simd f32[4] make_vec(i32 n) { calls = calls*10+n; return (simd f32[4])(f32)n; }
 i64 main() { print(fma(make(1),make(2),make(3))); print(calls); calls = 0; print(reduce_add(fma(make_vec(1),make_vec(2),make_vec(3)))); print(calls); return 0; }

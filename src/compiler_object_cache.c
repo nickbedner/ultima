@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <string.h>
+#include <stdlib.h>
 #ifdef _WIN32
 #include <windows.h>
 #include <direct.h>
@@ -404,7 +405,8 @@ done:
 // Incremental link records. The stamp is a caller-managed fingerprint of the
 // implicit native toolchain (SDK, startup objects, default libraries, linker,
 // configuration and any dependencies reached via object directives). The
-// driver deliberately bypasses source compilation and named library options.
+// legacy driver deliberately bypasses source compilation and named libraries.
+// ELF LLD dependency capture can additionally validate resolved library files.
 static const u8 link_magic[8]={'U','L','T','L','N','K',1,0};
 static FILE* link_open_regular(const char* path) {
 #ifdef _WIN32
@@ -487,6 +489,7 @@ static b8 link_key(const struct LinkCacheRequest* r,struct CompilerArena* arena,
   }
   if(!cwd)goto done;
   sha_string(&sha,cwd);sha_string(&sha,r->output);
+  if(r->dependency_file) sha_string(&sha,r->coff_dependencies?"lld-coff-reproduce-v1":"lld-elf-dependencies-v1");
   if(r->lto_level) {sha_string(&sha,r->thin_lto?"thin-lto-lld":"full-lto-lld");sha_string(&sha,r->lto_level); if(r->thin_lto)sha_number(&sha,r->thin_jobs); }
   if(r->pgo) {
     sha_string(&sha,r->profile?"pgo-use-link-v1":"pgo-generate-runtime-link-v1");
@@ -517,8 +520,12 @@ static b8 link_key(const struct LinkCacheRequest* r,struct CompilerArena* arena,
   for(size_t i=0;i<r->object_count;i++)
     if(!link_hash_file(&sha,r->objects[i],r->lto_level?2:1,FALSE))goto done;
   sha_number(&sha,r->input_count);
-  for(size_t i=0;i<r->input_count;i++)
-    if(!link_hash_file(&sha,r->inputs[i],TRUE,TRUE))goto done;
+  for(size_t i=0;i<r->input_count;i++) {
+    if(r->dependency_file&&!strcmp(r->inputs[i],"-l")) {
+      if(i+1==r->input_count)goto done;
+      sha_string(&sha,"named-library");sha_string(&sha,r->inputs[++i]);
+    } else if(!link_hash_file(&sha,r->inputs[i],TRUE,TRUE))goto done;
+  }
   sha_finish(&sha,key);ok=TRUE;
 done:
   compiler_arena_rewind(arena,mark);return ok;
@@ -526,6 +533,7 @@ done:
 b8 link_cache_prepare(const struct LinkCacheRequest* r,struct CompilerArena* arena,struct LinkCache* cache) {
   *cache=(struct LinkCache){0};
   if(!link_key(r,arena,cache->key))return FALSE;
+  cache->automatic=r->dependency_file!=NULL;
   size_t n=strlen(r->directory);if(n>SIZE_MAX-72)return FALSE;
 #ifdef _WIN32
   if(_mkdir(r->directory)&&errno!=EEXIST)return FALSE;
@@ -536,7 +544,7 @@ b8 link_cache_prepare(const struct LinkCacheRequest* r,struct CompilerArena* are
   memcpy(path,r->directory,n);path[n++]='/';
   static const char hex[]="0123456789abcdef";
   for(unsigned i=0;i<32;i++){path[n++]=hex[cache->key[i]>>4];path[n++]=hex[cache->key[i]&15];}
-  memcpy(path+n,".ulc",5);cache->entry=path;return TRUE;
+  memcpy(path+n,cache->automatic?".uld":".ulc",5);cache->entry=path;return TRUE;
 }
 // Preserve the record format; debug pairs have a distinct key and a combined
 // digest of the executable and PDB, in that order.
@@ -549,9 +557,256 @@ static b8 link_output_digest(const char* output,const char* pdb,u8 digest[32]) {
   }
   return TRUE;
 }
+// LLD ELF emits one escaped prerequisite per line, then phony rules. Parse
+// only its first rule, fail closed on unfamiliar syntax. Staged objects are
+// already content-hashed in the request key and must not enter the manifest.
+static b8 link_dependency_digest(const char* path,u8 digest[32]) {
+  FILE* f=link_open_regular(path);if(!f)return FALSE;
+  // LLD's dependency file names thin archives but not necessarily their
+  // external member objects. Until those are captured, bypass these records.
+  u8 magic[8];size_t n=fread(magic,1,sizeof(magic),f);
+  b8 ok=!ferror(f)&&!(n==8&&!memcmp(magic,"!<thin>\n",8))&&file_digest(f,digest);
+  fclose(f);return ok;
+}
+static b8 link_capture_dependencies(const struct LinkCacheRequest* r,struct LinkCache* cache,
+                                    struct CompilerArena* arena,const char* staged) {
+  size_t size=0;u8* bytes=read_bounded(r->dependency_file,arena,&size);
+  size_t target=strlen(staged);
+  if(!bytes||strpbrk(staged,"\\\r\n\t")||target>=size||size-target<4||memcmp(bytes,staged,target)||
+     memcmp(bytes+target,": \\\n",4))return FALSE;
+  const u8* at=bytes+target+4,*end=bytes+size;
+  struct LinkCacheDependency* last=NULL;
+  size_t total=0,objects=0;b8 runtime=FALSE,finished=FALSE;
+  while(at<end) {
+    const u8* line=at,*nl=memchr(at,'\n',(size_t)(end-at));
+    if(!nl||*line!=' ')return FALSE;
+    at=nl+1;line++;
+    b8 more=nl-line>=2&&nl[-2]==' '&&nl[-1]=='\\';
+    const u8* stop=more?nl-2:nl;
+    size_t length=(size_t)(stop-line);
+    if(!length||length>CACHE_MAX_PATH||++total>CACHE_MAX_DEPS)return FALSE;
+    char* path=compiler_arena_alloc(arena,length+1,FALSE);if(!path)return FALSE;
+    size_t n=0;
+    for(const u8* p=line;p<stop;p++) {
+      unsigned char c=*p;
+      if(c=='\\') {if(++p==stop||(*p!=' '&&*p!='#'))return FALSE;c=*p;}
+      else if(c=='$') {if(++p==stop||*p!='$')return FALSE;}
+      else if(c<=' '||c=='#')return FALSE;
+      path[n++]=(char)c;
+    }
+    path[n]=0;
+    b8 worker=FALSE;
+    for(size_t i=0;i<r->object_count;i++)if(!strcmp(path,r->objects[i])){worker=TRUE;break;}
+    if(worker)objects++;
+    else {
+      if(!strcmp(path,r->runtime))runtime=TRUE;
+      struct LinkCacheDependency* d=compiler_arena_alloc(arena,sizeof(*d),TRUE);
+      if(!d||!link_dependency_digest(path,d->digest))return FALSE;
+      d->path=path;if(last)last->next=d;else cache->dependencies=d;last=d;cache->dependency_count++;
+    }
+    if(!more){finished=TRUE;break;}
+  }
+  // No empty/truncated dependency file may produce a reusable record.
+  return finished&&objects==r->object_count&&runtime&&cache->dependency_count&&at<end&&*at=='\n';
+}
+// COFF LLD's /reproduce archive contains the bytes read by the linker, not
+// just a list of names. Stream it without extracting anything to disk.
+// The archive uses ustar and a single PAX path record for long names.
+static b8 tar_octal(const u8* field,size_t n,u64* value) {
+  u64 v=0;size_t i=0;while(i<n&&field[i]==' ')i++;
+  size_t first=i;
+  while(i<n&&field[i]>='0'&&field[i]<='7') {
+    if(v>(UINT64_MAX-7)/8)return FALSE;
+    v=v*8+field[i++]-'0';
+  }
+  if(i==first)return FALSE;
+  for(;i<n;i++)if(field[i]&&field[i]!=' ')return FALSE;
+  *value=v;return TRUE;
+}
+static b8 tar_zero(const u8* bytes,size_t n) {
+  for(size_t i=0;i<n;i++)if(bytes[i])return FALSE;
+  return TRUE;
+}
+static b8 tar_read(FILE* f,u8* bytes,size_t n) {return fread(bytes,1,n,f)==n;}
+static b8 tar_padding(FILE* f,u64 size) {
+  u8 pad[512];size_t n=(size_t)((512-size%512)%512);
+  return tar_read(f,pad,n)&&tar_zero(pad,n);
+}
+static char* coff_absolute(struct CompilerArena* arena,const char* path) {
+#ifdef _WIN32
+  DWORD n=GetFullPathNameA(path,0,NULL,NULL);
+  if(!n||n>CACHE_MAX_PATH)return NULL;
+  char* out=compiler_arena_alloc(arena,n,FALSE);if(!out)return NULL;
+  DWORD got=GetFullPathNameA(path,n,out,NULL);if(got<3||got>=n)return NULL;
+  if(!((out[0]>='A'&&out[0]<='Z')||(out[0]>='a'&&out[0]<='z'))||out[1]!=':'||(out[2]!='\\'&&out[2]!='/'))return NULL;
+  for(char* p=out;*p;p++) {if((unsigned char)*p>=128)return NULL;if(*p=='\\')*p='/';}
+  return out;
+#else
+  // The same archive reader is exercised with real cross-target LLD on Unix.
+  char resolved[PATH_MAX];if(!realpath(path,resolved))return NULL;
+  size_t n=strlen(resolved)+1;char* out=compiler_arena_alloc(arena,n,FALSE);
+  if(out)memcpy(out,resolved,n);
+  return out;
+#endif
+}
+static b8 coff_path_equal(const char* a,const char* b) {
+#ifdef _WIN32
+  return _stricmp(a,b)==0;
+#else
+  return strcmp(a,b)==0;
+#endif
+}
+static char* coff_tar_path(struct CompilerArena* arena,const char* name) {
+  // Reject ambiguous or unsafe archive paths rather than interpreting them.
+  size_t n=strlen(name);if(!n||n>CACHE_MAX_PATH-3)return NULL;
+  for(const char* p=name;*p;p++)if((unsigned char)*p<32||*p=='\\'||*p==':'||*p=='"')return NULL;
+  for(const char* p=name;*p;) {
+    const char* slash=strchr(p,'/');size_t len=slash?(size_t)(slash-p):strlen(p);
+    if(!len||(len==1&&p[0]=='.')||(len==2&&p[0]=='.'&&p[1]=='.'))return NULL;
+    if(!slash)break;
+    p=slash+1;if(!*p)return NULL;
+  }
+  char* path=compiler_arena_alloc(arena,n+3,FALSE);if(!path)return NULL;
+#ifdef _WIN32
+  if(!((name[0]>='A'&&name[0]<='Z')||(name[0]>='a'&&name[0]<='z'))||name[1]!='/')return NULL;
+  // LLD maps C:/foo to C/foo. UNC and non-ASCII paths are outside this
+  // ANSI driver mode; never guess their original spelling.
+  for(size_t i=0;i<n;i++)if((unsigned char)name[i]>=128)return NULL;
+  path[0]=name[0];path[1]=':';memcpy(path+2,name+1,n);
+#else
+  path[0]='/';memcpy(path+1,name,n+1);
+#endif
+  return path;
+}
+static b8 link_capture_coff_archive(const struct LinkCacheRequest* r,struct LinkCache* cache,
+                                    struct CompilerArena* arena,const char* staged) {
+  FILE* f=link_open_regular(r->dependency_file);if(!f)return FALSE;
+  b8 ok=FALSE,response=FALSE,ended=FALSE,manifest=FALSE;
+  struct FileInfo before,after;
+  struct LinkCacheDependency* last=NULL;
+  size_t entries=0,objects=0,record_bytes=112; b8 runtime=FALSE;
+  char* pending=NULL;
+  const char* root="link-dependencies/";size_t root_len=strlen(root);
+  if(!file_info(f,&before)||before.size>(UINT64_C(16)<<30)||
+     !r->object_count||r->object_count>CACHE_MAX_DEPS)goto done;
+  char* runtime_path=coff_absolute(arena,r->runtime);if(!runtime_path)goto done;
+  const char** workers=compiler_arena_alloc(arena,r->object_count*sizeof(*workers),FALSE);
+  u8* seen=compiler_arena_alloc(arena,r->object_count,TRUE);
+  if(!workers||!seen)goto done;
+  for(size_t i=0;i<r->object_count;i++)if(!(workers[i]=coff_absolute(arena,r->objects[i])))goto done;
+  // LLD may append its own embedded-manifest resource after response.txt.
+  // It is a deterministic generated input under our private output name.
+  size_t staged_len=strlen(staged);
+  char* generated=compiler_arena_alloc(arena,staged_len+14,FALSE);if(!generated)goto done;
+  memcpy(generated,staged,staged_len);memcpy(generated+staged_len,".manifest.res",14);
+#ifdef _WIN32
+  char* generated_path=coff_absolute(arena,generated);
+#else
+  char* generated_path=NULL;
+  const char* slash=strrchr(generated,'/');
+  if(slash) {
+    size_t len=(size_t)(slash-generated);char* parent=compiler_arena_alloc(arena,len+1,FALSE);
+    if(!parent)goto done;
+    memcpy(parent,generated,len);parent[len]=0;char* absolute=coff_absolute(arena,parent);
+    if(absolute) {size_t a=strlen(absolute),b=strlen(slash);generated_path=compiler_arena_alloc(arena,a+b+1,FALSE);
+      if(!generated_path)goto done;
+      memcpy(generated_path,absolute,a);memcpy(generated_path+a,slash,b+1);
+    }
+  }
+#endif
+  if(!generated_path)goto done;
+  for(;;) {
+    u8 h[512];if(!tar_read(f,h,sizeof(h)))goto done;
+    if(tar_zero(h,sizeof(h))) {
+      if(pending||!tar_read(f,h,sizeof(h))||!tar_zero(h,sizeof(h)))goto done;
+      // LLD terminates with two zero blocks; accept only zero trailing padding.
+      size_t n;while((n=fread(h,1,sizeof(h),f))!=0)if(!tar_zero(h,n))goto done;
+      ended=!ferror(f);break;
+    }
+    u64 size,sum,actual=0;
+    if(++entries>CACHE_MAX_DEPS*2u||memcmp(h+257,"ustar\0" "00",8)||
+       !tar_octal(h+124,12,&size)||size>before.size||!tar_octal(h+148,8,&sum))goto done;
+    for(size_t i=0;i<sizeof(h);i++)actual+=(i>=148&&i<156)?32:h[i];
+    if(actual!=sum||!tar_zero(h+345,155))goto done;
+    if(h[156]=='x') {
+      if(pending||size<9||size>CACHE_MAX_PATH+32)goto done;
+      char* pax=compiler_arena_alloc(arena,(size_t)size+1,FALSE);if(!pax)goto done;
+      if(!tar_read(f,(u8*)pax,(size_t)size)||!tar_padding(f,size)||memchr(pax,0,(size_t)size))goto done;
+      pax[size]=0;size_t value=0,i=0;
+      while(i<size&&pax[i]>='0'&&pax[i]<='9') {if(value>size/10)goto done;value=value*10+(size_t)(pax[i++]-'0');}
+      if(value!=size||i+7>=size||memcmp(pax+i," path=",6)||pax[size-1]!='\n')goto done;
+      pax[size-1]=0;pending=pax+i+6;continue;
+    }
+    if(h[156]&&h[156]!='0')goto done;
+    char short_name[101];memcpy(short_name,h,100);short_name[100]=0;
+    const char* name=pending?pending:short_name;pending=NULL;
+    if(strncmp(name,root,root_len))goto done;
+    name+=root_len;
+    struct Sha256 sha;sha_init(&sha);u8 data[16384],digest[32];u64 left=size;
+    b8 thin=FALSE;while(left) {
+      size_t n=left>sizeof(data)?sizeof(data):(size_t)left;
+      if(!tar_read(f,data,n))goto done;
+      if(left==size&&n>=8&&!memcmp(data,"!<thin>\n",8))thin=TRUE;
+      sha_update(&sha,data,n);left-=n;
+    }
+    sha_finish(&sha,digest);if(!tar_padding(f,size)||thin)goto done;
+    if(!strcmp(name,"response.txt")) {if(response||!size)goto done;response=TRUE;continue;}
+    if(!strcmp(name,"version.txt"))continue;
+    char* path=coff_tar_path(arena,name);if(!path)goto done;
+    if(coff_path_equal(path,generated_path)) {
+      if(manifest)goto done;
+      manifest=TRUE;continue;
+    }
+    // Verify the exact bytes consumed by LLD against the current file, even
+    // for worker objects. Never retain a staging filename in the record.
+    if(!compiler_cache_file_matches(path,digest))goto done;
+    b8 worker=FALSE;
+    for(size_t i=0;i<r->object_count;i++)if(coff_path_equal(path,workers[i])) {
+      if(seen[i])goto done;
+      seen[i]=TRUE;objects++;worker=TRUE;break;
+    }
+    if(worker)continue;
+    if(coff_path_equal(path,runtime_path))runtime=TRUE;
+    size_t length=strlen(path);if(length+40>CACHE_MAX_BYTES-record_bytes)goto done;
+    record_bytes+=length+40;
+    struct LinkCacheDependency* d=compiler_arena_alloc(arena,sizeof(*d),TRUE);if(!d)goto done;
+    d->path=path;memcpy(d->digest,digest,32);
+    if(last)last->next=d;else cache->dependencies=d;last=d;cache->dependency_count++;
+  }
+  ok=ended&&response&&objects==r->object_count&&runtime&&cache->dependency_count&&
+     file_info(f,&after)&&!memcmp(&before,&after,sizeof(before));
+done:
+  fclose(f);return ok;
+}
+
+// Variable-length automatic record: same 72-byte prefix, then dependency
+// count and length-prefixed path/digest pairs, then checksum of all fields.
+static b8 link_automatic_hit(const struct LinkCache* cache,const char* output,const char* pdb) {
+  struct CompilerArena arena={0};size_t n=0;u8 digest[32];b8 ok=FALSE;
+  u8* bytes=read_bounded(cache->entry,&arena,&n);
+  if(!bytes||n<112||memcmp(bytes,link_magic,8)||memcmp(bytes+8,cache->key,32))goto done;
+  sha_bytes(bytes,n-32,digest);if(memcmp(digest,bytes+n-32,32))goto done;
+  struct CacheReader r={bytes+72,n-104};u64 count;
+  if(!read_number(&r,&count)||!count||count>CACHE_MAX_DEPS||count>r.left/41)goto done;
+  for(u64 i=0;i<count;i++) {
+    u64 length;if(!read_number(&r,&length)||!length||length>CACHE_MAX_PATH)goto done;
+    const u8* path=take(&r,(size_t)length),*hash=take(&r,32);
+    if(!path||!hash||memchr(path,0,(size_t)length))goto done;
+    struct CompilerArenaMark mark=compiler_arena_mark(&arena);
+    char* name=compiler_arena_alloc(&arena,(size_t)length+1,FALSE);
+    if(!name)goto done;
+    memcpy(name,path,(size_t)length);name[length]=0;
+    b8 matches=compiler_cache_file_matches(name,hash);compiler_arena_rewind(&arena,mark);
+    if(!matches)goto done;
+  }
+  ok=!r.left&&link_output_digest(output,pdb,digest)&&!memcmp(digest,bytes+40,32);
+done:
+  compiler_arena_dispose(&arena);return ok;
+}
 // Fixed 104-byte format: magic, request digest, output digest, checksum.
 b8 link_cache_hit(const struct LinkCache* cache,const char* output,const char* pdb) {
   if(!cache->entry)return FALSE;
+  if(cache->automatic)return link_automatic_hit(cache,output,pdb);
   FILE* f=link_open_regular(cache->entry);if(!f)return FALSE;
   u8 bytes[104],digest[32];
   b8 ok=fread(bytes,1,sizeof(bytes),f)==sizeof(bytes)&&fgetc(f)==EOF&&!ferror(f);
@@ -560,14 +815,39 @@ b8 link_cache_hit(const struct LinkCache* cache,const char* output,const char* p
   sha_bytes(bytes,72,digest);
   return !memcmp(digest,bytes+72,32)&&link_output_digest(output,pdb,digest)&&!memcmp(digest,bytes+40,32);
 }
-b8 link_cache_result(const struct LinkCacheRequest* r,const struct LinkCache* cache,
+b8 link_cache_result(const struct LinkCacheRequest* r,struct LinkCache* cache,
                      struct CompilerArena* arena,const char* staged,const char* staged_pdb,u8 digest[32]) {
   u8 key[32];
-  return cache->entry&&link_key(r,arena,key)&&!memcmp(key,cache->key,32)&&link_output_digest(staged,staged_pdb,digest);
+  return cache->entry&&link_key(r,arena,key)&&!memcmp(key,cache->key,32)&&
+    (!cache->automatic||(r->coff_dependencies?link_capture_coff_archive(r,cache,arena,staged):
+      link_capture_dependencies(r,cache,arena,staged)))&&link_output_digest(staged,staged_pdb,digest);
 }
 b8 link_cache_store(const struct LinkCache* cache,struct CompilerArena* arena,const u8 digest[32]) {
   if(!cache->entry)return FALSE;
   u8 bytes[104];memcpy(bytes,link_magic,8);memcpy(bytes+8,cache->key,32);memcpy(bytes+40,digest,32);
+  if(cache->automatic) {
+    // Serialize atomically with the output digest; a manifest can never be
+    // accidentally paired with a different successful link's record.
+    size_t size=112;
+    if(!cache->dependency_count||cache->dependency_count>CACHE_MAX_DEPS)return FALSE;
+    for(const struct LinkCacheDependency* d=cache->dependencies;d;d=d->next) {
+      size_t n=strlen(d->path);
+      if(n>CACHE_MAX_PATH||n+40>CACHE_MAX_BYTES-size||!compiler_cache_file_matches(d->path,d->digest))return FALSE;
+      size+=n+40;
+    }
+    struct CompilerArenaMark mark=compiler_arena_mark(arena);
+    u8* data=compiler_arena_alloc(arena,size,FALSE);
+    if(!data){compiler_arena_rewind(arena,mark);return FALSE;}
+    memcpy(data,bytes,72);put_u64(data+72,cache->dependency_count);size_t at=80;
+    for(const struct LinkCacheDependency* d=cache->dependencies;d;d=d->next) {
+      size_t n=strlen(d->path);put_u64(data+at,n);at+=8;memcpy(data+at,d->path,n);at+=n;
+      memcpy(data+at,d->digest,32);at+=32;
+    }
+    sha_bytes(data,at,data+at);
+    char* temp;FILE* f=atomic_begin(cache->entry,arena,&temp);
+    b8 ok=f&&atomic_end(f,temp,cache->entry,fwrite(data,1,size,f)==size);
+    compiler_arena_rewind(arena,mark);return ok;
+  }
   sha_bytes(bytes,72,bytes+72);
   struct CompilerArenaMark mark=compiler_arena_mark(arena);
   char* temp;FILE* f=atomic_begin(cache->entry,arena,&temp);

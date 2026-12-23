@@ -1,14 +1,14 @@
 struct block alias block {
   u8 tag;
-  vector f32[4] value;
+  simd f32[4] value;
 }
-const N = size(vector f32[4]);
-const A = alignment(vector f32[4]);
+const N = size(simd f32[4]);
+const A = alignment(simd f32[4]);
 const O = offset(block, value);
 i64 main() {
   print(N);
   print(A == O);
   print(size(block) == O + N);
-  print(size(vector f64[8]));
+  print(size(simd f64[8]));
   return 0;
 }

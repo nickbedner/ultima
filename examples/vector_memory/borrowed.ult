@@ -1,2 +1,2 @@
-void update(i32[4] a) { vector_store_unaligned(a,vector_load_unaligned(a,4)+ (vector i32[4])1); }
+void update(i32[4] a) { vector_store_unaligned(a,vector_load_unaligned(a,4)+ (simd i32[4])1); }
 i64 main() { i32[4] a = {1,2,3,4}; update(a); print(a[0]); print(a[3]); return 0; }

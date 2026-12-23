@@ -1,5 +1,5 @@
-i64 main() { vector i8[64] a = (vector i8[64])-2;
-vector f64[8] b = (vector f64[8])3;
-vector u64[8] c = (vector u64[8])b;
-vector i32[8] d = (vector i32[8])c;
+i64 main() { simd i8[64] a = (simd i8[64])-2;
+simd f64[8] b = (simd f64[8])3;
+simd u64[8] c = (simd u64[8])b;
+simd i32[8] d = (simd i32[8])c;
 print(a[63]); print(c[7]); print(d[7]); return 0; }

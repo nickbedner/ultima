@@ -60,6 +60,8 @@ b8 compiler_cache_file_matches(const char* path, const u8 digest[32]);
 struct LinkCacheRequest {
   const char* directory;
   const char* stamp;
+  const char* dependency_file; // Optional private LLD dependency file.
+  b8 coff_dependencies; // COFF /reproduce archive, rather than ELF make rules.
   const char* output;
   const char* pdb; // Optional final debug sidecar.
   const char* driver;
@@ -74,16 +76,24 @@ struct LinkCacheRequest {
   const char* const* inputs;
   size_t input_count;
 };
+struct LinkCacheDependency {
+  struct LinkCacheDependency* next;
+  const char* path;
+  u8 digest[32];
+};
 struct LinkCache {
   char* entry;
   u8 key[32];
+  b8 automatic;
+  struct LinkCacheDependency* dependencies;
+  size_t dependency_count;
 };
 b8 link_cache_prepare(const struct LinkCacheRequest* request,
                       struct CompilerArena* arena, struct LinkCache* cache);
 b8 link_cache_hit(const struct LinkCache* cache, const char* output, const char* pdb);
 // Compute from the private staged executable, before publication. Publish the
 // record only after executable publication succeeds.
-b8 link_cache_result(const struct LinkCacheRequest* request, const struct LinkCache* cache,
+b8 link_cache_result(const struct LinkCacheRequest* request, struct LinkCache* cache,
                      struct CompilerArena* arena, const char* staged, const char* staged_pdb, u8 digest[32]);
 b8 link_cache_store(const struct LinkCache* cache, struct CompilerArena* arena,
                     const u8 digest[32]);

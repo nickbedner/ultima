@@ -1,1 +1,1 @@
-i64 main() { vector f32[4] a = (vector f32[4])1.0; vector u32[2] b = bitcast(vector u32[2],a); return 0; }
+i64 main() { simd f32[4] a = (simd f32[4])1.0; simd u32[2] b = bitcast(simd u32[2],a); return 0; }

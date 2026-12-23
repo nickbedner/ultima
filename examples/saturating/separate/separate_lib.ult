@@ -1,1 +1,1 @@
-include "separate.hult"; vector u8[4] add(vector u8[4] a, vector u8[4] b) @expression { saturating_add(a,b); }
+include "separate.hult"; simd u8[4] add(simd u8[4] a, simd u8[4] b) @expression { saturating_add(a,b); }

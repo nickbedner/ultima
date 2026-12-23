@@ -1,3 +1,3 @@
 include "separate.hult";
-vector f32[8] add_wide(vector f32[8] a, vector f32[8] b) @expression { a + b; }
-vector u32[8] add_int(vector u32[8] a, vector u32[8] b) @expression { a + b; }
+simd f32[8] add_wide(simd f32[8] a, simd f32[8] b) @expression { a + b; }
+simd u32[8] add_int(simd u32[8] a, simd u32[8] b) @expression { a + b; }

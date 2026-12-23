@@ -1,11 +1,11 @@
 include "separate.hult";
 i64 main() {
-  vector f32[8] a = (vector f32[8])2.0;
-  vector f32[8] b = (vector f32[8])3.0;
-  vector f32[8] c = add_wide(a, b);
-  vector u32[8] x = (vector u32[8])20;
-  vector u32[8] y = (vector u32[8])22;
-  vector u32[8] z = add_int(x, y);
+  simd f32[8] a = (simd f32[8])2.0;
+  simd f32[8] b = (simd f32[8])3.0;
+  simd f32[8] c = add_wide(a, b);
+  simd u32[8] x = (simd u32[8])20;
+  simd u32[8] y = (simd u32[8])22;
+  simd u32[8] z = add_int(x, y);
   print((u32)reduce_add(c));
   print(z[LANES - 1]);
   return 0;

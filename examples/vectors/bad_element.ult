@@ -1,1 +1,1 @@
-i64 main() { vector bool[4] a = {true, true, true, true}; return 0; }
+i64 main() { simd bool[4] a = {true, true, true, true}; return 0; }

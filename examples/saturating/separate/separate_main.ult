@@ -1,1 +1,1 @@
-include "separate.hult"; i64 main() { vector u8[4] a = {255,21,0,0}; vector u8[4] b = {1,21,0,0}; vector u8[4] c = add(a,b); print(c[1]); return 0; }
+include "separate.hult"; i64 main() { simd u8[4] a = {255,21,0,0}; simd u8[4] b = {1,21,0,0}; simd u8[4] c = add(a,b); print(c[1]); return 0; }

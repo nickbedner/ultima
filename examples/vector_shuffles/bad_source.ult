@@ -1,1 +1,1 @@
-i64 main() { vector i32[2] b = shuffle(1,0,1); return 0; }
+i64 main() { simd i32[2] b = shuffle(1,0,1); return 0; }

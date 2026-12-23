@@ -47,25 +47,55 @@ static char peek(struct Lexer* l) {
   return *l->current;
 }
 
-static char peek_next(struct Lexer* l) {
-  if (is_at_end(l))
-    return '\0';
+// Fast ASCII classification with a defined unsigned-char fallback for locales
+// that classify non-ASCII bytes as letters. No reads past the NUL terminator.
+static inline bool identifier_start(unsigned char c) {
+  return ((unsigned)(c | 32u) - 'a' <= 'z' - 'a') || c == '_' ||
+         (c >= 128 && isalpha(c));
+}
 
-  return l->current[1];
+static inline bool decimal_digit(unsigned char c) {
+  return (unsigned)c - '0' <= 9;
+}
+
+static inline bool identifier_continue(unsigned char c) {
+  return identifier_start(c) || decimal_digit(c) || (c >= 128 && isalnum(c));
+}
+
+// Commit the cursor and column once per run of bytes known not to contain LF.
+static inline void finish_run(struct Lexer* l, const char* end) {
+  l->column += (int)(end - l->current);
+  l->current = end;
 }
 
 static void skip_whitespace(struct Lexer* l) {
-  while (true) {
-    char c = peek(l);
-
-    if (c == ' ' || c == '\r' || c == '\t' || c == '\n')
-      advance(l);
-    else if (c == '/' && peek_next(l) == '/') {
-      while (!is_at_end(l) && peek(l) != '\n')
-        advance(l);
-    } else
-      break;
+  const char* p = l->current;
+  const char* run = p;
+  int line = l->line, column = l->column;
+  for (;;) {
+    switch (*p) {
+      case ' ': case '\r': case '\t':
+        ++p;
+        break;
+      case '\n':
+        ++p;
+        ++line;
+        column = 1;
+        run = p;
+        break;
+      case '/':
+        if (p[1] != '/') goto done;
+        p += 2;
+        while (*p && *p != '\n') ++p;
+        break;
+      default:
+        goto done;
+    }
   }
+done:
+  l->current = p;
+  l->line = line;
+  l->column = column + (int)(p - run);
 }
 
 static struct SourceSpan lexer_span(struct Lexer* l, int length) {
@@ -81,119 +111,184 @@ static struct Token make_token(struct Lexer* l, enum TokenKind kind) {
   return t;
 }
 
-static bool match_keyword(const char* start, int length, const char* keyword) {
-  return strlen(keyword) == (size_t)length && strncmp(start, keyword, length) == 0;
+// Dispatch by length and first byte before comparing the remaining bytes.
+// Fixed-size memcmp never reads beyond the scanned identifier.
+static enum TokenKind keyword_kind(const char* start, int length) {
+  switch (length) {
+    case 2:
+      switch (start[0]) {
+        case 'i':
+          if (!memcmp(start + 1, "8", 1)) return TOK_I8;
+          if (!memcmp(start + 1, "f", 1)) return TOK_IF;
+          break;
+        case 'u':
+          if (!memcmp(start + 1, "8", 1)) return TOK_U8;
+          break;
+      }
+      break;
+    case 3:
+      switch (start[0]) {
+        case 'f':
+          if (!memcmp(start + 1, "32", 2)) return TOK_R32;
+          if (!memcmp(start + 1, "64", 2)) return TOK_R64;
+          if (!memcmp(start + 1, "or", 2)) return TOK_FOR;
+          break;
+        case 'i':
+          if (!memcmp(start + 1, "16", 2)) return TOK_I16;
+          if (!memcmp(start + 1, "32", 2)) return TOK_I32;
+          if (!memcmp(start + 1, "64", 2)) return TOK_I64;
+          break;
+        case 'r':
+          if (!memcmp(start + 1, "32", 2)) return TOK_R32;
+          if (!memcmp(start + 1, "64", 2)) return TOK_R64;
+          break;
+        case 's':
+          if (!memcmp(start + 1, "tr", 2)) return TOK_STR;
+          break;
+        case 'u':
+          if (!memcmp(start + 1, "16", 2)) return TOK_U16;
+          if (!memcmp(start + 1, "32", 2)) return TOK_U32;
+          if (!memcmp(start + 1, "64", 2)) return TOK_U64;
+          break;
+      }
+      break;
+    case 4:
+      switch (start[0]) {
+        case 'b':
+          if (!memcmp(start + 1, "ool", 3)) return TOK_BOOL;
+          break;
+        case 'c':
+          if (!memcmp(start + 1, "har", 3)) return TOK_CHAR;
+          if (!memcmp(start + 1, "ase", 3)) return TOK_CASE;
+          break;
+        case 'e':
+          if (!memcmp(start + 1, "lse", 3)) return TOK_ELSE;
+          if (!memcmp(start + 1, "num", 3)) return TOK_ENUM;
+          break;
+        case 'm':
+          if (!memcmp(start + 1, "ask", 3)) return TOK_MASK;
+          break;
+        case 'n':
+          if (!memcmp(start + 1, "ull", 3)) return TOK_NULL;
+          break;
+        case 's':
+          if (!memcmp(start + 1, "imd", 3)) return TOK_SIMD;
+          break;
+        case 't':
+          if (!memcmp(start + 1, "rue", 3)) return TOK_TRUE;
+          break;
+        case 'v':
+          if (!memcmp(start + 1, "oid", 3)) return TOK_VOID;
+          break;
+      }
+      break;
+    case 5:
+      switch (start[0]) {
+        case 'a':
+          if (!memcmp(start + 1, "lias", 4)) return TOK_ALIAS;
+          break;
+        case 'b':
+          if (!memcmp(start + 1, "reak", 4)) return TOK_BREAK;
+          break;
+        case 'c':
+          if (!memcmp(start + 1, "onst", 4)) return TOK_CONST;
+          break;
+        case 'f':
+          if (!memcmp(start + 1, "alse", 4)) return TOK_FALSE;
+          break;
+        case 'i':
+          if (!memcmp(start + 1, "size", 4)) return TOK_ISIZE;
+          break;
+        case 'u':
+          if (!memcmp(start + 1, "size", 4)) return TOK_USIZE;
+          if (!memcmp(start + 1, "nion", 4)) return TOK_UNION;
+          break;
+        case 'w':
+          if (!memcmp(start + 1, "hile", 4)) return TOK_WHILE;
+          break;
+      }
+      break;
+    case 6:
+      switch (start[0]) {
+        case 'e':
+          if (!memcmp(start + 1, "xtern", 5)) return TOK_EXTERN;
+          break;
+        case 'g':
+          if (!memcmp(start + 1, "lobal", 5)) return TOK_GLOBAL;
+          break;
+        case 'r':
+          if (!memcmp(start + 1, "eturn", 5)) return TOK_RETURN;
+          break;
+        case 's':
+          if (!memcmp(start + 1, "truct", 5)) return TOK_STRUCT;
+          if (!memcmp(start + 1, "witch", 5)) return TOK_SWITCH;
+          break;
+      }
+      break;
+    case 7:
+      switch (start[0]) {
+        case 'd':
+          if (!memcmp(start + 1, "efault", 6)) return TOK_DEFAULT;
+          break;
+        case 'p':
+          if (!memcmp(start + 1, "ersist", 6)) return TOK_PERSIST;
+          break;
+      }
+      break;
+    case 8:
+      switch (start[0]) {
+        case 'c':
+          if (!memcmp(start + 1, "ontinue", 7)) return TOK_CONTINUE;
+          if (!memcmp(start + 1, "omptime", 7)) return TOK_COMPTIME;
+          break;
+        case 'i':
+          if (!memcmp(start + 1, "nternal", 7)) return TOK_INTERNAL;
+          break;
+      }
+      break;
+    case 12:
+      switch (start[0]) {
+        case 't':
+          if (!memcmp(start + 1, "hread_local", 11)) return TOK_THREAD_LOCAL;
+          break;
+      }
+      break;
+  }
+  return TOK_IDENT;
 }
 
 static struct Token identifier(struct Lexer* l) {
-  while (isalnum(peek(l)) || peek(l) == '_')
-    advance(l);
+  const char* p = l->current;
+  while (identifier_continue((unsigned char)*p)) ++p;
+  finish_run(l, p);
+  return make_token(l, keyword_kind(l->start, (int)(p - l->start)));
+}
 
-  int length = (int)(l->current - l->start);
-
-  if (match_keyword(l->start, length, "i8"))
-    return make_token(l, TOK_I8);
-  if (match_keyword(l->start, length, "i16"))
-    return make_token(l, TOK_I16);
-  if (match_keyword(l->start, length, "u8"))
-    return make_token(l, TOK_U8);
-  if (match_keyword(l->start, length, "u16"))
-    return make_token(l, TOK_U16);
-  if (match_keyword(l->start, length, "u32"))
-    return make_token(l, TOK_U32);
-  if (match_keyword(l->start, length, "u64"))
-    return make_token(l, TOK_U64);
-  if (match_keyword(l->start, length, "usize"))
-    return make_token(l, TOK_USIZE);
-  if (match_keyword(l->start, length, "isize"))
-    return make_token(l, TOK_ISIZE);
-  if (match_keyword(l->start, length, "r32") || match_keyword(l->start, length, "f32"))
-    return make_token(l, TOK_R32);
-  if (match_keyword(l->start, length, "r64") || match_keyword(l->start, length, "f64"))
-    return make_token(l, TOK_R64);
-  if (match_keyword(l->start, length, "i32"))
-    return make_token(l, TOK_I32);
-  if (match_keyword(l->start, length, "i64"))
-    return make_token(l, TOK_I64);
-  if (match_keyword(l->start, length, "char"))
-    return make_token(l, TOK_CHAR);
-  if (match_keyword(l->start, length, "str"))
-    return make_token(l, TOK_STR);
-  if (match_keyword(l->start, length, "bool"))
-    return make_token(l, TOK_BOOL);
-  if (match_keyword(l->start, length, "void"))
-    return make_token(l, TOK_VOID);
-  if (match_keyword(l->start, length, "true"))
-    return make_token(l, TOK_TRUE);
-  if (match_keyword(l->start, length, "null"))
-    return make_token(l, TOK_NULL);
-  if (match_keyword(l->start, length, "false"))
-    return make_token(l, TOK_FALSE);
-  if (match_keyword(l->start, length, "if"))
-    return make_token(l, TOK_IF);
-  if (match_keyword(l->start, length, "else"))
-    return make_token(l, TOK_ELSE);
-  if (match_keyword(l->start, length, "while"))
-    return make_token(l, TOK_WHILE);
-  if (match_keyword(l->start, length, "for"))
-    return make_token(l, TOK_FOR);
-  if (match_keyword(l->start, length, "break"))
-    return make_token(l, TOK_BREAK);
-  if (match_keyword(l->start, length, "continue"))
-    return make_token(l, TOK_CONTINUE);
-  if (match_keyword(l->start, length, "return"))
-    return make_token(l, TOK_RETURN);
-  if (match_keyword(l->start, length, "mask"))
-    return make_token(l, TOK_MASK);
-  if (match_keyword(l->start, length, "vector"))
-    return make_token(l, TOK_VECTOR);
-  if (match_keyword(l->start, length, "enum"))
-    return make_token(l, TOK_ENUM);
-  if (match_keyword(l->start, length, "union"))
-    return make_token(l, TOK_UNION);
-  if (match_keyword(l->start, length, "struct"))
-    return make_token(l, TOK_STRUCT);
-  if (match_keyword(l->start, length, "global"))
-    return make_token(l, TOK_GLOBAL);
-  if (match_keyword(l->start, length, "internal"))
-    return make_token(l, TOK_INTERNAL);
-  if (match_keyword(l->start, length, "thread_local"))
-    return make_token(l, TOK_THREAD_LOCAL);
-  if (match_keyword(l->start, length, "persist"))
-    return make_token(l, TOK_PERSIST);
-  if (match_keyword(l->start, length, "const"))
-    return make_token(l, TOK_CONST);
-  if (match_keyword(l->start, length, "comptime"))
-    return make_token(l, TOK_COMPTIME);
-  if (match_keyword(l->start, length, "extern"))
-    return make_token(l, TOK_EXTERN);
-  if (match_keyword(l->start, length, "alias"))
-    return make_token(l, TOK_ALIAS);
-
-  return make_token(l, TOK_IDENT);
+static void scan_digits(struct Lexer* l) {
+  const char* p = l->current;
+  while (decimal_digit((unsigned char)*p)) ++p;
+  finish_run(l, p);
 }
 
 static struct Token number(struct Lexer* l, bool leading_dot) {
   bool floating = leading_dot;
-  while (isdigit((unsigned char)peek(l)))
-    advance(l);
+  scan_digits(l);
 
   if (!leading_dot && peek(l) == '.') {
     floating = true;
     advance(l);
-    while (isdigit((unsigned char)peek(l)))
-      advance(l);
+    scan_digits(l);
   }
 
   if (peek(l) == 'e' || peek(l) == 'E') {
     floating = true;
     advance(l);
     if (peek(l) == '+' || peek(l) == '-') advance(l);
-    if (!isdigit((unsigned char)peek(l))) {
+    if (!decimal_digit((unsigned char)peek(l))) {
       diagnostic_error(lexer_span(l, (int)(l->current - l->start)), "Invalid floating-point exponent");
       exit(1);
     }
-    while (isdigit((unsigned char)peek(l))) advance(l);
+    scan_digits(l);
   }
 
   return make_token(l, floating ? TOK_FLOAT : TOK_INT);
@@ -210,11 +305,11 @@ static struct Token lex_token(struct Lexer* l) {
 
   char c = advance(l);
 
-  if (isalpha(c) || c == '_')
+  if (identifier_start((unsigned char)c))
     return identifier(l);
-  if (isdigit((unsigned char)c))
+  if (decimal_digit((unsigned char)c))
     return number(l, false);
-  if (c == '.' && isdigit((unsigned char)peek(l)))
+  if (c == '.' && decimal_digit((unsigned char)peek(l)))
     return number(l, true);
 
   // Preserve escapes while scanning; the parser decodes their contents.

@@ -1,1 +1,1 @@
-global vector i32[4] V = {1,2,3,4}; const vector i32[4] A = V; i64 main() {  return 0; }
+global simd i32[4] V = {1,2,3,4}; const simd i32[4] A = V; i64 main() {  return 0; }

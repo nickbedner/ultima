@@ -1,3 +1,3 @@
-vector u8[64] calc() { vector u8[64] a = (vector u8[64])0; while (true) { a = a + (vector u8[64])1; } return a; }
+simd u8[64] calc() { simd u8[64] a = (simd u8[64])0; while (true) { a = a + (simd u8[64])1; } return a; }
 const A = calc();
 i64 main() { return 0; }

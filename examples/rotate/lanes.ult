@@ -1,1 +1,1 @@
-i64 main() { vector u32[4] a = (vector u32[4])1; vector u32[2] b = (vector u32[2])1; vector u32[4] c = rotate_left(a,b); return 0; }
+i64 main() { simd u32[4] a = (simd u32[4])1; simd u32[2] b = (simd u32[2])1; simd u32[4] c = rotate_left(a,b); return 0; }

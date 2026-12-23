@@ -35,7 +35,7 @@
     },
     {
       "name": "keyword.control.ultima",
-      "match": "\\b(return|if|else|while|for|break|continue|struct|union|enum|vector|mask|alias|extern|const|global|internal|persist|thread_local|callback|include)\\b"
+      "match": "\\b(return|if|else|while|for|switch|case|default|break|continue|struct|union|enum|simd|mask|alias|extern|const|global|internal|persist|thread_local|callback|include)\\b"
     },
     {
       "name": "keyword.control.ultima",

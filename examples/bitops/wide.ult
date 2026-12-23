@@ -1,1 +1,1 @@
-i64 main() { vector u8[64] a = (vector u8[64])129; a[63] = 0; vector u8[64] b = popcount(a); vector u8[64] c = count_leading_zeros(a); vector u8[64] e = count_trailing_zeros(a); vector u8[64] f = reverse_bits(a); print(b[0]); print(b[63]); print(c[63]); print(e[63]); print(f[0]); return 0; }
+i64 main() { simd u8[64] a = (simd u8[64])129; a[63] = 0; simd u8[64] b = popcount(a); simd u8[64] c = count_leading_zeros(a); simd u8[64] e = count_trailing_zeros(a); simd u8[64] f = reverse_bits(a); print(b[0]); print(b[63]); print(c[63]); print(e[63]); print(f[0]); return 0; }

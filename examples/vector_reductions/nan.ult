@@ -1,1 +1,1 @@
-i64 main() { vector f32[4] a = {0.0,1.0,2.0,3.0}; vector f32[4] b = {0.0,1.0,1.0,1.0}; vector f32[4] c = a / b; f32 x = reduce_min(c); f32 y = reduce_max(shuffle(c,3,2,1,0)); f32 z = reduce_add(c); f32 w = dot(c,b); print(x != x); print(y != y); print(z != z); print(w != w); return 0; }
+i64 main() { simd f32[4] a = {0.0,1.0,2.0,3.0}; simd f32[4] b = {0.0,1.0,1.0,1.0}; simd f32[4] c = a / b; f32 x = reduce_min(c); f32 y = reduce_max(shuffle(c,3,2,1,0)); f32 z = reduce_add(c); f32 w = dot(c,b); print(x != x); print(y != y); print(z != z); print(w != w); return 0; }

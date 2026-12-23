@@ -1,1 +1,1 @@
-i64 main() { vector f32[4] a = {0.0,0.0,0.0,0.0}; vector f32[4] b = {1.0,-1.0,1.0,-1.0}; vector f32[4] c = a / b; f32 lo = reduce_min(c); f32 hi = reduce_max(c); print(1.0 / lo < 0.0); print(1.0 / hi > 0.0); return 0; }
+i64 main() { simd f32[4] a = {0.0,0.0,0.0,0.0}; simd f32[4] b = {1.0,-1.0,1.0,-1.0}; simd f32[4] c = a / b; f32 lo = reduce_min(c); f32 hi = reduce_max(c); print(1.0 / lo < 0.0); print(1.0 / hi > 0.0); return 0; }

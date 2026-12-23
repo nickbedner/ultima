@@ -24,10 +24,10 @@ i64 main() {{ print(V); return 0; }}
     expected = b'196'
 elif case == 'scopes':
     text = '''const u32 BIAS = 7;
-const vector u32[4] TABLE = {1,2,3,4};
+const simd u32[4] TABLE = {1,2,3,4};
 u32 leaf(u32 n) { return n + BIAS + TABLE[3]; }
 u32 outer(u32 BIAS) {
-  vector u32[4] TABLE = (vector u32[4])10;
+  simd u32[4] TABLE = (simd u32[4])10;
   u32 result = leaf(BIAS) + TABLE[0];
 '''
     text += ''.join(f'  u32 a{i} = {i};\n' for i in range(20))
@@ -48,11 +48,11 @@ i64 main() { print(V); print(BIAS); print(TABLE[3]); return 0; }
     # 121 + 61 + 71 + 30 + 7 + 8 + 16 + 19
     expected = b'333\n7\n4'
 elif case == 'deep':
-    text = 'vector u32[4] f(u32 n) {\n'
+    text = 'simd u32[4] f(u32 n) {\n'
     text += ''.join(f'  u32 a{i} = n + {i};\n' for i in range(18))
-    text += '''  if (n == 0) return (vector u32[4])a17;
-  vector u32[4] value = f(n - 1);
-  return value + (vector u32[4])(a0 + a8 + a17);
+    text += '''  if (n == 0) return (simd u32[4])a17;
+  simd u32[4] value = f(n - 1);
+  return value + (simd u32[4])(a0 + a8 + a17);
 }
 const V = f(40);
 const W = f(40);

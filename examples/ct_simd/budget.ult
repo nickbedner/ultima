@@ -1,1 +1,1 @@
-i32 calc() { vector i32[4] a = {1,2,3,4}; i32 x=0; while (true) { x=reduce_add(shuffle(a,3,2,1,0)); } return x; } const X=calc(); i64 main() {  return 0; }
+i32 calc() { simd i32[4] a = {1,2,3,4}; i32 x=0; while (true) { x=reduce_add(shuffle(a,3,2,1,0)); } return x; } const X=calc(); i64 main() {  return 0; }

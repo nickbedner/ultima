@@ -1,2 +1,2 @@
-void f(mask[16]* m,vector f32[16]* dst) @cpu("+avx512f") { *m=asm(mask[16],"knotw $0, $1","=k,k",*m); *dst=asm(vector f32[16],"vaddps $0 {$3} {z}, $1, $2","=x,x,x,k",*dst,*dst,*m); }
+void f(mask[16]* m,simd f32[16]* dst) @cpu("+avx512f") { *m=asm(mask[16],"knotw $0, $1","=k,k",*m); *dst=asm(simd f32[16],"vaddps $0 {$3} {z}, $1, $2","=x,x,x,k",*dst,*dst,*m); }
 void wide(mask[64]* m) @cpu("+avx512f,+avx512bw") { *m=asm(mask[64],"knotq $0, $1","=k,k",*m); }

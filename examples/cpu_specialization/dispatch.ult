@@ -1,11 +1,11 @@
 void baseline(f32* a, f32* b, f32* out) {
-  vector f32[8] x = vector_load_unaligned(a, 8);
-  vector f32[8] y = vector_load_unaligned(b, 8);
+  simd f32[8] x = vector_load_unaligned(a, 8);
+  simd f32[8] y = vector_load_unaligned(b, 8);
   vector_store_unaligned(out, x + y);
 }
 void wide(f32* a, f32* b, f32* out) @cpu("+avx2") {
-  vector f32[8] x = vector_load_unaligned(a, 8);
-  vector f32[8] y = vector_load_unaligned(b, 8);
+  simd f32[8] x = vector_load_unaligned(a, 8);
+  simd f32[8] y = vector_load_unaligned(b, 8);
   vector_store_unaligned(out, x + y);
 }
 i64 main() {

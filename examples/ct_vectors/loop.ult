@@ -1,1 +1,1 @@
-vector u32[4] calc() { vector u32[4] v = (vector u32[4])0; for (u32 i=0;i<4;i++) v[i]=i*i; return v; } const A = calc(); i64 main() { print(A[0]); print(A[3]); return 0; }
+simd u32[4] calc() { simd u32[4] v = (simd u32[4])0; for (u32 i=0;i<4;i++) v[i]=i*i; return v; } const A = calc(); i64 main() { print(A[0]); print(A[3]); return 0; }

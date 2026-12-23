@@ -1,1 +1,1 @@
-i64 main() { vector f32[4] a = {1.0, 1.0, 1.0, 1.0}; vector f32[4] b = {1.0, 0.0, 1.0, 1.0}; vector i32[4] c = (vector i32[4])(a / b); print(c[0]); return 0; }
+i64 main() { simd f32[4] a = {1.0, 1.0, 1.0, 1.0}; simd f32[4] b = {1.0, 0.0, 1.0, 1.0}; simd i32[4] c = (simd i32[4])(a / b); print(c[0]); return 0; }

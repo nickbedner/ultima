@@ -1,3 +1,3 @@
 const ROTATION=13;
 u32 rotate(u32 x) @expression { asm(u32,"rol $0, $2","=r,0,i",x,ROTATION); }
-void shuffle4(f32* p) { vector f32[4] x=vector_load_unaligned(p,4); vector f32[4] y=asm(vector f32[4],"shufps $0, $0, $2","=x,0,i",x,27); vector_store_unaligned(p,y); }
+void shuffle4(f32* p) { simd f32[4] x=vector_load_unaligned(p,4); simd f32[4] y=asm(simd f32[4],"shufps $0, $0, $2","=x,0,i",x,27); vector_store_unaligned(p,y); }

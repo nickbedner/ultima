@@ -254,6 +254,13 @@ if(BUILD_TESTING)
                         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_ultima_test.cmake")
         endfunction()
 
+        add_test(NAME simd_three_semantic COMMAND $<TARGET_FILE:ultima_semantic_test> simd_three)
+        add_test(NAME simd_keyword_semantic COMMAND $<TARGET_FILE:ultima_semantic_test> simd)
+        add_test(NAME switch_semantic COMMAND $<TARGET_FILE:ultima_semantic_test> switch)
+        ultima_add_run_test(switch_runtime examples/switch_basic.ult tests/expected/switch_basic.txt)
+        ultima_add_error_test(switch_duplicate_default examples/switch_duplicate_default.ult "Duplicate default case")
+        ultima_add_error_test(switch_continue_outside_loop examples/switch_continue_error.ult "continue outside loop")
+
         add_test(NAME semantic_check_valid
                 COMMAND ${CMAKE_COMMAND}
                 "-DULTIMA_COMPILER=$<TARGET_FILE:Ultima>"
@@ -2185,8 +2192,11 @@ if(BUILD_TESTING)
         ultima_add_run_test(program_vector_storage examples/vectors/storage.ult tests/expected/vector_storage.txt)
         ultima_add_run_test(program_vector_wide examples/vectors/wide.ult tests/expected/vector_wide.txt)
         ultima_add_run_test(program_vector_union_member examples/vectors/union_member.ult tests/expected/vector_union_member.txt)
-        ultima_add_error_test(reject_vector_count examples/vectors/bad_count.ult "Vector lane count must be a power of two")
-        ultima_add_error_test(reject_vector_width examples/vectors/bad_width.ult "Vector lane count must be a power of two")
+        ultima_add_run_test(program_simd_three examples/vectors/three.ult tests/expected/simd_three.txt)
+        ultima_add_error_test(reject_simd_three_lane examples/vectors/three_bad_index.ult "out of bounds")
+        ultima_add_error_test(reject_simd_three_load_bounds examples/vectors/three_bad_load.ult "vector memory operation exceeds known array bounds")
+        ultima_add_error_test(reject_vector_count examples/vectors/bad_count.ult "Vector lane count must be 3 or a power of two")
+        ultima_add_error_test(reject_vector_width examples/vectors/bad_width.ult "Vector lane count must be 3 or a power of two")
         ultima_add_error_test(reject_vector_element examples/vectors/bad_element.ult "Vector element must be a numeric scalar type")
         ultima_add_error_test(reject_vector_initializer examples/vectors/bad_initializer.ult "vector initializer must contain exactly")
         ultima_add_error_test(reject_vector_lanes examples/vectors/bad_lanes.ult "vector operands require identical")
@@ -2243,7 +2253,7 @@ if(BUILD_TESTING)
         ultima_add_run_test(program_vector_mask_wide examples/vector_masks/wide.ult tests/expected/vector_mask_wide.txt)
         ultima_add_run_test(program_vector_mask_evaluation examples/vector_masks/evaluation.ult tests/expected/vector_mask_evaluation.txt)
         ultima_add_run_test(program_vector_mask_static examples/vector_masks/static.ult tests/expected/vector_mask_static.txt)
-        ultima_add_error_test(reject_vector_mask_count examples/vector_masks/bad_count.ult "Mask lane count must be a power of two")
+        ultima_add_error_test(reject_vector_mask_count examples/vector_masks/bad_count.ult "Mask lane count must be 3 or a power of two")
         ultima_add_error_test(reject_vector_mask_literal examples/vector_masks/bad_literal.ult "bool")
         ultima_add_error_test(reject_vector_mask_scalar_condition examples/vector_masks/bad_scalar_condition.ult "bool")
         ultima_add_error_test(reject_vector_mask_comparison_condition examples/vector_masks/bad_comparison_condition.ult "comparison")
@@ -2351,8 +2361,8 @@ if(BUILD_TESTING)
         ultima_add_run_test(program_vector_memory_overlap examples/vector_memory/overlap.ult tests/expected/vector_memory_overlap.txt)
         ultima_add_error_test(reject_vector_memory_arity examples/vector_memory/bad_arity.ult "requires 3 argument")
         ultima_add_error_test(reject_vector_memory_width examples/vector_memory/bad_width.ult "Vector lane count")
-        ultima_add_error_test(reject_vector_memory_invalid_lanes examples/vector_memory/bad_invalid_lanes.ult "vector load lane count must be a power of two")
-        ultima_add_error_test(reject_vector_memory_too_wide examples/vector_memory/bad_too_wide.ult "vector load lane count must be a power of two")
+        ultima_add_error_test(reject_vector_memory_invalid_lanes examples/vector_memory/bad_invalid_lanes.ult "vector load lane count must be 3 or a power of two")
+        ultima_add_error_test(reject_vector_memory_too_wide examples/vector_memory/bad_too_wide.ult "vector load lane count must be 3 or a power of two")
         ultima_add_error_test(reject_vector_memory_negative examples/vector_memory/bad_negative.ult "vector load lane count must be a positive")
         ultima_add_error_test(reject_vector_memory_dynamic examples/vector_memory/bad_dynamic.ult "comptime")
         ultima_add_error_test(reject_vector_memory_alignment examples/vector_memory/bad_alignment.ult "vector memory alignment must be a power of two")
@@ -3687,6 +3697,7 @@ if(BUILD_TESTING)
         target_include_directories(ultima_compiler_arena_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
         add_test(NAME compiler_arena_unit COMMAND $<TARGET_FILE:ultima_compiler_arena_test>)
         add_test(NAME compiler_arena_recycle COMMAND $<TARGET_FILE:ultima_compiler_arena_test> recycle)
+        add_test(NAME compiler_arena_zero_ranges COMMAND $<TARGET_FILE:ultima_compiler_arena_test> zero_ranges)
         add_test(NAME compiler_arena_semantic_lifetime COMMAND $<TARGET_FILE:ultima_semantic_test> arena)
         add_test(NAME compiler_arena_frame_lifetime COMMAND $<TARGET_FILE:ultima_semantic_test> frames)
         if(Python3_Interpreter_FOUND)
@@ -3709,6 +3720,10 @@ if(BUILD_TESTING)
                 src/compiler_strings.c src/compiler_arena.c src/parser.c src/token.c src/diagnostic.c)
         target_include_directories(ultima_compiler_strings_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
         add_test(NAME compiler_strings_unit COMMAND $<TARGET_FILE:ultima_compiler_strings_test>)
+        add_executable(ultima_parser_storage_test tests/parser_storage_test.c
+                src/compiler_strings.c src/compiler_arena.c src/parser.c src/token.c src/diagnostic.c)
+        target_include_directories(ultima_parser_storage_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+        add_test(NAME compiler_parser_storage COMMAND $<TARGET_FILE:ultima_parser_storage_test>)
         if(Python3_Interpreter_FOUND)
           foreach(case IN ITEMS repeated headers literals)
             add_test(NAME compiler_strings_${case} COMMAND "${Python3_EXECUTABLE}"
@@ -3788,6 +3803,7 @@ if(BUILD_TESTING)
         endif()
 
         add_test(NAME compiler_member_ordinals COMMAND $<TARGET_FILE:ultima_semantic_test> member_ordinals)
+        add_test(NAME compiler_semantic_bindings COMMAND $<TARGET_FILE:ultima_semantic_test> bindings)
 
         if(Python3_Interpreter_FOUND)
           foreach(case IN ITEMS functions types globals churn threshold layout callbacks capacity)
@@ -3899,6 +3915,16 @@ if(BUILD_TESTING)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_pdb_publication.py"
             "$<TARGET_FILE:ultima_pdb_publication_fixture>" "${CMAKE_C_COMPILER}")
           set_tests_properties(compiler_debug_pdb_publication PROPERTIES SKIP_RETURN_CODE 77)
+          add_test(NAME compiler_link_cache_coff_archive COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_coff_link_dependencies.py"
+            "$<TARGET_FILE:ultima_pdb_publication_fixture>" "${CMAKE_C_COMPILER}")
+          set_tests_properties(compiler_link_cache_coff_archive PROPERTIES SKIP_RETURN_CODE 77)
+          if(WIN32)
+            add_test(NAME compiler_link_cache_coff_native COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_coff_link_dependencies.py"
+              "$<TARGET_FILE:UltimaBuild>" "${CMAKE_C_COMPILER}" native)
+            set_tests_properties(compiler_link_cache_coff_native PROPERTIES SKIP_RETURN_CODE 77)
+          endif()
           foreach(case IN ITEMS object cache reject cross_unit dispatch link_cache failure)
             add_test(NAME compiler_lto_${case} COMMAND "${Python3_EXECUTABLE}"
               "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lto.py"
@@ -3942,6 +3968,35 @@ if(BUILD_TESTING)
               "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_persistent_workers.py" "${mode}"
               "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:Ultima>")
           endforeach()
+          add_test(NAME compiler_worker_notifications_ultima COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_worker_notifications.py" ultima
+            "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:Ultima>")
+          set_tests_properties(compiler_worker_notifications_ultima PROPERTIES TIMEOUT 90)
+          if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_test(NAME compiler_worker_ipc_ultima COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_worker_ipc.py" ultima
+              "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:Ultima>")
+            set_tests_properties(compiler_worker_ipc_ultima PROPERTIES TIMEOUT 120)
+          elseif(WIN32)
+            add_executable(ultima_worker_pipe_fixture tests/worker_pipe_fixture.c src/compiler_arena.c)
+            target_include_directories(ultima_worker_pipe_fixture PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+            add_test(NAME compiler_worker_ipc_windows COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_worker_pipe.py"
+              "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:Ultima>" "$<TARGET_FILE:ultima_worker_pipe_fixture>")
+            set_tests_properties(compiler_worker_ipc_windows PROPERTIES TIMEOUT 240)
+          endif()
+          add_test(NAME compiler_daemon_session_ultima COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_daemon_session.py" ultima
+            "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:Ultima>")
+          set_tests_properties(compiler_daemon_session_ultima PROPERTIES TIMEOUT 180)
+          add_test(NAME compiler_daemon_broker_ultima COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_daemon_broker.py" ultima
+            "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:Ultima>")
+          set_tests_properties(compiler_daemon_broker_ultima PROPERTIES TIMEOUT 240)
+          add_test(NAME compiler_daemon_lifecycle_ultima COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_daemon_lifecycle.py" ultima
+            "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:Ultima>")
+          set_tests_properties(compiler_daemon_lifecycle_ultima PROPERTIES TIMEOUT 240)
           add_test(NAME compiler_engine_benchmark_oracle COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_engine_benchmark.py" oracle)
           add_test(NAME compiler_engine_benchmark_native COMMAND "${Python3_EXECUTABLE}"
@@ -4003,6 +4058,28 @@ if(BUILD_TESTING)
             add_test(NAME compiler_persistent_workers_native COMMAND "${Python3_EXECUTABLE}"
               "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_persistent_workers.py" worker
               "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:ultima_build_worker_fixture>")
+            add_test(NAME compiler_daemon_session_native COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_daemon_session.py" worker
+              "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:ultima_build_worker_fixture>")
+            set_tests_properties(compiler_daemon_session_native PROPERTIES TIMEOUT 180)
+            add_test(NAME compiler_daemon_broker_native COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_daemon_broker.py" worker
+              "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:ultima_build_worker_fixture>")
+            set_tests_properties(compiler_daemon_broker_native PROPERTIES TIMEOUT 240)
+            add_test(NAME compiler_daemon_lifecycle_native COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_daemon_lifecycle.py" worker
+              "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:ultima_build_worker_fixture>")
+            set_tests_properties(compiler_daemon_lifecycle_native PROPERTIES TIMEOUT 240)
+            add_test(NAME compiler_worker_notifications_native COMMAND "${Python3_EXECUTABLE}"
+              "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_worker_notifications.py" worker
+              "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:ultima_build_worker_fixture>")
+            set_tests_properties(compiler_worker_notifications_native PROPERTIES TIMEOUT 90)
+            if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+              add_test(NAME compiler_worker_ipc_native COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_worker_ipc.py" worker
+                "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:ultima_build_worker_fixture>")
+              set_tests_properties(compiler_worker_ipc_native PROPERTIES TIMEOUT 120)
+            endif()
             add_test(NAME compiler_dynamic_workers_native COMMAND "${Python3_EXECUTABLE}"
               "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_dynamic_workers.py"
               "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:ultima_build_worker_fixture>")
@@ -4023,6 +4100,13 @@ if(BUILD_TESTING)
                 "${CMAKE_C_COMPILER}" "${case}")
               set_tests_properties(compiler_thinlto_driver_${case} PROPERTIES SKIP_RETURN_CODE 77)
             endforeach()
+            if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+              add_test(NAME compiler_link_cache_automatic COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_link_cache.py"
+                "$<TARGET_FILE:UltimaBuild>" "$<TARGET_FILE:ultima_build_worker_fixture>"
+                "${CMAKE_C_COMPILER}" automatic)
+              set_tests_properties(compiler_link_cache_automatic PROPERTIES SKIP_RETURN_CODE 77)
+            endif()
             foreach(case IN ITEMS basic invalidation output corruption external bypass failure concurrent)
               add_test(NAME compiler_link_cache_${case} COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_link_cache.py"
@@ -4045,6 +4129,7 @@ if(BUILD_TESTING)
                         ultima_compiler_arena_test
                         ultima_diagnostic_storage_test
                         ultima_compiler_strings_test
+                        ultima_parser_storage_test
                         ultima_cpu_detect_test
                         ultima_ffi_fixture
                         ultima_structs_parser_test

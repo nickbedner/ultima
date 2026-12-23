@@ -76,7 +76,7 @@ LLVMMetadataRef compiler_debug_vector(struct CompilerDebug* d, enum TypeKind typ
     u64 bits, unsigned align_bits) {
   if (!d->builder || !type_is_vector(type)) return NULL;
   unsigned lanes = type_vector_lanes(type);
-  if (lanes < 2 || lanes > 64 || (lanes & (lanes - 1))) return NULL;
+  if (!type_valid_vector_lanes(lanes)) return NULL;
   enum TypeKind element = type_vector_element(type);
   if (!type_is_mask(type) && !type_is_numeric(element)) return NULL;
   LLVMMetadataRef base = compiler_debug_scalar(d, element);

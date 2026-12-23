@@ -15,8 +15,10 @@ parser.add_argument('--repeats', type=int, default=5)
 parser.add_argument('--level', choices=['Odev','O0','O1','O2','O3','Os','Oz'], default='Odev')
 parser.add_argument('--persistent-workers', action='store_true', help='Measure bounded multi-request compiler processes')
 parser.add_argument('--link-cache-stamp', type=Path, help='Caller-managed implicit native toolchain fingerprint')
+parser.add_argument('--link-cache-dependencies', action='store_true', help='Measure automatic ELF/COFF LLD dependency validation')
 args = parser.parse_args()
 stamp = args.link_cache_stamp.resolve() if args.link_cache_stamp else None
+if args.link_cache_dependencies and stamp is None: parser.error('--link-cache-dependencies requires --link-cache-stamp')
 if stamp is not None and not stamp.is_file(): parser.error('link cache stamp must be an existing file')
 if not 1 <= args.units <= 128 or args.repeats < 1 or any(not 1 <= j <= 64 for j in args.jobs):
     parser.error('units must be 1..128, jobs 1..64, repeats positive')
@@ -49,6 +51,8 @@ with tempfile.TemporaryDirectory(prefix='ultima-parallel-benchmark-') as directo
             command += ['--object-cache', str(cache), '--object-cache-stats']
         if link_cached:
             command += ['--link-cache', str(work / 'link-cache'), '--link-cache-stamp', str(stamp)]
+            if args.link_cache_dependencies:
+                command.append('--link-cache-dependencies')
         start = time.perf_counter()
         p = subprocess.run(command, cwd=work, capture_output=True, text=True, timeout=180)
         elapsed = (time.perf_counter()-start)*1000

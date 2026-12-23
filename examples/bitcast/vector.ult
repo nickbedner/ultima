@@ -1,1 +1,1 @@
-i64 main() { vector f32[4] a = {1.0,2.0,3.0,4.0}; vector u32[4] b = bitcast(vector u32[4],a); print(b[0]); print(b[3]); vector f32[4] c = bitcast(vector f32[4],b); print(reduce_add(c)); return 0; }
+i64 main() { simd f32[4] a = {1.0,2.0,3.0,4.0}; simd u32[4] b = bitcast(simd u32[4],a); print(b[0]); print(b[3]); simd f32[4] c = bitcast(simd f32[4],b); print(reduce_add(c)); return 0; }

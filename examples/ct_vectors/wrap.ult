@@ -1,1 +1,1 @@
-const vector u8[4] A = {250,255,0,1}; const B = A + (vector u8[4])10; const C = B * (vector u8[4])30; i64 main() { print(B[0]); print(B[1]); print(C[0]); print(C[3]); return 0; }
+const simd u8[4] A = {250,255,0,1}; const B = A + (simd u8[4])10; const C = B * (simd u8[4])30; i64 main() { print(B[0]); print(B[1]); print(C[0]); print(C[3]); return 0; }

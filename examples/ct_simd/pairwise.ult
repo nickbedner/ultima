@@ -1,1 +1,1 @@
-const vector f32[4] A = {100000000000000000000.0,1.0,-100000000000000000000.0,1.0}; const X = reduce_add(A); const Y = dot(A,(vector f32[4])1.0); f32 runtime(vector f32[4] a) { return reduce_add(a); } i64 main() { print(X); print(Y); print(runtime(A)==X); return 0; }
+const simd f32[4] A = {100000000000000000000.0,1.0,-100000000000000000000.0,1.0}; const X = reduce_add(A); const Y = dot(A,(simd f32[4])1.0); f32 runtime(simd f32[4] a) { return reduce_add(a); } i64 main() { print(X); print(Y); print(runtime(A)==X); return 0; }

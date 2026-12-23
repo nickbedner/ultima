@@ -1,1 +1,1 @@
-i64 main() { vector u32[4] a = {4294967295, 0, 10, 12}; vector u32[4] b = {1, 1, 20, 4}; vector u32[4] c = saturating_add(a,b); print(c[0]); print(c[2]); c = saturating_sub(a,b); print(c[1]); print(c[3]); return 0; }
+i64 main() { simd u32[4] a = {4294967295, 0, 10, 12}; simd u32[4] b = {1, 1, 20, 4}; simd u32[4] c = saturating_add(a,b); print(c[0]); print(c[2]); c = saturating_sub(a,b); print(c[1]); print(c[3]); return 0; }

@@ -21,10 +21,10 @@ with tempfile.TemporaryDirectory(prefix='ultima-arenas-') as work:
     elif case == 'prefix':
         source.write_text('const N = 42;\n' + ''.join(f'@comptime if (N == 42) {{ const C{i} = N; }} else {{ const C{i} = 0; }}\n' for i in range(20)) + 'i64 main() { print(C19); return 0; }\n')
     elif case == 'scratch':
-        source.write_text('''vector u32[4] make() {
-  vector u32[4] v = (vector u32[4])0;
+        source.write_text('''simd u32[4] make() {
+  simd u32[4] v = (simd u32[4])0;
   for (u32 i = 0; i < 500; i++) {
-    vector u32[4] t = (vector u32[4])1;
+    simd u32[4] t = (simd u32[4])1;
     v = v + t;
   }
   return v;
@@ -33,10 +33,10 @@ const V = make();
 i64 main() { print(V[0]); return 0; }
 ''')
     elif case == 'repeated_scratch':
-        source.write_text('''vector u32[4] make(u32 base) {
-  vector u32[4] v = (vector u32[4])base;
+        source.write_text('''simd u32[4] make(u32 base) {
+  simd u32[4] v = (simd u32[4])base;
   for (u32 i = 0; i < 500; i++) {
-    vector u32[4] t = (vector u32[4])1;
+    simd u32[4] t = (simd u32[4])1;
     v = v + t;
   }
   return v;
@@ -44,11 +44,11 @@ i64 main() { print(V[0]); return 0; }
 ''' + ''.join(f'const V{i} = make((u32){i});\n' for i in range(20)) +
             'i64 main() { print(V0[0] + V19[0]); return 0; }\n')
     elif case == 'prefix_vectors':
-        source.write_text('const vector u32[4] V = {1, 2, 3, 4};\n' +
+        source.write_text('const simd u32[4] V = {1, 2, 3, 4};\n' +
             ''.join(f'@comptime if (V[3] == 4) {{ const C{i} = V[0] + (u32){i}; }} else {{ const C{i} = (u32)0; }}\n' for i in range(20)) +
             'i64 main() { print(C0 + C19 + V[3]); return 0; }\n')
     elif case == 'semantic_constants':
-        source.write_text('vector u8[64] make(u8 base) { return (vector u8[64])base + (vector u8[64])1; }\n' +
+        source.write_text('simd u8[64] make(u8 base) { return (simd u8[64])base + (simd u8[64])1; }\n' +
             ''.join(f'const V{i} = make((u8){i});\n' for i in range(80)) +
             'u8 fetch(u32 i) { return V0[i] + V79[i]; }\ni64 main() { print(fetch(3)); return 0; }\n')
     elif case == 'frame_calls':
@@ -62,10 +62,10 @@ const V = sum(2000);
 i64 main() { print(V); return 0; }
 """)
     elif case == 'frame_recursive':
-        source.write_text("""vector u32[4] build(u32 n) {
-  if (n == 0) return (vector u32[4])1;
-  vector u32[4] result = build(n - 1);
-  return result + (vector u32[4])n;
+        source.write_text("""simd u32[4] build(u32 n) {
+  if (n == 0) return (simd u32[4])1;
+  simd u32[4] result = build(n - 1);
+  return result + (simd u32[4])n;
 }
 const V = build(50);
 const W = build(50);

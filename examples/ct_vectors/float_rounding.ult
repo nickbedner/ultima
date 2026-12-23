@@ -1,5 +1,5 @@
-const vector f32[4] A = {16777216.0, 0.0, -0.0, 1.0};
-const B = (A + (vector f32[4])1.0) - A;
-const C = A / (vector f32[4])0.0;
+const simd f32[4] A = {16777216.0, 0.0, -0.0, 1.0};
+const B = (A + (simd f32[4])1.0) - A;
+const C = A / (simd f32[4])0.0;
 const D = C != C;
 i64 main() { print(B[0]); print(D[0]); print(D[1]); print(D[2]); print(D[3]); return 0; }

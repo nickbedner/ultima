@@ -1,0 +1,49 @@
+// Exercise a true three-lane value, not a four-lane value with a dummy lane.
+struct packet alias packet { u8 tag; simd f32[3] v; mask[3] m; u8 tail; }
+simd f32[3] add(simd f32[3] a, simd f32[3] b) @noinline { return a+b; }
+bool verify(simd f32[3] a, simd f32[3] b) @noinline {
+  simd f32[3] c=add(a,b);
+  mask[3] m=a>b;
+  simd f32[3] r=shuffle(c,2,0,1);
+  simd f32[3] s=select(m,a,b);
+  mask[3] tail={false,false,true};
+  mask[3] not_tail=!tail;
+  simd f32[3] zeros={0.0,0.0,0.0};
+  simd f32[3] signs={1.0,1.0,-1.0};
+  simd f32[3] signed_z=zeros/signs;
+  simd f32[3] nan=zeros/zeros;
+  simd f32[3] last_nan={1.0,2.0,nan[2]};
+  return c[2]==12.0 && r[0]==12.0 && r[2]==6.0 && s[2]==9.0
+    && all(m) && any(tail) && !all(not_tail) && reduce_add(a)==15.0
+    && dot(a,b)==37.0 && reduce_min(a)==2.0 && reduce_max(a)==9.0
+    && 1.0/reduce_min(signed_z)<0.0 && reduce_max(last_nan)!=reduce_max(last_nan);
+}
+void copy(f32* dst, f32* src) @noinline {
+  simd f32[3] v=vector_load_unaligned(src,3);
+  vector_store_unaligned(dst,v);
+}
+const simd i32[3] V={1,2,7};
+const SUM=reduce_add(V);
+const DOT=dot(V,V);
+i64 main() {
+  simd f32[3] a={2.0,4.0,9.0};
+  simd f32[3] b={1.0,2.0,3.0};
+  if (!verify(a,b) || SUM!=10 || DOT!=54) return 1;
+  simd f32[3][2] items={{1.0,2.0,3.0},{4.0,5.0,6.0}};
+  items[0][2]=11.0;
+  if (items[0][2]!=11.0 || items[1][0]!=4.0) return 2;
+  packet p={1,{2.0,3.0,4.0},{true,false,true},7};
+  if (p.v[2]!=4.0 || !p.m[2] || p.tail!=7) return 3;
+  if (size(simd f32[3])!=16 || alignment(simd f32[3])!=16 || size(simd f32[3][2])!=32) return 4;
+  if (size(mask[3])!=4 || alignment(mask[3])!=4) return 5;
+  f32[4] src={1.0,2.0,3.0,88.0};
+  f32[4] dst={0.0,0.0,0.0,99.0};
+  copy(dst,src);
+  if (dst[0]!=1.0 || dst[1]!=2.0 || dst[2]!=3.0 || dst[3]!=99.0) return 6;
+  f32[3] tight={1.0,2.0,3.0};
+  simd f32[3] loaded=vector_load_unaligned(tight,3);
+  vector_store_unaligned(tight,loaded);
+  if (tight[2]!=3.0) return 7;
+  print(42);
+  return 0;
+}

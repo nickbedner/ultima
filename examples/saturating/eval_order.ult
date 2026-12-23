@@ -1,6 +1,6 @@
 global i32 calls = 0;
 u8 first() { calls = calls * 10 + 1; return 250; }
 u8 second() { calls = calls * 10 + 2; return 10; }
-vector i8[4] va() { calls = calls * 10 + 3; return (vector i8[4])127; }
-vector i8[4] vb() { calls = calls * 10 + 4; return (vector i8[4])-1; }
-i64 main() { print(saturating_add(first(),second())); print(calls); calls = 0; vector i8[4] c = saturating_sub(va(),vb()); print(c[0]); print(calls); return 0; }
+simd i8[4] va() { calls = calls * 10 + 3; return (simd i8[4])127; }
+simd i8[4] vb() { calls = calls * 10 + 4; return (simd i8[4])-1; }
+i64 main() { print(saturating_add(first(),second())); print(calls); calls = 0; simd i8[4] c = saturating_sub(va(),vb()); print(c[0]); print(calls); return 0; }

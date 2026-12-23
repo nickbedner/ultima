@@ -1,5 +1,6 @@
 #pragma once
 #include "compiler_worker.h"
+#include "compiler_worker_wait.h"
 #include <errno.h>
 #include <stdlib.h>
 #ifdef _WIN32
@@ -34,14 +35,6 @@ static inline void compiler_worker_mailbox_cleanup(const struct CompilerWorkerMa
   if(box->request_temp)remove(box->request_temp);
   if(box->response)remove(box->response);
   if(box->response_temp)remove(box->response_temp);
-}
-static inline void compiler_worker_pause(void) {
-#ifdef _WIN32
-  Sleep(2);
-#else
-  struct timespec delay={0,2000000};
-  while(nanosleep(&delay,&delay)&&errno==EINTR){}
-#endif
 }
 static inline b8 compiler_worker_publish(FILE* f,b8 ok,const char* temp,const char* final) {
   if(fclose(f))ok=FALSE;
@@ -80,18 +73,47 @@ static inline int compiler_worker_live_run(int argc,char** argv,int (*compile)(i
 #endif
   struct CompilerArena storage={0},request={0};struct CompilerWorkerMailbox box={0};
   int result=2;
+  // Resolve the mailbox directory before opening the watcher. A request can
+  // already exist when the worker starts, so always scan after arming it.
+  char* directory=compiler_worker_suffix(&storage,argv[2],"");
+  if(directory) {
+    char* slash=strrchr(directory,'/');
+#ifdef _WIN32
+    char* backslash=strrchr(directory,'\\');
+    if(backslash&&(!slash||backslash>slash))slash=backslash;
+    if(slash==directory||(slash&&slash==directory+2&&directory[1]==':'))slash++;
+#else
+    if(slash==directory)slash++;
+#endif
+    if(slash)*slash=0;else directory=".";
+  }
+  struct CompilerWorkerWatch watch=compiler_worker_watch_open(directory?directory:".");
+#ifdef __linux__
+  int owner_fd=compiler_worker_pidfd((pid_t)parent);
+#endif
   char** args=compiler_arena_alloc(&storage,((size_t)argc+4)*sizeof(*args),FALSE);
   if(!args||!compiler_worker_mailbox(&storage,argv[2],&box))goto done;
   int n=0;args[n++]=argv[0];args[n++]="-c";
   for(int i=4;i<argc;i++)args[n++]=argv[i];
   for(u32 expected=1;;) {
+    compiler_worker_watch_refresh(&watch);
 #ifdef _WIN32
     if(WaitForSingleObject(owner,0)!=WAIT_TIMEOUT)break;
 #else
     if((unsigned long)getppid()!=parent)break;
 #endif
     FILE* f=fopen(box.request,"rb");
-    if(!f) {if(errno!=ENOENT)break;compiler_worker_pause();continue;}
+    if(!f) {
+      if(errno!=ENOENT)break;
+#ifdef _WIN32
+      compiler_worker_watch_wait(&watch,&owner,1);
+#elif defined(__linux__)
+      compiler_worker_watch_wait(&watch,&owner_fd,1);
+#else
+      compiler_worker_pause();
+#endif
+      continue;
+    }
     struct CompilerArenaMark mark=compiler_arena_mark(&request);
     char magic[8];u32 seq=0;char* source=NULL;char* object=NULL;
     b8 ok=fread(magic,1,8,f)==8&&!memcmp(magic,"ULTLIVE1",8)&&compiler_worker_read_u32(f,&seq);
@@ -114,6 +136,10 @@ static inline int compiler_worker_live_run(int argc,char** argv,int (*compile)(i
     expected++;
   }
 done:
+  compiler_worker_watch_close(&watch);
+#ifdef __linux__
+  if(owner_fd>=0)close(owner_fd);
+#endif
   compiler_arena_dispose(&request);compiler_arena_dispose(&storage);
 #ifdef _WIN32
   CloseHandle(owner);

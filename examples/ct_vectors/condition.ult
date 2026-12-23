@@ -1,1 +1,1 @@
-const vector i32[4] A = {1,2,3,4}; const M = A > (vector i32[4])2; @comptime if (M[3]) { const X = 42; } else { const X = 0; } i64 main() { print(X); return 0; }
+const simd i32[4] A = {1,2,3,4}; const M = A > (simd i32[4])2; @comptime if (M[3]) { const X = 42; } else { const X = 0; } i64 main() { print(X); return 0; }

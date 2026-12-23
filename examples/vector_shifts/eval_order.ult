@@ -1,5 +1,5 @@
 global i32 calls = 0;
-vector u32[4] data() { calls = calls * 10 + 1; return (vector u32[4])2; }
+simd u32[4] data() { calls = calls * 10 + 1; return (simd u32[4])2; }
 i32 count() { calls = calls * 10 + 2; return 3; }
-vector u8[4] counts() { calls = calls * 10 + 3; return (vector u8[4])2; }
-i64 main() { vector u32[4] b = data() << count(); print(b[0]); print(calls); calls = 0; b = data() << counts(); print(b[0]); print(calls); return 0; }
+simd u8[4] counts() { calls = calls * 10 + 3; return (simd u8[4])2; }
+i64 main() { simd u32[4] b = data() << count(); print(b[0]); print(calls); calls = 0; b = data() << counts(); print(b[0]); print(calls); return 0; }

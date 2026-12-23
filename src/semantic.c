@@ -126,6 +126,14 @@ struct SemanticLocalIndex {
   u32 slots[];
 };
 
+// A pointer hit is only a fast path for immutable compilation names. Misses
+// always use the ordinary content-based lexical/global lookup.
+struct SemanticBindingCacheEntry {
+  const char* name;
+  struct SemanticLocal* binding;
+};
+#define SEM_BINDING_CACHE_SIZE 8
+
 struct Semantic {
   struct SemanticSymbols* symbols;
   struct CompilerArena* storage;
@@ -144,7 +152,7 @@ struct Semantic {
   int locals_count;
   int global_count;
   int scope_start;
-  int loop_depth;
+  int loop_depth, switch_depth;
   enum TypeKind return_type;
   const char* return_struct_name;
   i64 return_shape;
@@ -161,6 +169,7 @@ struct Semantic {
   u64* ct_result;
   // Keep small calls in one allocation; grow in stable-address chunks.
   struct SemanticLocalIndex* local_index;
+  struct SemanticBindingCacheEntry binding_cache[SEM_BINDING_CACHE_SIZE];
   struct SemanticLocal** local_chunks;
   size_t local_chunk_capacity;
   struct SemanticLocal* inline_chunks[4];
@@ -216,6 +225,7 @@ internal void sem_init_child(struct Semantic* child, const struct Semantic* pare
   // Only copy the small shared-state/control prefix, never private storage.
   memcpy(child, parent, offsetof(struct Semantic, local_index));
   child->local_index = NULL;
+  memset(child->binding_cache, 0, sizeof(child->binding_cache));
   child->local_chunks = NULL;
   child->local_chunk_capacity = 0;
   child->isolated = TRUE;
@@ -269,6 +279,8 @@ internal b8 sem_grow_local_index(struct Semantic* sem) {
 
 // Restore shadows in reverse order; backward-shift deletion preserves probe chains.
 internal void sem_restore_locals(struct Semantic* sem, int count) {
+  if (sem->locals_count != count)
+    memset(sem->binding_cache, 0, sizeof(sem->binding_cache));
   if (!sem->local_index) { sem->locals_count = count; return; }
   const size_t mask = sem->local_index->capacity - 1;
   while (sem->locals_count > count) {
@@ -325,8 +337,8 @@ internal b8 sem_comparison(enum BinaryOp op) {
          op == BIN_GREATER || op == BIN_GREATER_EQUAL;
 }
 
-internal struct SemanticLocal* sem_find_local(struct Semantic* sem,
-                                              const char* name) {
+internal struct SemanticLocal* sem_find_local_uncached(struct Semantic* sem,
+                                                       const char* name) {
   int index = sem_lexical_index(sem, name);
   if (index >= 0) return sem_local_at(sem, index);
   // Child frames share only the visible file-scope prefix, never caller locals.
@@ -334,6 +346,19 @@ internal struct SemanticLocal* sem_find_local(struct Semantic* sem,
   for (int i = sem->global_count - 1; i >= 0; i--)
     if (sem_name_equal(sem->root_locals[i].name, name)) return &sem->root_locals[i];
   return NULL;
+}
+
+internal struct SemanticLocal* sem_find_local(struct Semantic* sem,
+                                              const char* name) {
+  // The global table grows during initializers; do not cache that phase.
+  if (sem->collecting_globals) return sem_find_local_uncached(sem, name);
+  uintptr_t key = (uintptr_t)name;
+  size_t slot = ((key >> 3) ^ (key >> 9)) & (SEM_BINDING_CACHE_SIZE - 1);
+  struct SemanticBindingCacheEntry* entry = &sem->binding_cache[slot];
+  if (entry->name == name) return entry->binding;
+  struct SemanticLocal* binding = sem_find_local_uncached(sem, name);
+  *entry = (struct SemanticBindingCacheEntry){name, binding};
+  return binding;
 }
 
 internal struct SemanticFunction* sem_find_function(struct Semantic* sem,
@@ -378,6 +403,9 @@ internal b8 sem_add_local(struct Semantic* sem, const char* name,
   if (!local) return sem_fail(sem, "out of memory creating semantic local");
   *local = (struct SemanticLocal){.name = name, .type = type};
   int index = sem->locals_count++;
+  // Invalidate both positive and negative hits: a new binding may shadow
+  // an outer local or global, including when its spelling was not interned.
+  memset(sem->binding_cache, 0, sizeof(sem->binding_cache));
   size_t count = (size_t)(sem->locals_count - sem->global_count);
   if (sem->local_index && count <= sem->local_index->capacity / 2) sem_index_local(sem, index);
   else if (count >= SEM_NAME_INDEX_THRESHOLD) {
@@ -497,15 +525,22 @@ internal void sem_lower_target(struct Semantic* sem, struct Ast* expr) {
     os = 4;
 #endif
     if (!strcmp(expr->field.field, "arch")) os = target_native_arch();
-  } else if (expr->kind == AST_IDENT && !sem_find_local(sem, expr->name) &&
-             (!sem->method_owner || !sem_find_field(sem->method_owner, expr->name))) {
-    if (strcmp(expr->name, "OS_WINDOWS") == 0) os = 1;
-    else if (strcmp(expr->name, "OS_LINUX") == 0) os = 2;
-    else if (strcmp(expr->name, "OS_MACOS") == 0) os = 3;
-    else if (strcmp(expr->name, "OS_OTHER") == 0) os = 4;
-    else if (strcmp(expr->name, "ARCH_X64") == 0) os = NATIVE_ARCH_X64;
-    else if (strcmp(expr->name, "ARCH_ARM64") == 0) os = NATIVE_ARCH_ARM64;
-    else if (strcmp(expr->name, "ARCH_OTHER") == 0) os = NATIVE_ARCH_OTHER;
+  } else if (expr->kind == AST_IDENT) {
+    // Most identifiers cannot be target constants. Recognize the spelling
+    // before doing lexical/global/member lookups to preserve shadowing.
+    const char* name = expr->name;
+    if (name[0] == 'O') {
+      if (strcmp(name, "OS_WINDOWS") == 0) os = 1;
+      else if (strcmp(name, "OS_LINUX") == 0) os = 2;
+      else if (strcmp(name, "OS_MACOS") == 0) os = 3;
+      else if (strcmp(name, "OS_OTHER") == 0) os = 4;
+    } else if (name[0] == 'A') {
+      if (strcmp(name, "ARCH_X64") == 0) os = NATIVE_ARCH_X64;
+      else if (strcmp(name, "ARCH_ARM64") == 0) os = NATIVE_ARCH_ARM64;
+      else if (strcmp(name, "ARCH_OTHER") == 0) os = NATIVE_ARCH_OTHER;
+    }
+    if (os && (sem_find_local(sem, name) ||
+        (sem->method_owner && sem_find_field(sem->method_owner, name)))) os = 0;
   }
   if (os) {
     expr->kind = AST_COMPTIME_VALUE;
@@ -891,6 +926,10 @@ internal u64 sem_element_size(struct Semantic* sem, enum TypeKind type,
   if (type_is_vector(type)) {
     u64 element_align;
     u64 bytes = sem_element_size(sem, type_vector_element(type), NULL, &element_align) * type_vector_lanes(type);
+    // Native fixed-vector allocation size rounds up to ABI alignment.
+    // For three lanes, conservatively account for four lanes in array/struct
+    // overflow checks. Exact layout queries still use LLVM target data.
+    if (type_vector_lanes(type) == 3) bytes += bytes / 3;
     *align = bytes;
     return bytes;
   }
@@ -2845,6 +2884,39 @@ enum CtFlow { CT_NORMAL, CT_RETURN, CT_BREAK, CT_CONTINUE };
 internal b8 sem_select_condition(struct Semantic* sem, struct Ast* condition, b8* result);
 internal b8 sem_select_statement(struct Semantic* sem, struct Ast* stmt);
 internal b8 sem_check_stmt(struct Semantic* sem, struct Ast* stmt);
+// Labels are deliberately restricted to literal or already materialized
+// scalar constants in this stage. Runtime expressions are not case labels.
+internal b8 sem_switch_labels(struct Semantic* sem, struct Ast* stmt) {
+  enum TypeKind type;
+  struct Ast* selector = stmt->switch_stmt.selector;
+  if (!sem_infer_expr(sem, selector, &type)) return FALSE;
+  if (!type_is_integer(type) && !type_is_enum(type))
+    return sem_fail(sem, "switch selector must be an integer or enum");
+  if (!sem_check_expr(sem, selector, type)) return FALSE;
+  stmt->switch_stmt.type = type;
+  struct Ast* list = stmt->switch_stmt.cases;
+  for (int i = 0; i < list->block.count; i++) {
+    struct Ast* arm = list->block.statements[i];
+    struct Ast* label = arm->switch_case.label;
+    if (!label) continue;
+    // @comptime is allowed; ordinary runtime calls and expressions are not.
+    if (!sem_check_expr(sem, label, type)) return FALSE;
+    if (label->kind == AST_INT)
+      arm->switch_case.bits = (label->integer_negative ? 0ULL - label->integer_magnitude : label->integer_magnitude) & ct_mask(type);
+    else if (label->kind == AST_COMPTIME_VALUE)
+      arm->switch_case.bits = ct_convert(label->comptime.bits, label->comptime.type, type);
+    else return sem_fail(sem, "switch case requires a constant label");
+    for (int j = 0; j < i; j++) {
+      struct Ast* other = list->block.statements[j];
+      if (other->switch_case.label && other->switch_case.bits == arm->switch_case.bits) {
+        sem->active_span = label->span;
+        return sem_fail(sem, "duplicate switch case value");
+      }
+    }
+  }
+  return TRUE;
+}
+
 internal b8 ct_stmt(struct Semantic* sem, struct Ast* stmt, enum CtFlow* flow, u64* out);
 
 internal b8 ct_scoped_stmt(struct Semantic* sem, struct Ast* stmt, enum CtFlow* flow, u64* out) {
@@ -3017,9 +3089,27 @@ internal b8 ct_stmt(struct Semantic* sem, struct Ast* stmt, enum CtFlow* flow, u
       return ct_checked_expr(sem, value, type, data);
     }
     case AST_ASSIGN: return ct_assign(sem, stmt);
+    case AST_SWITCH: {
+      if (!sem_switch_labels(sem, stmt)) return FALSE;
+      u64 value;
+      if (!ct_checked_expr(sem, stmt->switch_stmt.selector, stmt->switch_stmt.type, &value)) return FALSE;
+      struct Ast* list = stmt->switch_stmt.cases;
+      struct Ast* selected = NULL;
+      for (int i = 0; i < list->block.count; i++) {
+        struct Ast* arm = list->block.statements[i];
+        if (!arm->switch_case.label) selected = arm;
+        else if (arm->switch_case.bits == value) { selected = arm; break; }
+      }
+      if (!selected) return TRUE;
+      sem->switch_depth++;
+      b8 valid = ct_scoped_stmt(sem, selected->switch_case.body, flow, out);
+      sem->switch_depth--;
+      if (*flow == CT_BREAK) *flow = CT_NORMAL;
+      return valid;
+    }
     case AST_FOR: case AST_WHILE: return ct_loop(sem, stmt, flow, out);
     case AST_BREAK:
-      if (!sem->loop_depth) return sem_fail(sem, "break outside loop");
+      if (!sem->loop_depth && !sem->switch_depth) return sem_fail(sem, "break outside loop");
       *flow = CT_BREAK;
       return TRUE;
     case AST_CONTINUE:
@@ -3235,9 +3325,11 @@ internal b8 ct_simd_eval(struct Semantic* sem, struct Ast* expr, enum TypeKind e
   }
   sem->active_span = expr->span;
   while (lanes > 1) {
-    lanes /= 2;
-    if (!ct_charge(sem, lanes)) return FALSE;
-    for (unsigned i = 0; i < lanes; i++) {
+    unsigned half = lanes / 2;
+    unsigned tail = lanes & 1;
+    u64 last = tail ? a[lanes - 1] : 0;
+    if (!ct_charge(sem, half)) return FALSE;
+    for (unsigned i = 0; i < half; i++) {
       u64 x = a[2*i], y = a[2*i+1], choose;
       if (op == VECTOR_REDUCE_ADD) {
         if (!ct_binary(sem, BIN_ADD, element, element, element, x, y, a + i)) return FALSE;
@@ -3255,6 +3347,8 @@ internal b8 ct_simd_eval(struct Semantic* sem, struct Ast* expr, enum TypeKind e
         a[i] = choose ? x : y;
       }
     }
+    if (tail) a[half] = last;
+    lanes = half + tail;
   }
   return ct_convert_value(sem, a[0], element, expected, out);
 }
@@ -3292,6 +3386,7 @@ internal b8 ct_call_impl(struct Semantic* sem, struct Ast* expr, enum TypeKind e
   frame->ct_frame = TRUE;
   frame->ct_depth++;
   frame->loop_depth = 0;
+  frame->switch_depth = 0;
   b8 valid = TRUE;
   enum CtFlow flow = CT_NORMAL;
   u64 bits = 0;
@@ -3446,8 +3541,8 @@ internal b8 sem_check_vector_shuffle(struct Semantic* sem, struct Ast* call) {
   enum TypeKind element = type_vector_element(source);
   unsigned width = type_is_mask(source) ? 8 : type_is_float(element)
     ? (element == TYPE_R32 ? 32 : 64) : (unsigned)type_width(element);
-  if (lanes < 2 || lanes > 64 || (lanes & (lanes - 1)) || lanes * width > 512)
-    return sem_fail(sem, "shuffle result lane count must be a power of two, at least 2, with total width at most 512 bits");
+  if (!type_valid_vector_lanes(lanes) || lanes * width > 512)
+    return sem_fail(sem, "shuffle result lane count must be 3 or a power of two from 2 to 64, with total width at most 512 bits");
   for (unsigned i = 0; i < sources; i++)
     if (!sem_check_expr(sem, call->call.args[i], source)) return FALSE;
   unsigned limit = type_vector_lanes(source) * sources;
@@ -3545,8 +3640,8 @@ internal b8 sem_check_vector_memory(struct Semantic* sem, struct Ast* call) {
     if (!sem_layout_integer(sem, call->call.args[1], 64,
         "vector load lane count must be a positive compile-time integer at most 64", &lanes)) return FALSE;
     unsigned width = type_is_float(element) ? (element == TYPE_R32 ? 32 : 64) : (unsigned)type_width(element);
-    if (lanes < 2 || (lanes & (lanes - 1)) || lanes * width > 512)
-      return sem_fail(sem, "vector load lane count must be a power of two, at least 2, with total width at most 512 bits");
+    if (!type_valid_vector_lanes(lanes) || lanes * width > 512)
+      return sem_fail(sem, "vector load lane count must be 3 or a power of two from 2 to 64, with total width at most 512 bits");
     vector = type_vector(element, (unsigned)lanes);
   }
   if (length > 0 && (u64)length < lanes)
@@ -4447,6 +4542,16 @@ internal b8 sem_check_stmt(struct Semantic* sem, struct Ast* stmt) {
       return !stmt->if_stmt.else_branch ||
              sem_check_scoped(sem, stmt->if_stmt.else_branch);
 
+    case AST_SWITCH: {
+      if (!sem_switch_labels(sem, stmt)) return FALSE;
+      struct Ast* list = stmt->switch_stmt.cases;
+      sem->switch_depth++;
+      b8 valid = TRUE;
+      for (int i = 0; i < list->block.count && valid; i++)
+        valid = sem_check_scoped(sem, list->block.statements[i]->switch_case.body);
+      sem->switch_depth--;
+      return valid;
+    }
     case AST_WHILE:
       if (!sem_check_expr(sem, stmt->while_stmt.condition, TYPE_BOOL))
         return FALSE;
@@ -4477,13 +4582,30 @@ internal b8 sem_check_stmt(struct Semantic* sem, struct Ast* stmt) {
     }
 
     case AST_BREAK:
-      return sem->loop_depth > 0 || sem_fail(sem, "break outside loop");
+      return sem->loop_depth > 0 || sem->switch_depth > 0 || sem_fail(sem, "break outside loop");
 
     case AST_CONTINUE:
       return sem->loop_depth > 0 || sem_fail(sem, "continue outside loop");
 
     default:
       return sem_fail(sem, "stmt kind not supported: %d", stmt->kind);
+  }
+}
+
+// A break/continue directly within a case can bypass a later return.
+// Nested loops and switches own their break targets; be conservative about
+// continue in a nested switch as it may escape to an enclosing loop.
+internal b8 sem_case_escape(struct Ast* stmt) {
+  switch (stmt->kind) {
+    case AST_BREAK: case AST_CONTINUE: return TRUE;
+    case AST_BLOCK:
+      for (int i = 0; i < stmt->block.count; i++)
+        if (sem_case_escape(stmt->block.statements[i])) return TRUE;
+      return FALSE;
+    case AST_IF:
+      return sem_case_escape(stmt->if_stmt.then_branch) ||
+        (stmt->if_stmt.else_branch && sem_case_escape(stmt->if_stmt.else_branch));
+    default: return FALSE;
   }
 }
 
@@ -4501,6 +4623,16 @@ internal b8 sem_guarantees_return(struct Ast* stmt) {
       }
       return FALSE;
 
+    case AST_SWITCH: {
+      struct Ast* list = stmt->switch_stmt.cases;
+      b8 has_default = FALSE;
+      for (int i = 0; i < list->block.count; i++) {
+        struct Ast* arm = list->block.statements[i];
+        if (!arm->switch_case.label) has_default = TRUE;
+        if (sem_case_escape(arm->switch_case.body) || !sem_guarantees_return(arm->switch_case.body)) return FALSE;
+      }
+      return has_default;
+    }
     case AST_IF:
       return stmt->if_stmt.else_branch &&
              sem_guarantees_return(stmt->if_stmt.then_branch) &&
@@ -4859,6 +4991,7 @@ internal b8 sem_analyze(struct Ast* program, b8 require_main,
     sem_restore_locals(&sem, sem.global_count);
     sem.scope_start = sem.global_count;
     sem.loop_depth = 0;
+    sem.switch_depth = 0;
     sem.return_type = fn->function.return_type;
     sem.return_shape = fn->function.return_shape;
     sem.return_struct_name = NULL;
@@ -4974,6 +5107,8 @@ internal struct Ast* prefix_ast(struct CompilerArena* allocations, struct Ast* s
     case AST_RETURN: CHILD(return_value); break;
     case AST_IF: case AST_COMPTIME_IF:
       CHILD(if_stmt.condition); CHILD(if_stmt.then_branch); CHILD(if_stmt.else_branch); break;
+    case AST_SWITCH: CHILD(switch_stmt.selector); CHILD(switch_stmt.cases); break;
+    case AST_SWITCH_CASE: CHILD(switch_case.label); CHILD(switch_case.body); break;
     case AST_WHILE: CHILD(while_stmt.condition); CHILD(while_stmt.body); break;
     case AST_FOR: CHILD(for_stmt.initializer); CHILD(for_stmt.condition); CHILD(for_stmt.increment); CHILD(for_stmt.body); break;
     case AST_BLOCK: VALUES(block.statements, block.count, src->block.count); break;

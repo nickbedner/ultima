@@ -1,1 +1,1 @@
-const vector i32[4] A = {1,2,3,4}; global vector i32[4] B = @comptime (A + A); thread_local vector i32[4] C = A; i64 main() { print(B[3]); print(C[3]); return 0; }
+const simd i32[4] A = {1,2,3,4}; global simd i32[4] B = @comptime (A + A); thread_local simd i32[4] C = A; i64 main() { print(B[3]); print(C[3]); return 0; }

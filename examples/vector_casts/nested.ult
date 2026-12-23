@@ -1,11 +1,11 @@
-vector i32[4] scale(vector i16[4] a, i32 factor) @expression {
-  (vector i32[4])a * (vector i32[4])factor;
+simd i32[4] scale(simd i16[4] a, i32 factor) @expression {
+  (simd i32[4])a * (simd i32[4])factor;
 }
 i64 main() {
-  vector i16[4] a = {1, 2, 3, 4};
-  vector i32[4] b = scale(a, 3);
-  vector i32[4] c = (vector i32[4])b;
+  simd i16[4] a = {1, 2, 3, 4};
+  simd i32[4] b = scale(a, 3);
+  simd i32[4] c = (simd i32[4])b;
   print(c[2]);
-  print(size((vector i32[4])a));
+  print(size((simd i32[4])a));
   return 0;
 }

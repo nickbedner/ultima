@@ -1,1 +1,1 @@
-i64 main() { vector i32[4] a = {1,2,3,4}; vector i32[4] b = {-2,5,0,3}; print(reduce_add(a)); print(reduce_min(b)); print(reduce_max(b)); print(dot(a,b)); return 0; }
+i64 main() { simd i32[4] a = {1,2,3,4}; simd i32[4] b = {-2,5,0,3}; print(reduce_add(a)); print(reduce_min(b)); print(reduce_max(b)); print(dot(a,b)); return 0; }

@@ -1,3 +1,3 @@
 u64 naked_answer() @naked { asm { mov x0,#42; ret; }; }
 u64 inline_answer(u64 a) { return @pure asm(u64,"add $0, $1, $2","=&r,r,i",a,23); }
-vector f32[4] neon_add(vector f32[4] a, vector f32[4] b) { return @pure asm(vector f32[4],"fadd $0.4s,$1.4s,$2.4s","=&w,w,w",a,b); }
+simd f32[4] neon_add(simd f32[4] a, simd f32[4] b) { return @pure asm(simd f32[4],"fadd $0.4s,$1.4s,$2.4s","=&w,w,w",a,b); }

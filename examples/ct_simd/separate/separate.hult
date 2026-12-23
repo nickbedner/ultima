@@ -1,4 +1,4 @@
-const vector i32[4] BASE = {10,20,30,40};
-const TABLE = shuffle(select(BASE > (vector i32[4])20, BASE + (vector i32[4])2, BASE),3,2,1,0);
+const simd i32[4] BASE = {10,20,30,40};
+const TABLE = shuffle(select(BASE > (simd i32[4])20, BASE + (simd i32[4])2, BASE),3,2,1,0);
 const TOTAL = reduce_add(TABLE);
 i32 read_table(i32 index);

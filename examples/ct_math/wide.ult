@@ -1,1 +1,1 @@
-const A=(vector f64[8])-2.5; const B=round(A); const C=sqrt(abs(B)*(vector f64[8])3.0); i64 main() { print((i32)C[7]); print(all(C==(vector f64[8])3.0)); return 0; }
+const A=(simd f64[8])-2.5; const B=round(A); const C=sqrt(abs(B)*(simd f64[8])3.0); i64 main() { print((i32)C[7]); print(all(C==(simd f64[8])3.0)); return 0; }

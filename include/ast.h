@@ -149,7 +149,8 @@ enum ASTKind {
   AST_COMPTIME_VALUE,
   AST_CONST_DECL,
   AST_ARRAY_LITERAL,
-  AST_COMPTIME_IF
+  AST_COMPTIME_IF,
+  AST_SWITCH, AST_SWITCH_CASE
 };
 
 enum AggregateTag {
@@ -460,6 +461,20 @@ struct Ast {
       struct Ast* increment;
       struct Ast* body;
     } for_stmt;
+
+    // AST_SWITCH: cases is an AST_BLOCK containing AST_SWITCH_CASE nodes.
+    struct {
+      struct Ast* selector;
+      struct Ast* cases;
+      enum TypeKind type;
+    } switch_stmt;
+
+    // AST_SWITCH_CASE: null label denotes default; bits are checked by sema.
+    struct {
+      struct Ast* label;
+      struct Ast* body;
+      u64 bits;
+    } switch_case;
 
     // AST_BLOCK
     struct {

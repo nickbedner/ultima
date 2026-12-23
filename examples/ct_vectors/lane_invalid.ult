@@ -1,1 +1,1 @@
-const A = (vector i32[4])1; const I = 4; const X = A[I]; i64 main() {  return 0; }
+const A = (simd i32[4])1; const I = 4; const X = A[I]; i64 main() {  return 0; }

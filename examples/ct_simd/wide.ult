@@ -1,1 +1,1 @@
-const A = (vector u8[64])255; const B = shuffle(A,63,0); const C = reduce_add(A); i64 main() { print(B[0]); print(B[1]); print(C); return 0; }
+const A = (simd u8[64])255; const B = shuffle(A,63,0); const C = reduce_add(A); i64 main() { print(B[0]); print(B[1]); print(C); return 0; }

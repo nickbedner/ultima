@@ -1,1 +1,1 @@
-const vector i8[4] A={-128,-2,3,0}; const B=abs(A); i64 main() { print(B[0]); print(B[1]); print(B[2]); print(B[3]); return 0; }
+const simd i8[4] A={-128,-2,3,0}; const B=abs(A); i64 main() { print(B[0]); print(B[1]); print(B[2]); print(B[3]); return 0; }

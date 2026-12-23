@@ -1,1 +1,1 @@
-const vector i64[4] A={9223372036854775807,-9223372036854775808,42,-42}; const vector i64[4] B={1,-1,-2,2}; const C=saturating_add(A,B); const D=saturating_sub(A,B); i64 main() { print(C[0]); print(C[1]); print(C[2]); print(C[3]); print(D[0]); print(D[1]); return 0; }
+const simd i64[4] A={9223372036854775807,-9223372036854775808,42,-42}; const simd i64[4] B={1,-1,-2,2}; const C=saturating_add(A,B); const D=saturating_sub(A,B); i64 main() { print(C[0]); print(C[1]); print(C[2]); print(C[3]); print(D[0]); print(D[1]); return 0; }

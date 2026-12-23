@@ -2,6 +2,8 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
+#include <time.h>
 #define CHECK(test) do { if (!(test)) return __LINE__; } while (0)
 static int recycle(void) {
   struct CompilerArenaStats stats = {0};
@@ -53,8 +55,87 @@ static int recycle(void) {
   return 0;
 }
 
+// Test both partial dirty prefixes and retained blocks. Inspect every byte,
+// including a fresh suffix that crosses a previous allocation boundary.
+static int zero_ranges(void) {
+  struct CompilerArena arena = {0};
+  struct CompilerArenaMark empty = compiler_arena_mark(&arena);
+  unsigned char* keep = compiler_arena_alloc(&arena, 19, FALSE);
+  CHECK(keep); memset(keep, 0xa5, 19);
+  struct CompilerArenaMark mark = compiler_arena_mark(&arena);
+  unsigned char* p = compiler_arena_alloc(&arena, 4097, FALSE);
+  CHECK(p); memset(p, 0x5a, 4097);
+  compiler_arena_rewind(&arena, mark);
+  unsigned char* short_alloc = compiler_arena_alloc(&arena, 23, TRUE);
+  CHECK(short_alloc == p);
+  for (size_t i = 0; i < 23; ++i) CHECK(!short_alloc[i]);
+  memset(short_alloc, 0xc3, 23);
+  compiler_arena_rewind(&arena, mark);
+  // A smaller rewind must not erase the older high-water mark.
+  p = compiler_arena_alloc(&arena, 19001, TRUE);
+  CHECK(p == short_alloc);
+  for (size_t i = 0; i < 19001; ++i) CHECK(!p[i]);
+  for (size_t i = 0; i < 19; ++i) CHECK(keep[i] == 0xa5);
+  memset(p, 0x77, 19001);
+  unsigned char* big = compiler_arena_alloc(&arena, 200000, FALSE);
+  CHECK(big); memset(big, 0x88, 200000);
+  compiler_arena_rewind(&arena, empty);
+  CHECK(compiler_arena_alloc(&arena, 0, TRUE) == keep);
+  compiler_arena_rewind(&arena, empty);
+  p = compiler_arena_alloc(&arena, 30000, TRUE);
+  CHECK(p == keep);
+  for (size_t i = 0; i < 30000; ++i) CHECK(!p[i]);
+  p = compiler_arena_alloc(&arena, 200000, TRUE);
+  CHECK(p == big);
+  for (size_t i = 0; i < 200000; ++i) CHECK(!p[i]);
+  // Rewind and write a short uncleared allocation; a later wider clear
+  // must clear both the new bytes and old dirty bytes after it.
+  compiler_arena_rewind(&arena, empty);
+  p = compiler_arena_alloc(&arena, 33, FALSE);
+  CHECK(p == keep); memset(p, 0xef, 33);
+  compiler_arena_rewind(&arena, empty);
+  p = compiler_arena_alloc(&arena, 40000, TRUE);
+  CHECK(p == keep);
+  for (size_t i = 0; i < 40000; ++i) CHECK(!p[i]);
+  compiler_arena_dispose(&arena);
+  return 0;
+}
+
+// Include actual writes to the returned storage, not only virtual mappings.
+// Fresh: allocate 4 MiB of logical payload per iteration and dispose.
+// Reuse: rewind the same small working set, retaining mapped pages.
+static int benchmark(int argc, char** argv) {
+  unsigned long rounds = argc > 2 ? strtoul(argv[2], NULL, 10) : 200;
+  b8 reuse = argc > 3 && strcmp(argv[3], "reuse") == 0;
+  size_t count = reuse ? 1024 : 8192;
+  struct CompilerArena arena = {0};
+  struct CompilerArenaMark empty = compiler_arena_mark(&arena);
+  volatile unsigned char checksum = 0;
+  if (!rounds) return 2;
+  clock_t begin = clock();
+  for (unsigned long r = 0; r < rounds; ++r) {
+    for (size_t i = 0; i < count; ++i) {
+      unsigned char* p = compiler_arena_alloc(&arena, 512, TRUE);
+      CHECK(p);
+      checksum ^= p[i % 512];
+      // Representative partial initialization; touch every cache line.
+      for (size_t j = 0; j < 512; j += 64) p[j] = (unsigned char)(i + j + 1);
+    }
+    if (reuse) compiler_arena_rewind(&arena, empty);
+    else compiler_arena_dispose(&arena);
+  }
+  compiler_arena_dispose(&arena);
+  double seconds = (double)(clock() - begin) / CLOCKS_PER_SEC;
+  printf("%s %.3f MiB/s (%g s CPU, checksum=%u)\n", reuse ? "reuse" : "fresh",
+      seconds > 0 ? (double)rounds * count * 512 / (1024.0 * 1024.0) / seconds : 0.0,
+      seconds, (unsigned)checksum);
+  return checksum ? 1 : 0;
+}
+
 int main(int argc, char** argv) {
   if (argc > 1 && strcmp(argv[1], "recycle") == 0) return recycle();
+  if (argc > 1 && strcmp(argv[1], "zero_ranges") == 0) return zero_ranges();
+  if (argc > 1 && strcmp(argv[1], "--benchmark") == 0) return benchmark(argc, argv);
   struct CompilerArenaStats stats = {0};
   struct CompilerArena arena = {.stats = &stats};
   CHECK(!compiler_arena_alloc(&arena, SIZE_MAX, TRUE));

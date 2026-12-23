@@ -1,2 +1,2 @@
 include "vector.hult";
-vector i32[4] sum(vector i32[4] a, vector i32[4] b) { return a + b; }
+simd i32[4] sum(simd i32[4] a, simd i32[4] b) { return a + b; }

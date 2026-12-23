@@ -1,1 +1,1 @@
-i64 main() { vector f32[4] a = (vector f32[4])2.0; vector f32[4] b = fma(a,a,1.0); return 0; }
+i64 main() { simd f32[4] a = (simd f32[4])2.0; simd f32[4] b = fma(a,a,1.0); return 0; }

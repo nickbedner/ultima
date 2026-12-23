@@ -1,1 +1,1 @@
-const vector u32[4] B={2139095041,2147483648,1,2143294004}; const V=bitcast(vector f32[4],B); const R=bitcast(vector u32[4],V); global vector f32[4] stored=V; i64 main() { print(all(R==B)); print(all(bitcast(vector u32[4],stored)==B)); print(all(bitcast(vector u32[4],V)==B)); return 0; }
+const simd u32[4] B={2139095041,2147483648,1,2143294004}; const V=bitcast(simd f32[4],B); const R=bitcast(simd u32[4],V); global simd f32[4] stored=V; i64 main() { print(all(R==B)); print(all(bitcast(simd u32[4],stored)==B)); print(all(bitcast(simd u32[4],V)==B)); return 0; }

@@ -1,2 +1,2 @@
 include "separate.hult";
-i32 product(vector i32[4] a, vector i32[4] b) @expression { dot(a,b); }
+i32 product(simd i32[4] a, simd i32[4] b) @expression { dot(a,b); }

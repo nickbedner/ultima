@@ -101,6 +101,6 @@ with tempfile.TemporaryDirectory(prefix='ultima-fields-') as directory:
         extras = ''.join(f'const C{i} = {{{i}}};' for i in range(100))
         invoke('struct Config alias Config { u32 value; ' + extras + 'const C99 = {1}; } i64 main() { return 0; }', error='duplicate struct member')
         invoke('struct Config alias Config { u32 value; ' + extras + 'const value = {1}; } i64 main() { return 0; }', error='duplicate struct member')
-        invoke('i64 main() { vector u32[4] v = ' + literal(100) + '; return 0; }', error='initializer')
+        invoke('i64 main() { simd u32[4] v = ' + literal(100) + '; return 0; }', error='initializer')
     else:
         raise AssertionError(case)

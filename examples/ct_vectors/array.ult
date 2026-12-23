@@ -1,1 +1,1 @@
-const vector u32[4][2] A = {{1,2,3,4},{5,6,7,8}}; const B = A[1]; i64 main() { print(B[2]); print(A[0][3]); return 0; }
+const simd u32[4][2] A = {{1,2,3,4},{5,6,7,8}}; const B = A[1]; i64 main() { print(B[2]); print(A[0][3]); return 0; }

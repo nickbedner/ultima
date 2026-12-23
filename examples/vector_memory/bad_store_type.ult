@@ -1,1 +1,1 @@
-i64 main() { i32[4] a = {1,2,3,4}; vector u32[4] v = (vector u32[4])1; vector_store_unaligned(a,v); return 0; }
+i64 main() { i32[4] a = {1,2,3,4}; simd u32[4] v = (simd u32[4])1; vector_store_unaligned(a,v); return 0; }

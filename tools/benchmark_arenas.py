@@ -16,10 +16,10 @@ def workloads():
     yield 'parser', '\n'.join(functions) + '\ni64 main() { return 0; }\n'
     yield 'identifier_heavy', '\n'.join(f'u32 f{i}(u32 position) {{\n' + 'position = position + 1;\n' * 200 + 'return position;\n}' for i in range(12)) + '\ni64 main() { return 0; }\n'
     yield 'conditional_prefix', 'const N = 42;\n' + ''.join(f'@comptime if (N == 42) {{ const C{i} = N; }} else {{ const C{i} = 0; }}\n' for i in range(20)) + 'i64 main() { print(C19); return 0; }\n'
-    vector_source = '''vector u32[4] make() {
-  vector u32[4] v = (vector u32[4])0;
+    vector_source = '''simd u32[4] make() {
+  simd u32[4] v = (simd u32[4])0;
   for (u32 i = 0; i < 500; i++) {
-    vector u32[4] t = (vector u32[4])1;
+    simd u32[4] t = (simd u32[4])1;
     v = v + t;
   }
   return v;
@@ -31,7 +31,7 @@ i64 main() { print(V[0]); return 0; }
     yield 'repeated_scratch', vector_source.replace('const V = make();', ''.join(f'const V{i} = make();\n' for i in range(20)) + 'const V = V19;')
     yield 'small_repeated_scratch', vector_source.replace('i < 500', 'i < 1').replace('const V = make();', ''.join(f'const V{i} = make();\n' for i in range(100)) + 'const V = V99;')
 
-    yield 'semantic_constants', 'vector u8[64] make(u8 base) { return (vector u8[64])base + (vector u8[64])1; }\n' + ''.join(f'const V{i} = make((u8){i});\n' for i in range(80)) + 'u8 fetch(u32 i) { return V0[i] + V79[i]; }\ni64 main() { print(fetch(3)); return 0; }\n'
+    yield 'semantic_constants', 'simd u8[64] make(u8 base) { return (simd u8[64])base + (simd u8[64])1; }\n' + ''.join(f'const V{i} = make((u8){i});\n' for i in range(80)) + 'u8 fetch(u32 i) { return V0[i] + V79[i]; }\ni64 main() { print(fetch(3)); return 0; }\n'
 
 
 # Both workloads perform many calls within the existing interpreter budget.

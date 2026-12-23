@@ -100,7 +100,7 @@ with tempfile.TemporaryDirectory(prefix='ultima-params-') as directory:
         invoke(definition(n) + f'i64 main() {{ print(sum({args(n-1)})); return 0; }}', error='wrong number of arguments')
         invoke(f'u32 bad({params(n)}, u32 a72) {{ return 0; }}', error='Duplicate parameter name')
         invoke(f'callback u32 Wide({params(n, names=False)});\n' + definition(n-1) + 'i64 main() { Wide f = sum; return 0; }', error='callback')
-        invoke('i64 main() { vector u8[2] v = {1, 2}; print(shuffle(v, ' + ','.join(['0']*65) + ')[0]); return 0; }', error='shuffle result lane count')
+        invoke('i64 main() { simd u8[2] v = {1, 2}; print(shuffle(v, ' + ','.join(['0']*65) + ')[0]); return 0; }', error='shuffle result lane count')
         invoke('i64 main() { asm(void, "nop", "", ' + ','.join(['0']*31) + '); return 0; }', error='Too many function arguments')
     elif case == 'large_check':
         n = 66000

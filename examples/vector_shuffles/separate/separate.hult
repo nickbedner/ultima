@@ -1,1 +1,1 @@
-vector i32[2] extract(vector i32[4] a, vector i32[4] b);
+simd i32[2] extract(simd i32[4] a, simd i32[4] b);

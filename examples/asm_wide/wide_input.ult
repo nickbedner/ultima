@@ -1,2 +1,2 @@
-void f(f32* p) { vector f32[8] a=vector_load_unaligned(p,8); asm(void,"nop","x",a); }
+void f(f32* p) { simd f32[8] a=vector_load_unaligned(p,8); asm(void,"nop","x",a); }
 i64 main() { return 0; }

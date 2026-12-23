@@ -1,2 +1,2 @@
-void f() @cpu("+avx512f") { vector f32[16] a=asm(vector f32[16],"nop","={zmm7},~{xmm7}"); }
+void f() @cpu("+avx512f") { simd f32[16] a=asm(simd f32[16],"nop","={zmm7},~{xmm7}"); }
 i64 main() { return 0; }

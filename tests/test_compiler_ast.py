@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory(prefix='ultima-ast-') as directory:
         text = '\n'.join(f'u32 f{i}(u32 x) {{ ' + 'x = x * 3 + 1; ' * 200 + 'return x; }' for i in range(12))
         text += '\ni64 main() { return 0; }'
     elif case == 'materialization':
-        text = 'vector u8[64] make(u8 base) { return (vector u8[64])base + (vector u8[64])1; }\n'
+        text = 'simd u8[64] make(u8 base) { return (simd u8[64])base + (simd u8[64])1; }\n'
         text += ''.join(f'const V{i} = make((u8){i});\n' for i in range(80))
         text += 'i64 main() { print(V0[3] + V79[3]); return 0; }'
         expected = '81'

@@ -1,1 +1,1 @@
-i64 main() { u8[64] a = 2; vector u8[64] v = vector_load_unaligned(a,64); v[63] = 9; vector_store_unaligned(a,v); print(a[0]); print(a[63]); return 0; }
+i64 main() { u8[64] a = 2; simd u8[64] v = vector_load_unaligned(a,64); v[63] = 9; vector_store_unaligned(a,v); print(a[0]); print(a[63]); return 0; }

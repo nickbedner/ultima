@@ -1,1 +1,1 @@
-i32 calc() { vector f32[16] a=(vector f32[16])1.0; while (true) { a=sqrt(a); } return 0; } const X=calc(); i64 main() {  return 0; }
+i32 calc() { simd f32[16] a=(simd f32[16])1.0; while (true) { a=sqrt(a); } return 0; } const X=calc(); i64 main() {  return 0; }

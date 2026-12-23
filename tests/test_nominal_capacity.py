@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory(prefix='ultima-nominal-') as directory:
           global u32 counter = 0;
           u32 add(u32 v) { return v + 1; }
           i64 main() { E128 a = E128.VALUE; E129 b = E129.VALUE;
-            C299 f = add; vector u32[4] v = {1,2,3,4};
+            C299 f = add; simd u32[4] v = {1,2,3,4};
             atomic_store(&counter, f((u32)a), memory_order.RELEASE);
             print(atomic_load(&counter, memory_order.ACQUIRE)); print(b);
             print(size(cpu_feature)); print(reduce_add(v)); return 0; }'''

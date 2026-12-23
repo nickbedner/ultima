@@ -1,1 +1,1 @@
-const vector f32[4] A = {0.0,1.0,2.0,3.0}; const vector f32[4] B = {0.0,1.0,1.0,1.0}; const C = A/B; const X = reduce_min(C); const Y = reduce_max(shuffle(C,3,2,1,0)); const Z = dot(C,B); i64 main() { print(X != X); print(Y != Y); print(Z != Z); return 0; }
+const simd f32[4] A = {0.0,1.0,2.0,3.0}; const simd f32[4] B = {0.0,1.0,1.0,1.0}; const C = A/B; const X = reduce_min(C); const Y = reduce_max(shuffle(C,3,2,1,0)); const Z = dot(C,B); i64 main() { print(X != X); print(Y != Y); print(Z != Z); return 0; }

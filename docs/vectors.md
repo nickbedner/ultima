@@ -1,17 +1,24 @@
-# Native vectors
+# Native SIMD vectors
+
+The language keyword is `simd`, replacing the former `vector` spelling.
+For example, `simd f32[8]` is an eight-lane floating-point SIMD value.
+The old keyword is no longer reserved. Existing `vector_load_*` and
+`vector_store_*` intrinsics retain their names, as do masks and `@vectorize`.
+Built-in `vec2`, `vec3`, and `vec4` game-math aliases remain planned, not yet
+available. Native three-lane values are now supported directly.
 
 A vector is a fixed-width numeric value, distinct from a fixed-size array and
 from a structure. Its element type and lane count are part of its type.
 
 ```ultima
-vector f32[4] add(vector f32[4] a, vector f32[4] b) {
+simd f32[4] add(simd f32[4] a, simd f32[4] b) {
   return a + b;
 }
 
 i64 main() {
-  vector f32[4] a = {1.0, 2.0, 3.0, 4.0};
-  vector f32[4] b = {2.0, 3.0, 4.0, 5.0};
-  vector f32[4] c = add(a, b);
+  simd f32[4] a = {1.0, 2.0, 3.0, 4.0};
+  simd f32[4] b = {2.0, 3.0, 4.0, 5.0};
+  simd f32[4] c = add(a, b);
   print(c[2]);
   c[0] = 10.0;
   return 0;
@@ -22,7 +29,7 @@ i64 main() {
 
 Elements may be signed or unsigned integer types (including native-sized
 integers), or `f32`/`f64` (`r32`/`r64`). Lane counts are integer literals,
-powers of two, at least two; total vector width may not exceed 512 bits.
+either three or powers of two from 2 to 64; total vector width may not exceed 512 bits.
 Boolean, character, pointer, enum, structure and vector elements are excluded.
 A braced initializer must provide exactly one scalar expression per lane.
 Each expression follows ordinary implicit scalar conversion rules.
@@ -36,11 +43,11 @@ There is no implicit broadcasting or vector conversion except for uniform shift 
 ## Explicit broadcasts and conversions
 
 ```ultima
-vector f32[4] factor = (vector f32[4])2.0;
-vector i16[4] counts = {1, 2, 3, 4};
-vector f32[4] values = (vector f32[4])counts;
-vector f32[4] scaled = factor * values;
-vector i32[4] truncated = (vector i32[4])scaled;
+simd f32[4] factor = (simd f32[4])2.0;
+simd i16[4] counts = {1, 2, 3, 4};
+simd f32[4] values = (simd f32[4])counts;
+simd f32[4] scaled = factor * values;
+simd i32[4] truncated = (simd i32[4])scaled;
 ```
 
 A cast from a numeric scalar converts the scalar to the vector element type
@@ -68,8 +75,8 @@ Vectors may be local, global, persistent, thread-local, structure members,
 non-first union members, array elements, or pointer targets. For example:
 
 ```ultima
-global align(64) vector f32[4] origin = {0.0, 0.0, 0.0, 0.0};
-vector f32[4][2] values = {{1.0, 2.0, 3.0, 4.0}, {5.0, 6.0, 7.0, 8.0}};
+global align(64) simd f32[4] origin = {0.0, 0.0, 0.0, 0.0};
+simd f32[4][2] values = {{1.0, 2.0, 3.0, 4.0}, {5.0, 6.0, 7.0, 8.0}};
 ```
 
 A vector stored in an addressable place supports scalar lane reads and
@@ -80,7 +87,14 @@ obtained with `&`; the ordinary pointer lifetime and alignment rules apply.
 A vector returned as a temporary must first be stored before indexing it.
 
 `size` and `alignment` use the native LLVM target layout. For example,
-`size(vector f32[4])` is 16 bytes. Alignment may depend on the target.
+`size(simd f32[4])` is 16 bytes. Alignment may depend on the target.
+On the supported x86-64/ARM64 native layouts, `simd f32[3]` has three
+logical lanes but occupies 16 bytes with 16-byte ABI alignment; `mask[3]`
+has three byte lanes and four bytes of ABI storage. Padding is not an
+addressable lane and does not participate in arithmetic, bitcasts or
+reductions. An array of `simd f32[3]` therefore has a 16-byte stride.
+Use explicit vector loads/stores on a scalar array for tightly packed
+three-float data (12-byte payload, no fourth scalar access).
 Vectors are lowered to LLVM fixed-vector types; the target may use one
 SIMD instruction, several instructions, or scalar instructions. Vector width
 does not request a particular processor feature (such as AVX or AVX-512).
@@ -88,10 +102,10 @@ does not request a particular processor feature (such as AVX or AVX-512).
 ## Comparison masks and selection
 
 ```ultima
-vector f32[4] a = {1.0, 5.0, 3.0, 8.0};
-vector f32[4] b = {2.0, 4.0, 6.0, 7.0};
+simd f32[4] a = {1.0, 5.0, 3.0, 8.0};
+simd f32[4] b = {2.0, 4.0, 6.0, 7.0};
 mask[4] greater = a > b;
-vector f32[4] maximum = select(greater, a, b);
+simd f32[4] maximum = select(greater, a, b);
 ```
 
 Numeric vectors of identical types support `==`, `!=`, `<`, `<=`, `>` and
@@ -101,7 +115,7 @@ comparisons follow scalar IEEE behavior: comparisons with NaN are false
 except for `!=`, which is true. Positive and negative zero compare equal.
 
 Masks are distinct from numeric vectors and scalar booleans. Lane counts
-are literal powers of two from 2 to 64. Each lane occupies one byte (0 or
+are three or literal powers of two from 2 to 64. Each lane occupies one byte (0 or
 1), and layout queries use the native LLVM target layout. A mask can be
 initialized with a braced list of booleans, copied, stored in aggregates,
 and passed to and returned from native functions. Lanes can be read and
@@ -125,11 +139,11 @@ false lanes to numeric values.
 ## Shuffling and swizzling
 
 ```ultima
-vector f32[4] a = {1.0, 2.0, 3.0, 4.0};
-vector f32[4] b = {5.0, 6.0, 7.0, 8.0};
-vector f32[4] reversed = shuffle(a, 3, 2, 1, 0);
-vector f32[4] mixed = shuffle(a, b, 0, 4, 1, 5);
-vector f32[2] pair = shuffle(a, 2, 3);
+simd f32[4] a = {1.0, 2.0, 3.0, 4.0};
+simd f32[4] b = {5.0, 6.0, 7.0, 8.0};
+simd f32[4] reversed = shuffle(a, 3, 2, 1, 0);
+simd f32[4] mixed = shuffle(a, b, 0, 4, 1, 5);
+simd f32[2] pair = shuffle(a, 2, 3);
 ```
 
 `shuffle(a, indices...)` selects lanes from one vector. `shuffle(a, b,
@@ -145,14 +159,14 @@ native shuffle-vector operation; the compile-time evaluator also supports shuffl
 ## Horizontal reductions and dot products
 
 ```ultima
-vector f32[4] a = {1.0, 2.0, 3.0, 4.0};
-vector f32[4] b = {2.0, 3.0, 4.0, 5.0};
+simd f32[4] a = {1.0, 2.0, 3.0, 4.0};
+simd f32[4] b = {2.0, 3.0, 4.0, 5.0};
 f32 sum = reduce_add(a);        // 10
 f32 minimum = reduce_min(a);    // 1
 f32 maximum = reduce_max(a);    // 4
 f32 product = dot(a, b);       // 40
-bool any_large = any(a > (vector f32[4])3.0);
-bool all_positive = all(a > (vector f32[4])0.0);
+bool any_large = any(a > (simd f32[4])3.0);
+bool all_positive = all(a > (simd f32[4])0.0);
 ```
 
 `reduce_add`, `reduce_min`, and `reduce_max` accept a numeric vector and
@@ -165,7 +179,7 @@ when a wider integer accumulator is required.
 
 Addition uses an adjacent-pair tree: four lanes reduce as
 `(a[0] + a[1]) + (a[2] + a[3])`, with the same recursive grouping for
-larger widths. Floating-point operations retain the element precision and
+larger widths. Three lanes reduce as `(a[0] + a[1]) + a[2]`; the unpaired lane is carried forward unchanged. Floating-point operations retain the element precision and
 are not reassociated or fused into multiply-add. Min/max propagate NaN
 (NaN payload and signaling behavior are not specified); of equal zeroes,
 min chooses negative zero if present and max chooses positive zero if
@@ -186,14 +200,14 @@ Bitcasts, hardware-dependent estimates and raw vector memory operations
 are still runtime-only.
 Layout queries on vector types and static literal initializers remain available. Vector integer division,
 numeric unary operators and compound assignments are not yet implemented. Existing arrays retain their original
-semantics; ordinary `vec3` and `vec4` structures are not vector types.
+semantics; ordinary user-defined `vec3` and `vec4` structures are not vector types.
 
 ## Explicit vector memory access
 
 ```c
 align(16) f32[4] source = {1.0, 2.0, 3.0, 4.0};
 f32[4] destination = 0.0;
-vector f32[4] a = vector_load_aligned(source, 4, 16);
+simd f32[4] a = vector_load_aligned(source, 4, 16);
 vector_store_unaligned(destination, a);
 ```
 
@@ -224,10 +238,10 @@ operations cannot execute at compile time.
 ## Bit reinterpretation
 
 ```c
-vector f32[4] a = {1.0, 2.0, 3.0, 4.0};
-vector u32[4] bits = bitcast(vector u32[4], a);
-vector u8[16] bytes = bitcast(vector u8[16], a);
-vector f32[4] roundtrip = bitcast(vector f32[4], bytes);
+simd f32[4] a = {1.0, 2.0, 3.0, 4.0};
+simd u32[4] bits = bitcast(simd u32[4], a);
+simd u8[16] bytes = bitcast(simd u8[16], a);
+simd f32[4] roundtrip = bitcast(simd f32[4], bytes);
 u32 scalar_bits = bitcast(u32, (f32)1.0);
 ```
 
@@ -320,8 +334,8 @@ f32 fused(f32 a, f32 b, f32 c) @expression {
   fma(a, b, c);
 }
 
-vector f32[4] fused_vector(vector f32[4] a, vector f32[4] b,
-                          vector f32[4] c) @expression {
+simd f32[4] fused_vector(simd f32[4] a, simd f32[4] b,
+                          simd f32[4] c) @expression {
   fma(a, b, c);
 }
 ```
@@ -370,9 +384,9 @@ all lanes. They also accept scalar operands:
 | `rsqrt_approx(x)` | Estimate `1/sqrt(x)` | `f32` only |
 
 ```c
-vector f32[4] a = {1.0, 4.0, 9.0, 16.0};
-vector f32[4] roots = sqrt(a);
-vector f32[4] inverse_roots = rsqrt_approx(a);
+simd f32[4] a = {1.0, 4.0, 9.0, 16.0};
+simd f32[4] roots = sqrt(a);
+simd f32[4] inverse_roots = rsqrt_approx(a);
 f32 length = sqrt(dot(a, a));
 ```
 
@@ -494,10 +508,10 @@ inherit the global profile. Feature dependencies are resolved by LLVM.
 ## Integer vector shifts
 
 ```ultima
-vector u32[4] values = {1, 2, 3, 4};
-vector u32[4] uniform = values << 3;
-vector u8[4] counts = {0, 1, 2, 3};
-vector u32[4] individual = values << counts;
+simd u32[4] values = {1, 2, 3, 4};
+simd u32[4] uniform = values << 3;
+simd u8[4] counts = {0, 1, 2, 3};
+simd u32[4] individual = values << counts;
 ```
 
 `<<` and `>>` require an integer vector on the left. The right operand is
@@ -519,9 +533,9 @@ vector evaluation and whole-vector compound shifts remain unsupported.
 ## Saturating integer arithmetic
 
 ```ultima
-vector u8[4] a = {250, 100, 200, 255};
-vector u8[4] b = {10, 20, 100, 1};
-vector u8[4] result = saturating_add(a, b); // {255, 120, 255, 255}
+simd u8[4] a = {250, 100, 200, 255};
+simd u8[4] b = {10, 20, 100, 1};
+simd u8[4] result = saturating_add(a, b); // {255, 120, 255, 255}
 u8 level = 250;
 u8 brighter = saturating_add(level, 10); // 255
 ```
@@ -545,8 +559,8 @@ user-defined functions. Saturating multiplication is not supported yet.
 
 ```ultima
 u32 hash = rotate_left(value, 13);
-vector u32[4] rotated = rotate_right(values, 7);
-vector u32[4] independent = rotate_left(values, counts);
+simd u32[4] rotated = rotate_right(values, 7);
+simd u32[4] independent = rotate_left(values, counts);
 ```
 
 `rotate_left(value, count)` and `rotate_right(value, count)` operate on the
@@ -567,8 +581,8 @@ their results to be used; user functions can shadow the intrinsics.
 u32 n = popcount(bits);
 u32 leading = count_leading_zeros(bits);
 u32 trailing = count_trailing_zeros(bits);
-vector u32[4] reversed = reverse_bits(values);
-vector u32[4] swapped = byte_swap(values);
+simd u32[4] reversed = reverse_bits(values);
+simd u32[4] swapped = byte_swap(values);
 ```
 
 All five intrinsics accept integer scalars or integer vectors and preserve
@@ -587,17 +601,17 @@ evaluation, require their results to be used, and may be shadowed by user functi
 ## Compile-time vectors and masks
 
 ```ultima
-const vector f32[4] WEIGHTS = {1.0, 2.0, 3.0, 4.0};
-const SCALED = WEIGHTS * (vector f32[4])0.5;
-const mask[4] LARGE = SCALED > (vector f32[4])1.0;
+const simd f32[4] WEIGHTS = {1.0, 2.0, 3.0, 4.0};
+const SCALED = WEIGHTS * (simd f32[4])0.5;
+const mask[4] LARGE = SCALED > (simd f32[4])1.0;
 
-vector u32[4] squares() {
-  vector u32[4] result = (vector u32[4])0;
+simd u32[4] squares() {
+  simd u32[4] result = (simd u32[4])0;
   for (u32 i = 0; i < 4; i++) result[i] = i * i;
   return result;
 }
 const TABLE = squares();
-global vector u32[4] values = TABLE;
+global simd u32[4] values = TABLE;
 ```
 
 Typed literals, inferred constants, explicit `@comptime` vector expressions,
@@ -622,10 +636,10 @@ ordinary functions executed during compilation:
 
 ```ultima
 const TOTAL = reduce_add(WEIGHTS);
-const NORMALIZED = WEIGHTS / (vector f32[4])TOTAL;
+const NORMALIZED = WEIGHTS / (simd f32[4])TOTAL;
 const REVERSED = shuffle(NORMALIZED, 3, 2, 1, 0);
-const ACTIVE = NORMALIZED > (vector f32[4])0.2;
-const FILTERED = select(ACTIVE, NORMALIZED, (vector f32[4])0.0);
+const ACTIVE = NORMALIZED > (simd f32[4])0.2;
+const FILTERED = select(ACTIVE, NORMALIZED, (simd f32[4])0.0);
 const ENERGY = dot(FILTERED, FILTERED);
 const HAS_ACTIVE = any(ACTIVE);
 ```
@@ -643,7 +657,7 @@ Saturating addition/subtraction, rotations and the five integer bit-manipulation
 intrinsics support scalar and vector evaluation during compilation as well:
 
 ```ultima
-const vector u32[4] SEEDS = {1, 3, 7, 15};
+const simd u32[4] SEEDS = {1, 3, 7, 15};
 const COUNTS = popcount(SEEDS);
 const ROTATED = rotate_left(SEEDS, 13);
 const HASHES = ROTATED ^ reverse_bits(ROTATED);
@@ -662,10 +676,10 @@ Precise mathematical intrinsics and fused multiply-add also support scalar and
 vector compile-time evaluation:
 
 ```ultima
-const vector f32[4] DIRECTION = {1.0, 2.0, 2.0, 0.0};
+const simd f32[4] DIRECTION = {1.0, 2.0, 2.0, 0.0};
 const LENGTH = sqrt(dot(DIRECTION, DIRECTION));
-const NORMALIZED = DIRECTION / (vector f32[4])LENGTH;
-const SHIFTED = fma(NORMALIZED, (vector f32[4])2.0, (vector f32[4])1.0);
+const NORMALIZED = DIRECTION / (simd f32[4])LENGTH;
+const SHIFTED = fma(NORMALIZED, (simd f32[4])2.0, (simd f32[4])1.0);
 ```
 
 The evaluator invokes precision-specific host C math functions under the

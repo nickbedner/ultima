@@ -1,2 +1,2 @@
 include "separate.hult";
-i64 main() { vector f32[4] a = {0.0,1.0,2.0,42.0}; vector u32[4] b = reinterpret(a); vector f32[4] c = bitcast(vector f32[4],b); print(c[3]); return 0; }
+i64 main() { simd f32[4] a = {0.0,1.0,2.0,42.0}; simd u32[4] b = reinterpret(a); simd f32[4] c = bitcast(simd f32[4],b); print(c[3]); return 0; }

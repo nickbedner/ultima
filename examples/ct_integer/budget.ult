@@ -1,1 +1,1 @@
-i32 calc() { vector u8[64] a=(vector u8[64])1; while (true) { a=reverse_bits(a); } return 0; } const X=calc(); i64 main() {  return 0; }
+i32 calc() { simd u8[64] a=(simd u8[64])1; while (true) { a=reverse_bits(a); } return 0; } const X=calc(); i64 main() {  return 0; }

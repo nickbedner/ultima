@@ -1,1 +1,1 @@
-const vector u32[4] A={1,2,3,4}; i64 main() { asm_outputs("nop","=m",&A[0]); return 0; }
+const simd u32[4] A={1,2,3,4}; i64 main() { asm_outputs("nop","=m",&A[0]); return 0; }
