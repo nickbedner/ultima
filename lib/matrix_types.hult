@@ -1,0 +1,286 @@
+// Optional source-defined square matrices, stored as inline SIMD columns.
+// Column vectors: A * B applies B first. No native matrix types are used.
+// Transitional names deliberately coexist with the legacy mat/dmat types.
+include "vector_aliases.hult";
+
+struct Matrix2 alias Matrix2 {
+  @index vec2[2] columns;
+
+  Matrix2 operator +(Matrix2 rhs) {
+    Matrix2 result = {{columns[0] + rhs.columns[0], columns[1] + rhs.columns[1]}};
+    return result;
+  }
+
+  Matrix2 operator -(Matrix2 rhs) {
+    Matrix2 result = {{columns[0] - rhs.columns[0], columns[1] - rhs.columns[1]}};
+    return result;
+  }
+
+  Matrix2 operator *(f32 rhs) @symmetric {
+    Matrix2 result = {{columns[0] * rhs, columns[1] * rhs}};
+    return result;
+  }
+
+  Matrix2 operator /(f32 rhs) {
+    Matrix2 result = {{columns[0] / rhs, columns[1] / rhs}};
+    return result;
+  }
+
+  Matrix2 operator -() {
+    Matrix2 result = {{columns[0] * (f32)-1, columns[1] * (f32)-1}};
+    return result;
+  }
+
+  vec2 operator *(vec2 rhs) @expression {
+    columns[0] * rhs.x + columns[1] * rhs.y;
+  }
+
+  Matrix2 operator *(Matrix2 rhs) {
+    Matrix2 result = {{
+      columns[0] * rhs.columns[0].x + columns[1] * rhs.columns[0].y,
+      columns[0] * rhs.columns[1].x + columns[1] * rhs.columns[1].y
+    }};
+    return result;
+  }
+}
+
+internal Matrix2 matrix2_identity() @nodiscard {
+  Matrix2 result = {{vec2(1, 0), vec2(0, 1)}};
+  return result;
+}
+
+struct Matrix3 alias Matrix3 {
+  @index vec3[3] columns;
+
+  Matrix3 operator +(Matrix3 rhs) {
+    Matrix3 result = {{columns[0] + rhs.columns[0], columns[1] + rhs.columns[1], columns[2] + rhs.columns[2]}};
+    return result;
+  }
+
+  Matrix3 operator -(Matrix3 rhs) {
+    Matrix3 result = {{columns[0] - rhs.columns[0], columns[1] - rhs.columns[1], columns[2] - rhs.columns[2]}};
+    return result;
+  }
+
+  Matrix3 operator *(f32 rhs) @symmetric {
+    Matrix3 result = {{columns[0] * rhs, columns[1] * rhs, columns[2] * rhs}};
+    return result;
+  }
+
+  Matrix3 operator /(f32 rhs) {
+    Matrix3 result = {{columns[0] / rhs, columns[1] / rhs, columns[2] / rhs}};
+    return result;
+  }
+
+  Matrix3 operator -() {
+    Matrix3 result = {{columns[0] * (f32)-1, columns[1] * (f32)-1, columns[2] * (f32)-1}};
+    return result;
+  }
+
+  vec3 operator *(vec3 rhs) @expression {
+    columns[0] * rhs.x + columns[1] * rhs.y + columns[2] * rhs.z;
+  }
+
+  Matrix3 operator *(Matrix3 rhs) {
+    Matrix3 result = {{
+      columns[0] * rhs.columns[0].x + columns[1] * rhs.columns[0].y + columns[2] * rhs.columns[0].z,
+      columns[0] * rhs.columns[1].x + columns[1] * rhs.columns[1].y + columns[2] * rhs.columns[1].z,
+      columns[0] * rhs.columns[2].x + columns[1] * rhs.columns[2].y + columns[2] * rhs.columns[2].z
+    }};
+    return result;
+  }
+}
+
+internal Matrix3 matrix3_identity() @nodiscard {
+  Matrix3 result = {{vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1)}};
+  return result;
+}
+
+struct Matrix4 alias Matrix4 {
+  @index vec4[4] columns;
+
+  Matrix4 operator +(Matrix4 rhs) {
+    Matrix4 result = {{columns[0] + rhs.columns[0], columns[1] + rhs.columns[1], columns[2] + rhs.columns[2], columns[3] + rhs.columns[3]}};
+    return result;
+  }
+
+  Matrix4 operator -(Matrix4 rhs) {
+    Matrix4 result = {{columns[0] - rhs.columns[0], columns[1] - rhs.columns[1], columns[2] - rhs.columns[2], columns[3] - rhs.columns[3]}};
+    return result;
+  }
+
+  Matrix4 operator *(f32 rhs) @symmetric {
+    Matrix4 result = {{columns[0] * rhs, columns[1] * rhs, columns[2] * rhs, columns[3] * rhs}};
+    return result;
+  }
+
+  Matrix4 operator /(f32 rhs) {
+    Matrix4 result = {{columns[0] / rhs, columns[1] / rhs, columns[2] / rhs, columns[3] / rhs}};
+    return result;
+  }
+
+  Matrix4 operator -() {
+    Matrix4 result = {{columns[0] * (f32)-1, columns[1] * (f32)-1, columns[2] * (f32)-1, columns[3] * (f32)-1}};
+    return result;
+  }
+
+  vec4 operator *(vec4 rhs) @expression {
+    columns[0] * rhs.x + columns[1] * rhs.y + columns[2] * rhs.z + columns[3] * rhs.w;
+  }
+
+  Matrix4 operator *(Matrix4 rhs) {
+    Matrix4 result = {{
+      columns[0] * rhs.columns[0].x + columns[1] * rhs.columns[0].y + columns[2] * rhs.columns[0].z + columns[3] * rhs.columns[0].w,
+      columns[0] * rhs.columns[1].x + columns[1] * rhs.columns[1].y + columns[2] * rhs.columns[1].z + columns[3] * rhs.columns[1].w,
+      columns[0] * rhs.columns[2].x + columns[1] * rhs.columns[2].y + columns[2] * rhs.columns[2].z + columns[3] * rhs.columns[2].w,
+      columns[0] * rhs.columns[3].x + columns[1] * rhs.columns[3].y + columns[2] * rhs.columns[3].z + columns[3] * rhs.columns[3].w
+    }};
+    return result;
+  }
+}
+
+internal Matrix4 matrix4_identity() @nodiscard {
+  Matrix4 result = {{vec4(1, 0, 0, 0), vec4(0, 1, 0, 0), vec4(0, 0, 1, 0), vec4(0, 0, 0, 1)}};
+  return result;
+}
+
+struct DMatrix2 alias DMatrix2 {
+  @index dvec2[2] columns;
+
+  DMatrix2 operator +(DMatrix2 rhs) {
+    DMatrix2 result = {{columns[0] + rhs.columns[0], columns[1] + rhs.columns[1]}};
+    return result;
+  }
+
+  DMatrix2 operator -(DMatrix2 rhs) {
+    DMatrix2 result = {{columns[0] - rhs.columns[0], columns[1] - rhs.columns[1]}};
+    return result;
+  }
+
+  DMatrix2 operator *(f64 rhs) @symmetric {
+    DMatrix2 result = {{columns[0] * rhs, columns[1] * rhs}};
+    return result;
+  }
+
+  DMatrix2 operator /(f64 rhs) {
+    DMatrix2 result = {{columns[0] / rhs, columns[1] / rhs}};
+    return result;
+  }
+
+  DMatrix2 operator -() {
+    DMatrix2 result = {{columns[0] * (f64)-1, columns[1] * (f64)-1}};
+    return result;
+  }
+
+  dvec2 operator *(dvec2 rhs) @expression {
+    columns[0] * rhs.x + columns[1] * rhs.y;
+  }
+
+  DMatrix2 operator *(DMatrix2 rhs) {
+    DMatrix2 result = {{
+      columns[0] * rhs.columns[0].x + columns[1] * rhs.columns[0].y,
+      columns[0] * rhs.columns[1].x + columns[1] * rhs.columns[1].y
+    }};
+    return result;
+  }
+}
+
+internal DMatrix2 dmatrix2_identity() @nodiscard {
+  DMatrix2 result = {{dvec2(1, 0), dvec2(0, 1)}};
+  return result;
+}
+
+struct DMatrix3 alias DMatrix3 {
+  @index dvec3[3] columns;
+
+  DMatrix3 operator +(DMatrix3 rhs) {
+    DMatrix3 result = {{columns[0] + rhs.columns[0], columns[1] + rhs.columns[1], columns[2] + rhs.columns[2]}};
+    return result;
+  }
+
+  DMatrix3 operator -(DMatrix3 rhs) {
+    DMatrix3 result = {{columns[0] - rhs.columns[0], columns[1] - rhs.columns[1], columns[2] - rhs.columns[2]}};
+    return result;
+  }
+
+  DMatrix3 operator *(f64 rhs) @symmetric {
+    DMatrix3 result = {{columns[0] * rhs, columns[1] * rhs, columns[2] * rhs}};
+    return result;
+  }
+
+  DMatrix3 operator /(f64 rhs) {
+    DMatrix3 result = {{columns[0] / rhs, columns[1] / rhs, columns[2] / rhs}};
+    return result;
+  }
+
+  DMatrix3 operator -() {
+    DMatrix3 result = {{columns[0] * (f64)-1, columns[1] * (f64)-1, columns[2] * (f64)-1}};
+    return result;
+  }
+
+  dvec3 operator *(dvec3 rhs) @expression {
+    columns[0] * rhs.x + columns[1] * rhs.y + columns[2] * rhs.z;
+  }
+
+  DMatrix3 operator *(DMatrix3 rhs) {
+    DMatrix3 result = {{
+      columns[0] * rhs.columns[0].x + columns[1] * rhs.columns[0].y + columns[2] * rhs.columns[0].z,
+      columns[0] * rhs.columns[1].x + columns[1] * rhs.columns[1].y + columns[2] * rhs.columns[1].z,
+      columns[0] * rhs.columns[2].x + columns[1] * rhs.columns[2].y + columns[2] * rhs.columns[2].z
+    }};
+    return result;
+  }
+}
+
+internal DMatrix3 dmatrix3_identity() @nodiscard {
+  DMatrix3 result = {{dvec3(1, 0, 0), dvec3(0, 1, 0), dvec3(0, 0, 1)}};
+  return result;
+}
+
+struct DMatrix4 alias DMatrix4 {
+  @index dvec4[4] columns;
+
+  DMatrix4 operator +(DMatrix4 rhs) {
+    DMatrix4 result = {{columns[0] + rhs.columns[0], columns[1] + rhs.columns[1], columns[2] + rhs.columns[2], columns[3] + rhs.columns[3]}};
+    return result;
+  }
+
+  DMatrix4 operator -(DMatrix4 rhs) {
+    DMatrix4 result = {{columns[0] - rhs.columns[0], columns[1] - rhs.columns[1], columns[2] - rhs.columns[2], columns[3] - rhs.columns[3]}};
+    return result;
+  }
+
+  DMatrix4 operator *(f64 rhs) @symmetric {
+    DMatrix4 result = {{columns[0] * rhs, columns[1] * rhs, columns[2] * rhs, columns[3] * rhs}};
+    return result;
+  }
+
+  DMatrix4 operator /(f64 rhs) {
+    DMatrix4 result = {{columns[0] / rhs, columns[1] / rhs, columns[2] / rhs, columns[3] / rhs}};
+    return result;
+  }
+
+  DMatrix4 operator -() {
+    DMatrix4 result = {{columns[0] * (f64)-1, columns[1] * (f64)-1, columns[2] * (f64)-1, columns[3] * (f64)-1}};
+    return result;
+  }
+
+  dvec4 operator *(dvec4 rhs) @expression {
+    columns[0] * rhs.x + columns[1] * rhs.y + columns[2] * rhs.z + columns[3] * rhs.w;
+  }
+
+  DMatrix4 operator *(DMatrix4 rhs) {
+    DMatrix4 result = {{
+      columns[0] * rhs.columns[0].x + columns[1] * rhs.columns[0].y + columns[2] * rhs.columns[0].z + columns[3] * rhs.columns[0].w,
+      columns[0] * rhs.columns[1].x + columns[1] * rhs.columns[1].y + columns[2] * rhs.columns[1].z + columns[3] * rhs.columns[1].w,
+      columns[0] * rhs.columns[2].x + columns[1] * rhs.columns[2].y + columns[2] * rhs.columns[2].z + columns[3] * rhs.columns[2].w,
+      columns[0] * rhs.columns[3].x + columns[1] * rhs.columns[3].y + columns[2] * rhs.columns[3].z + columns[3] * rhs.columns[3].w
+    }};
+    return result;
+  }
+}
+
+internal DMatrix4 dmatrix4_identity() @nodiscard {
+  DMatrix4 result = {{dvec4(1, 0, 0, 0), dvec4(0, 1, 0, 0), dvec4(0, 0, 1, 0), dvec4(0, 0, 0, 1)}};
+  return result;
+}

@@ -363,6 +363,8 @@ static void game_aliases(void) {
   check_program("i64 main(){vec3 a={1.0,2.0}; return 0;}", FALSE);
   check_program("i64 main(){vec3 a={1.0,2.0,3.0}; vec4 b={1.0,2.0,3.0,4.0}; a=b; return 0;}", FALSE);
   check_program("i64 main(){vec3 a={1.0,2.0,3.0}; ivec3 b={1,2,3}; a=b; return 0;}", FALSE);
+  // A matching source alias may follow a use of the legacy type spelling.
+  check_program("vec3 before(vec3 a){return a;} alias simd f32[3] vec3; i64 main(){vec3 a=before(vec3(1));return 0;}", TRUE);
   assert(type_game_vector_alias("vec30",5) == TYPE_INVALID);
   assert(type_game_vector_alias("vec5",4) == TYPE_INVALID);
 }
@@ -5446,7 +5448,76 @@ static void fundamental_simd_iteration(void) {
   check_program("i64 main(){vec4 v=vec4(1);@unroll(4) for(x,i:v){if(i==2)break;print(x);}return 0;}", TRUE);
 }
 
+static void fundamental_type_info(void) {
+  struct Parser parser;
+  struct CompilerArena storage = {0};
+  parser_init(&parser, "alias simd f32[3] Position;\nalias i32[16] Row;\nalias Row* RowPointer;\nalias i32*[4] PointerArray;\nstruct Pair alias Pair { i32 x, y; }\nstruct Other alias Other { i32 x, y; }\nalias Pair PairAlias;\nunion Number alias Number { i32 i; f32 f; }\nenum State : u8 { IDLE, ACTIVE }\nenum OtherState : u8 { IDLE, ACTIVE }\nalias State StateAlias;\n\nbool verify() {\n  if (!is_integer(i32) || !is_integer(usize) || is_integer(bool) || is_integer(State)) return false;\n  if (!is_float(f32) || is_float(f32[4]) || is_integer(i32*)) return false;\n  if (!is_bool(bool) || is_bool(mask[4]) || !is_simd(Position) || is_simd(mask[4])) return false;\n  if (!is_mask(mask[8]) || is_mask(simd i32[8])) return false;\n  if (lane_count(Position) != 3 || lane_count(mask[64]) != 64) return false;\n  if (!is_pointer(RowPointer) || !is_pointer(void*) || is_pointer(PointerArray)) return false;\n  if (!is_array(PointerArray) || !is_array(i32[2][3]) || is_array(RowPointer)) return false;\n  if (!is_struct(Pair) || is_struct(Pair*) || is_struct(Number) || !is_union(Number)) return false;\n  if (!is_enum(State) || is_enum(u8) || field_count(Pair) != 2 || field_count(Number) != 2) return false;\n  if (!same_type(Position, simd f32[3]) || !same_type(vec3, Position)) return false;\n  if (!same_type(Row, i32[16]) || !same_type(RowPointer, i32[16]*)) return false;\n  if (!same_type(PointerArray, i32*[4]) || same_type(i32[4]*, i32*[4])) return false;\n  if (same_type(i32[2][3], i32[3][2]) || same_type(i32*, i32**)) return false;\n  if (!same_type(PairAlias, struct Pair) || same_type(Pair, Other)) return false;\n  if (!same_type(StateAlias, State) || same_type(State, OtherState) || same_type(State, u8)) return false;\n  if (!same_type(void, void) || is_integer(void)) return false;\n  return true;\n}\nconst VERIFIED = verify();\nconst SELECTED = lane_count(Position);\nglobal bool INTEGER = is_integer(i32);\nglobal usize LANES = lane_count(mask[8]);\ni64 main() {\n  if (!VERIFIED || !verify() || SELECTED != 3 || !INTEGER || LANES != 8) return 1;\n  print(42);\n  return 0;\n}\n");
+  struct Ast* program = parse_program(&parser);
+  assert(semantic_analyze(program, &storage));
+  struct Ast* verified = program->function.program->globals;
+  assert(verified->var_decl.value->kind == AST_COMPTIME_VALUE);
+  assert(verified->var_decl.value->comptime.type == TYPE_BOOL);
+  assert(verified->var_decl.value->comptime.bits == 1);
+  compiler_arena_dispose(&storage);
+  parser_dispose(&parser);
+  parser_init(&parser, "alias simd f32[3] V; bool choose(){return same_type(V, simd f32[3]);} @comptime if (choose() && lane_count(V)==3){const PICK=7;} else {const PICK=0;} i64 main(){return PICK-7;}");
+  int conditions = 0;
+  parser.condition = matrix_condition; parser.condition_context = &conditions;
+  program = parse_program(&parser);
+  assert(semantic_analyze(program, &storage));
+  assert(conditions == 1);
+  assert(program->function.program->globals->var_decl.value->comptime.bits == 7);
+  compiler_arena_dispose(&storage);
+  parser_dispose(&parser);
+  check_program("i64 main(){i32 value=1;bool b=is_integer(value);return 0;}", FALSE);
+  check_program("i64 main(){bool b=is_integer(Unknown);return 0;}", FALSE);
+  check_program("i64 main(){usize n=lane_count(i32);return 0;}", FALSE);
+  check_program("i64 main(){usize n=lane_count(vec3*);return 0;}", FALSE);
+  check_program("i64 main(){usize n=field_count(i32);return 0;}", FALSE);
+  check_program("struct S alias S {i32 x;} i64 main(){usize n=field_count(S*);return 0;}", FALSE);
+  check_program("union U {i32 x;} i64 main(){bool b=is_struct(struct U);return 0;}", FALSE);
+  check_program("i64 main(){bool b=same_type(i32,Missing);return 0;}", FALSE);
+  check_program("i64 main(){i32 n=is_float(f32);return 0;}", FALSE);
+  check_program("i64 main(){u8 n=lane_count(vec3);return 0;}", FALSE);
+  check_program("i64 main(){i32[lane_count(vec4)] a=0;return a[3];}", TRUE);
+  check_program("struct S alias S {i32 x; const ZERO={0};} i64 main(){return (i64)field_count(S)-1;}", TRUE);
+}
+
+static void fundamental_distinct_types(void) {
+  struct Parser parser;
+  struct CompilerArena storage = {0};
+  parser_init(&parser, "typedef u32 TextureID;\ntypedef u32 MeshID;\ntypedef i16 Delta;\nalias TextureID TextureAlias;\nalias u32 RawID;\nstruct Resource alias Resource { TextureID texture; MeshID mesh; }\n\nTextureID identity(TextureID id) { return id; }\ni32 classify(TextureID id) { return 1; }\ni32 classify(MeshID id) { return 2; }\ni32 classify(u32 id) { return 3; }\n\nbool verify() {\n  TextureID a = (TextureID)42;\n  TextureAlias b = identity(a);\n  MeshID m = (MeshID)42;\n  Delta d = (Delta)-7;\n  Resource r = {b, m};\n  TextureID[2] ids = {a, b};\n  if (!is_distinct(TextureID) || is_distinct(u32) || is_distinct(TextureID*) || is_integer(TextureID) || is_enum(TextureID)) return false;\n  if (!same_type(TextureID, TextureAlias) || same_type(TextureID, MeshID) || same_type(TextureID, RawID)) return false;\n  if (same_type(TextureID*, MeshID*) || same_type(TextureID[2], MeshID[2])) return false;\n  if (a != b || r.texture != ids[1] || (u32)r.mesh != 42 || (i64)d != -7) return false;\n  if (classify(a) != 1 || classify(m) != 2 || classify((u32)42) != 3) return false;\n  return true;\n}\nconst VERIFIED = verify();\nconst TextureID INVALID = (TextureID)0;\nglobal MeshID GLOBAL_ID = @comptime ((MeshID)12);\ni64 main() {\n  if (!VERIFIED || !verify()) return 1;\n  if (size(TextureID) != size(u32) || alignment(TextureID) != alignment(u32)) return 2;\n  if (size(TextureID[2]) != size(u32[2])) return 3;\n  TextureID id = INVALID;\n  TextureID* ptr = &id;\n  *ptr = (TextureID)9;\n  if ((u32)id != 9 || (u32)GLOBAL_ID != 12) return 4;\n  print(42);\n  return 0;\n}\n");
+  struct Ast* program = parse_program(&parser);
+  assert(semantic_analyze(program, &storage));
+  struct Ast* verified = program->function.program->globals;
+  assert(verified->var_decl.value->kind == AST_COMPTIME_VALUE);
+  assert(verified->var_decl.value->comptime.type == TYPE_BOOL);
+  assert(verified->var_decl.value->comptime.bits == 1);
+  compiler_arena_dispose(&storage);
+  parser_dispose(&parser);
+  check_program("typedef u32 A; i64 main(){A a=1;return 0;}", FALSE);
+  check_program("typedef u32 A; i64 main(){u32 raw=1;A a=raw;return 0;}", FALSE);
+  check_program("typedef u32 A; i64 main(){A a=(A)1;u32 raw=a;return 0;}", FALSE);
+  check_program("typedef u32 A; typedef u32 B; i64 main(){A a=(A)1;B b=a;return 0;}", FALSE);
+  check_program("typedef u32 A; typedef u32 B; i64 main(){A a=(A)1;B b=(B)a;return 0;}", FALSE);
+  check_program("typedef u32 A; typedef u32 B; i64 main(){A a=(A)1;B b=(B)1;bool eq=a==b;return 0;}", FALSE);
+  check_program("typedef u32 A; i64 main(){A a=(A)1;bool eq=a==1;return 0;}", FALSE);
+  check_program("typedef u32 A; i64 main(){A a=(A)1;A b=a+a;return 0;}", FALSE);
+  check_program("typedef u32 A; i64 main(){A a=(A)1;a+=1;return 0;}", FALSE);
+  check_program("typedef u32 A; i64 main(){A a=(A)1;a++;return 0;}", FALSE);
+  check_program("typedef u32 A; i64 main(){A a=(A)1;bool b=a<a;return 0;}", FALSE);
+  check_program("typedef u32 A; typedef u32 B; i64 main(){A a=(A)1;B* p=&a;return 0;}", FALSE);
+  check_program("typedef u32 A; i64 main(){A a=(A)1;f32 f=(f32)a;return 0;}", FALSE);
+  check_program("typedef u32 A; i64 main(){A a=(A)1;switch(a){default: return 0;}return 0;}", FALSE);
+  check_program("typedef u32 A; alias A B; i32 f(A a){return 1;} i32 f(B b){return 2;} i64 main(){return 0;}", FALSE);
+  check_program("typedef u32 A; i64 main(){simd u32[4] v={1,1,1,1};A a=(A)v;return 0;}", FALSE);
+  check_program("typedef u32 A; i64 main(){A a=(A)1;simd u32[4] v=(simd u32[4])a;return 0;}", FALSE);
+  check_program("alias u32 Raw; typedef Raw ID; i64 main(){ID a=(ID)1;ID b=a;return (i64)b-1;}", TRUE);
+}
+
 int main(int argc, char** argv) {
+  if (argc > 1 && strcmp(argv[1], "fundamental_distinct_types") == 0) { fundamental_distinct_types(); return 0; }
+  if (argc > 1 && strcmp(argv[1], "fundamental_type_info") == 0) { fundamental_type_info(); return 0; }
   if (argc > 1 && strcmp(argv[1], "fundamental_simd_iteration") == 0) { fundamental_simd_iteration(); return 0; }
   if (argc > 1 && strcmp(argv[1], "fundamental_view_iteration") == 0) { fundamental_view_iteration(); return 0; }
   if (argc > 1 && strcmp(argv[1], "fundamental_extended_iteration") == 0) { fundamental_extended_iteration(); return 0; }

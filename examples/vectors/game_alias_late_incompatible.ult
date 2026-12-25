@@ -1,0 +1,3 @@
+vec3 before(vec3 a) { return a; }
+alias simd f32[4] vec3;
+i64 main() { return 0; }

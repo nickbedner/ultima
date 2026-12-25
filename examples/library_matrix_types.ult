@@ -1,0 +1,234 @@
+include "../lib/matrix_types.hult";
+include "../lib/matrix_types.hult";
+include "../lib/math.hult";
+
+bool verify_matrix2() {
+  Matrix2 a = {{vec2(1, 2), vec2(3, 4)}};
+  Matrix2 b = {{vec2(3, 4), vec2(3, 7)}};
+  Matrix2 identity = matrix2_identity();
+  Matrix2 p = a * b;
+  Matrix2 q = identity * a;
+  Matrix2 z = a + b - b;
+  Matrix2 neg = -a;
+  Matrix2 scaled = (f32)2 * a;
+  scaled /= (f32)2;
+  vec2 x = vec2(1, 2);
+  vec2 y = a * x;
+  for (usize c = 0; c < 2; c++) {
+    for (usize row = 0; row < 2; row++) {
+      f32 expected = 0;
+      for (usize k = 0; k < 2; k++) {
+        expected += a[k][row] * b[c][k];
+      }
+      if (p[c][row] != expected || q[c][row] != a[c][row]) return false;
+      if (scaled[c][row] != a[c][row] || z[c][row] != a[c][row]) return false;
+      if (neg[c][row] != -a[c][row]) return false;
+    }
+    f32 expected = 0;
+    for (usize k = 0; k < 2; k++) {
+      expected += a[k][c] * x[k];
+    }
+    if (y[c] != expected) return false;
+  }
+  a *= b;
+  if (a[1][1] != p[1][1]) return false;
+  a[0][1] = 42;
+  if (a.columns[0].y != 42) return false;
+  return true;
+}
+
+bool verify_matrix3() {
+  Matrix3 a = {{vec3(1, 2, 3), vec3(4, 5, 6), vec3(7, 8, 9)}};
+  Matrix3 b = {{vec3(3, 4, 6), vec3(3, 7, 9), vec3(4, 8, 13)}};
+  Matrix3 identity = matrix3_identity();
+  Matrix3 p = a * b;
+  Matrix3 q = identity * a;
+  Matrix3 z = a + b - b;
+  Matrix3 neg = -a;
+  Matrix3 scaled = (f32)2 * a;
+  scaled /= (f32)2;
+  vec3 x = vec3(1, 2, 3);
+  vec3 y = a * x;
+  for (usize c = 0; c < 3; c++) {
+    for (usize row = 0; row < 3; row++) {
+      f32 expected = 0;
+      for (usize k = 0; k < 3; k++) {
+        expected += a[k][row] * b[c][k];
+      }
+      if (p[c][row] != expected || q[c][row] != a[c][row]) return false;
+      if (scaled[c][row] != a[c][row] || z[c][row] != a[c][row]) return false;
+      if (neg[c][row] != -a[c][row]) return false;
+    }
+    f32 expected = 0;
+    for (usize k = 0; k < 3; k++) {
+      expected += a[k][c] * x[k];
+    }
+    if (y[c] != expected) return false;
+  }
+  a *= b;
+  if (a[2][2] != p[2][2]) return false;
+  a[0][1] = 42;
+  if (a.columns[0].y != 42) return false;
+  return true;
+}
+
+bool verify_matrix4() {
+  Matrix4 a = {{vec4(1, 2, 3, 4), vec4(5, 6, 7, 8), vec4(9, 10, 11, 12), vec4(13, 14, 15, 16)}};
+  Matrix4 b = {{vec4(3, 4, 6, 8), vec4(3, 7, 9, 12), vec4(4, 8, 13, 16), vec4(5, 10, 15, 21)}};
+  Matrix4 identity = matrix4_identity();
+  Matrix4 p = a * b;
+  Matrix4 q = identity * a;
+  Matrix4 z = a + b - b;
+  Matrix4 neg = -a;
+  Matrix4 scaled = (f32)2 * a;
+  scaled /= (f32)2;
+  vec4 x = vec4(1, 2, 3, 4);
+  vec4 y = a * x;
+  for (usize c = 0; c < 4; c++) {
+    for (usize row = 0; row < 4; row++) {
+      f32 expected = 0;
+      for (usize k = 0; k < 4; k++) {
+        expected += a[k][row] * b[c][k];
+      }
+      if (p[c][row] != expected || q[c][row] != a[c][row]) return false;
+      if (scaled[c][row] != a[c][row] || z[c][row] != a[c][row]) return false;
+      if (neg[c][row] != -a[c][row]) return false;
+    }
+    f32 expected = 0;
+    for (usize k = 0; k < 4; k++) {
+      expected += a[k][c] * x[k];
+    }
+    if (y[c] != expected) return false;
+  }
+  a *= b;
+  if (a[3][3] != p[3][3]) return false;
+  a[0][1] = 42;
+  if (a.columns[0].y != 42) return false;
+  return true;
+}
+
+bool verify_dmatrix2() {
+  DMatrix2 a = {{dvec2(1, 2), dvec2(3, 4)}};
+  DMatrix2 b = {{dvec2(3, 4), dvec2(3, 7)}};
+  DMatrix2 identity = dmatrix2_identity();
+  DMatrix2 p = a * b;
+  DMatrix2 q = identity * a;
+  DMatrix2 z = a + b - b;
+  DMatrix2 neg = -a;
+  DMatrix2 scaled = (f64)2 * a;
+  scaled /= (f64)2;
+  dvec2 x = dvec2(1, 2);
+  dvec2 y = a * x;
+  for (usize c = 0; c < 2; c++) {
+    for (usize row = 0; row < 2; row++) {
+      f64 expected = 0;
+      for (usize k = 0; k < 2; k++) {
+        expected += a[k][row] * b[c][k];
+      }
+      if (p[c][row] != expected || q[c][row] != a[c][row]) return false;
+      if (scaled[c][row] != a[c][row] || z[c][row] != a[c][row]) return false;
+      if (neg[c][row] != -a[c][row]) return false;
+    }
+    f64 expected = 0;
+    for (usize k = 0; k < 2; k++) {
+      expected += a[k][c] * x[k];
+    }
+    if (y[c] != expected) return false;
+  }
+  a *= b;
+  if (a[1][1] != p[1][1]) return false;
+  a[0][1] = 42;
+  if (a.columns[0].y != 42) return false;
+  return true;
+}
+
+bool verify_dmatrix3() {
+  DMatrix3 a = {{dvec3(1, 2, 3), dvec3(4, 5, 6), dvec3(7, 8, 9)}};
+  DMatrix3 b = {{dvec3(3, 4, 6), dvec3(3, 7, 9), dvec3(4, 8, 13)}};
+  DMatrix3 identity = dmatrix3_identity();
+  DMatrix3 p = a * b;
+  DMatrix3 q = identity * a;
+  DMatrix3 z = a + b - b;
+  DMatrix3 neg = -a;
+  DMatrix3 scaled = (f64)2 * a;
+  scaled /= (f64)2;
+  dvec3 x = dvec3(1, 2, 3);
+  dvec3 y = a * x;
+  for (usize c = 0; c < 3; c++) {
+    for (usize row = 0; row < 3; row++) {
+      f64 expected = 0;
+      for (usize k = 0; k < 3; k++) {
+        expected += a[k][row] * b[c][k];
+      }
+      if (p[c][row] != expected || q[c][row] != a[c][row]) return false;
+      if (scaled[c][row] != a[c][row] || z[c][row] != a[c][row]) return false;
+      if (neg[c][row] != -a[c][row]) return false;
+    }
+    f64 expected = 0;
+    for (usize k = 0; k < 3; k++) {
+      expected += a[k][c] * x[k];
+    }
+    if (y[c] != expected) return false;
+  }
+  a *= b;
+  if (a[2][2] != p[2][2]) return false;
+  a[0][1] = 42;
+  if (a.columns[0].y != 42) return false;
+  return true;
+}
+
+bool verify_dmatrix4() {
+  DMatrix4 a = {{dvec4(1, 2, 3, 4), dvec4(5, 6, 7, 8), dvec4(9, 10, 11, 12), dvec4(13, 14, 15, 16)}};
+  DMatrix4 b = {{dvec4(3, 4, 6, 8), dvec4(3, 7, 9, 12), dvec4(4, 8, 13, 16), dvec4(5, 10, 15, 21)}};
+  DMatrix4 identity = dmatrix4_identity();
+  DMatrix4 p = a * b;
+  DMatrix4 q = identity * a;
+  DMatrix4 z = a + b - b;
+  DMatrix4 neg = -a;
+  DMatrix4 scaled = (f64)2 * a;
+  scaled /= (f64)2;
+  dvec4 x = dvec4(1, 2, 3, 4);
+  dvec4 y = a * x;
+  for (usize c = 0; c < 4; c++) {
+    for (usize row = 0; row < 4; row++) {
+      f64 expected = 0;
+      for (usize k = 0; k < 4; k++) {
+        expected += a[k][row] * b[c][k];
+      }
+      if (p[c][row] != expected || q[c][row] != a[c][row]) return false;
+      if (scaled[c][row] != a[c][row] || z[c][row] != a[c][row]) return false;
+      if (neg[c][row] != -a[c][row]) return false;
+    }
+    f64 expected = 0;
+    for (usize k = 0; k < 4; k++) {
+      expected += a[k][c] * x[k];
+    }
+    if (y[c] != expected) return false;
+  }
+  a *= b;
+  if (a[3][3] != p[3][3]) return false;
+  a[0][1] = 42;
+  if (a.columns[0].y != 42) return false;
+  return true;
+}
+
+bool verify() {
+  return verify_matrix2() &&
+    verify_matrix3() &&
+    verify_matrix4() &&
+    verify_dmatrix2() &&
+    verify_dmatrix3() &&
+    verify_dmatrix4();
+}
+const VERIFIED = verify();
+i64 main() {
+  if (!VERIFIED || !verify()) return 1;
+  Matrix4 m = matrix4_identity();
+  vec4* column = &m[2];
+  *column = vec4(42);
+  if (m[2].y != 42) return 2;
+  mat4 legacy = ortho_rh_zo(-1,1,-1,1,0,1);
+  if (legacy[0].x != 1) return 3;
+  print(42);
+  return 0;
+}

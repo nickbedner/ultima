@@ -89,7 +89,7 @@ test('include count and bytes are bounded; unsupported extensions are not read',
 test('providers register and return replacement ranges, hints, cached edits and cancellation', async()=>{
   const p={}, context={subscriptions:[]}, disposable=()=>({dispose(){}});
   class ObjectArgs {constructor(label,kind){Object.assign(this,{label,kind});}}
-  const vscode={languages:{registerHoverProvider:disposable,registerDefinitionProvider:disposable,registerCompletionItemProvider(l,provider,...triggers){assert.equal(l,'ultima');assert.deepEqual(triggers,['@','.','>']);p.completion=provider;return disposable();}, registerSignatureHelpProvider(l,provider,...triggers){assert.equal(l,'ultima');assert.deepEqual(triggers,['(',',']);p.signature=provider;return disposable();}},
+  const vscode={languages:{registerHoverProvider:disposable,registerDefinitionProvider:disposable,registerCompletionItemProvider(l,provider,...triggers){assert.equal(l,'ultima');assert.deepEqual(triggers,['@','.','>','"','/']);p.completion=provider;return disposable();}, registerSignatureHelpProvider(l,provider,...triggers){assert.equal(l,'ultima');assert.deepEqual(triggers,['(',',']);p.signature=provider;return disposable();}},
     CompletionItem:ObjectArgs, CompletionItemKind:{Function:1,TypeParameter:2,Text:3,Keyword:4}, Range:class{constructor(start,end){Object.assign(this,{start,end});}},SignatureHelp:class{},SignatureInformation:ObjectArgs,ParameterInformation:ObjectArgs,workspace:{isTrusted:false,textDocuments:[]}};
   register_assistance(vscode,context); assert.equal(context.subscriptions.length,4);
   let text='i32 add(i32 x, i32 y) {} i64 main(){ adxx', reads=0;

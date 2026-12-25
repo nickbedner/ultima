@@ -23,12 +23,14 @@ enum TypeKind {
   TYPE_VECTOR_BASE = 8192,
   // Keep all nominal IDs positive and representable by a signed 32-bit enum.
   // Enum IDs reserve five low bits for their native integer representation.
+  TYPE_DISTINCT_BASE = 0x10000000,
   TYPE_CALLBACK_BASE = 0x20000000,
   TYPE_ENUM_BASE = 0x40000000,
   TYPE_MEMORY_ORDER = TYPE_ENUM_BASE + TYPE_U8,
   TYPE_CPU_FEATURE = TYPE_ENUM_BASE + 32 + TYPE_U8
 };
 
+#define TYPE_DISTINCT_CAPACITY ((TYPE_CALLBACK_BASE - TYPE_DISTINCT_BASE) / 32)
 #define TYPE_CALLBACK_CAPACITY (TYPE_ENUM_BASE - TYPE_CALLBACK_BASE)
 #define TYPE_ENUM_CAPACITY ((INT32_MAX - TYPE_ENUM_BASE) / 32 + 1)
 #define TYPE_ENUM_BUILTINS 2
@@ -49,8 +51,17 @@ static inline b8 type_is_enum(enum TypeKind type) {
   return type >= TYPE_ENUM_BASE && (u32)type <= INT32_MAX;
 }
 
+// Distinct integer types encode representation separately from nominal identity.
+static inline enum TypeKind type_distinct(unsigned ordinal, enum TypeKind underlying) {
+  return (enum TypeKind)(TYPE_DISTINCT_BASE + ordinal * 32u + underlying);
+}
+
+static inline b8 type_is_distinct(enum TypeKind type) {
+  return type >= TYPE_DISTINCT_BASE && type < TYPE_CALLBACK_BASE;
+}
+
 static inline b8 type_is_vector(enum TypeKind type) {
-  return type >= TYPE_VECTOR_BASE && type < TYPE_CALLBACK_BASE;
+  return type >= TYPE_VECTOR_BASE && type < TYPE_DISTINCT_BASE;
 }
 
 static inline enum TypeKind type_vector_element(enum TypeKind type) {
@@ -138,6 +149,7 @@ static inline enum TypeKind type_mask(unsigned lanes) {
 }
 
 static inline enum TypeKind type_representation(enum TypeKind type) {
+  if (type_is_distinct(type)) return (enum TypeKind)((type - TYPE_DISTINCT_BASE) % 32);
   return type_is_enum(type) ? (enum TypeKind)((type - TYPE_ENUM_BASE) % 32) : type;
 }
 
@@ -187,6 +199,7 @@ static inline int type_width(enum TypeKind type) {
 static inline const char* type_name(enum TypeKind type) {
   if (type_is_callback(type)) return "callback";
   if (type_is_enum(type)) return "enum";
+  if (type_is_distinct(type)) return "distinct integer";
   if (type_is_mask(type)) return "mask";
   if (type_is_vector(type)) return "simd";
   switch (type) {

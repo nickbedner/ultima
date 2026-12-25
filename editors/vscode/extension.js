@@ -30,7 +30,7 @@ function count_braces(line) {
     if (c === '}') closing++;
   }
 
-  return { opening, closing };
+  return { opening, closing, unterminated: in_string };
 }
 
 function format_operators(line) {
@@ -137,61 +137,104 @@ function format_operators(line) {
   return result.trimEnd();
 }
 
-function format_ultima(source, newline) {
-  let depth = 0;
-  const result = [];
+// Explicit formatting and paste share one context-aware line engine. Only
+// horizontal whitespace outside literals is changed; no line breaks are edited.
+const MAX_FORMAT_SOURCE = 1024 * 1024;
+const MAX_FORMAT_LINES = 20000;
+const MAX_FORMAT_LINE = 16384;
+const MAX_FORMAT_DEPTH = 512;
 
-  for (const line of source.split(/\r?\n/)) {
-    const text = format_operators(line.trim());
+function formatting_options(options = {}, style = {}) {
+  const size = Number.isInteger(options.tabSize) && options.tabSize >= 1 && options.tabSize <= 32
+    ? options.tabSize : 2;
+  return {
+    indent: options.insertSpaces === false ? '\t' : ' '.repeat(size),
+    operators: style.spaceAroundOperators !== false,
+    trim: style.trimTrailingWhitespace !== false
+  };
+}
 
-    if (text === '') {
-      result.push('');
-      continue;
-    }
-
-    const leading_closings = (text.match(/^}+/) || [''])[0].length;
-    const line_depth = Math.max(0, depth - leading_closings);
-
-    result.push('  '.repeat(line_depth) + text);
-
-    const { opening, closing } = count_braces(text);
-    depth = Math.max(0, depth + opening - closing);
+function format_lines(source, selection, options, style, cancelled = () => false) {
+  if (typeof source !== 'string' || source.length > MAX_FORMAT_SOURCE || cancelled()) return [];
+  const lines = source.split(/\r\n|\n|\r/);
+  if (lines.length > MAX_FORMAT_LINES) return [];
+  const start = selection?.start ?? {line:0,character:0};
+  const end = selection?.end ?? {line:lines.length-1,character:lines.at(-1).length};
+  for (const pos of [start,end]) {
+    if (!Number.isInteger(pos.line) || !Number.isInteger(pos.character) || pos.line < 0 ||
+        pos.line >= lines.length || pos.character < 0 || pos.character > lines[pos.line].length) return [];
   }
+  if (start.line > end.line || (start.line === end.line && start.character >= end.character)) return [];
+  const settings = formatting_options(options,style);
+  let depth = 0, output = 0;
+  const changes = [];
+  const last = selection && end.character === 0 ? end.line - 1 : end.line;
+  for (let i = 0; i <= last; i++) {
+    if (cancelled()) return [];
+    const original = lines[i];
+    if (original.length > MAX_FORMAT_LINE) return [];
+    const braces = count_braces(original);
+    if (braces.unterminated) return []; // ambiguous context while typing
+    const leading = original.match(/^[ \t]*/)[0];
+    const trailing = original.match(/[ \t]*$/)[0];
+    const body = original.slice(leading.length,Math.max(leading.length,original.length-trailing.length));
+    const closings = (body.match(/^(?:}[ \t]*)+/)?.[0].match(/}/g) || []).length;
+    const lineDepth = Math.max(0,depth-closings);
+    depth = Math.max(0,depth+braces.opening-braces.closing);
+    if (depth > MAX_FORMAT_DEPTH || lineDepth > MAX_FORMAT_DEPTH) return [];
+    // Include boundary lines only when the unselected portions contain no code.
+    // An end at column zero is exclusive, including a blank line.
+    if (i < start.line || (i === start.line && start.character > leading.length) ||
+        (i === end.line && selection && (end.character === 0 || end.character < original.length-trailing.length))) continue;
+    let formatted = body ? settings.indent.repeat(lineDepth) +
+      (settings.operators ? format_operators(body) : body) : '';
+    if (!settings.trim) formatted += trailing;
+    if (formatted !== original) {
+      output += formatted.length;
+      if (output > 2 * MAX_FORMAT_SOURCE) return [];
+      changes.push({line:i,length:original.length,text:formatted});
+    }
+  }
+  return cancelled() ? [] : changes;
+}
 
-  return result.join(newline);
+function format_ultima(source, newline, options, style) {
+  const lines = source.split(/\r\n|\n|\r/);
+  for (const edit of format_lines(source,null,options,style)) lines[edit.line] = edit.text;
+  return lines.join(newline);
+}
+
+function register_formatting(vscode, context) {
+  function edits(document, selection, options, token) {
+    const cancelled = () => !!token?.isCancellationRequested;
+    if (cancelled() || document.lineCount > MAX_FORMAT_LINES) return [];
+    const version = document.version;
+    if (document.offsetAt(document.lineAt(document.lineCount-1).range.end) > MAX_FORMAT_SOURCE) return [];
+    const config = vscode.workspace.getConfiguration('ultima.format',document.uri);
+    const style = {
+      spaceAroundOperators:config.get('spaceAroundOperators',true),
+      trimTrailingWhitespace:config.get('trimTrailingWhitespace',true)
+    };
+    const changes = format_lines(document.getText(),selection,options,style,cancelled);
+    if (cancelled() || document.version !== version) return [];
+    return changes.map(e => vscode.TextEdit.replace(new vscode.Range(e.line,0,e.line,e.length),e.text));
+  }
+  context.subscriptions.push(vscode.languages.registerDocumentFormattingEditProvider('ultima',{
+    provideDocumentFormattingEdits(document,options,token) { return edits(document,null,options,token); }
+  }),vscode.languages.registerDocumentRangeFormattingEditProvider('ultima',{
+    provideDocumentRangeFormattingEdits(document,range,options,token) { return edits(document,range,options,token); }
+  }));
 }
 
 let languageClient;
 function activate(context) {
   const { create_checker } = require('./checker');
-  const provider = vscode.languages.registerDocumentFormattingEditProvider(
-    'ultima',
-    {
-      provideDocumentFormattingEdits(document) {
-        const original = document.getText();
-        const newline = document.eol === vscode.EndOfLine.CRLF
-          ? '\r\n' : '\n';
-
-        const formatted = format_ultima(original, newline);
-
-        if (original === formatted)
-          return [];
-
-        const range = new vscode.Range(
-          document.positionAt(0),
-          document.positionAt(original.length)
-        );
-
-        return [vscode.TextEdit.replace(range, formatted)];
-      }
-    }
-  );
-
-  context.subscriptions.push(provider);
+  register_formatting(vscode, context);
   require('./editing').register_editing(vscode, context);
   languageClient = require('./client/providers').createClient(vscode, context);
   require('./navigation').register_navigation(vscode, context, languageClient.route);
   require('./client/structure').register_structure(vscode, context, languageClient.session);
+  require('./documentation').register_documentation(vscode, context);
   require('./assistance').register_assistance(vscode, context, languageClient.route);
   require('./client/compiler-inlay').register_inlay(vscode, context, languageClient.session);
   require('./client/compiler-hierarchy').register_hierarchy(vscode, context, languageClient.session);
@@ -199,11 +242,14 @@ function activate(context) {
   require('./client/semantic').register_semantic(vscode, context, languageClient.session);
   require('./client/occurrences').register_occurrences(vscode, context, languageClient.session);
   require('./client/workspace').register_workspace(vscode, context, languageClient.session);
+  require('./client/include-fixes').register_include_fixes(vscode, context, languageClient.session);
+  require('./client/include-organization').register_include_organization(vscode, context);
   const refreshChecks = create_checker(vscode, context, languageClient.session.compilerQueries);
   require('./toolchain').register_toolchain(vscode, context, refreshChecks);
   require('./debugger').create_debugger(vscode, context);
   require('./build-run').register_build(vscode, context);
   require('./projects').register_projects(vscode, context);
+  require('./testing').register_testing(vscode, context);
 }
 
 async function deactivate() { await languageClient?.session.dispose(); languageClient = undefined; }

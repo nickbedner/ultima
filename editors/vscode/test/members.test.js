@@ -97,7 +97,7 @@ test('LSP triggers, unsaved headers, member completion, definition and hints', a
   const notify=(method,params)=>service.receive({jsonrpc:'2.0',method,params});
   const main=pathToFileURL(path.resolve('main.ult')).href, header=pathToFileURL(path.resolve('types.hult')).href;
   const init=await req('initialize',{capabilities:{},initializationOptions:{trustedIncludes:true}});
-  assert.deepEqual(init.result.capabilities.completionProvider.triggerCharacters,['@','.','>']);
+  assert.deepEqual(init.result.capabilities.completionProvider.triggerCharacters,['@','.','>','"','/']);
   const open=(uri,text)=>notify('textDocument/didOpen',{textDocument:{uri,text,version:1,languageId:'ultima'}});
   await open(header,base); const code='include "types.hult"; void f(Link p){ p->cell.flags; p->cell.set(1, 2); p->cell.va; }'; await open(main,code);
   const feature=(name,offset)=>req('textDocument/'+name,{textDocument:{uri:main},position:new Lines(code).position(offset)});

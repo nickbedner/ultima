@@ -2,7 +2,7 @@
   "name": "ultima-language",
   "displayName": "Ultima",
   "description": "Ultima systems programming language: syntax highlighting, IntelliSense, build, run and native debugging.",
-  "version": "0.32.0",
+  "version": "0.37.0",
   "main": "./extension.js",
   "activationEvents": [
     "onLanguage:ultima",
@@ -25,7 +25,9 @@
     "onCommand:ultima.selectCMakePreset",
     "onCommand:ultima.debugCMake",
     "onCommand:ultima.newProject",
-    "onCommand:ultima.openCompilerSettings"
+    "onCommand:ultima.openCompilerSettings",
+    "onCommand:ultima.generateDocumentation",
+    "onCommand:ultima.organizeIncludes"
   ],
   "engines": {
     "vscode": "^1.90.0"
@@ -119,6 +121,14 @@
       {
         "command": "ultima.openCompilerSettings",
         "title": "Ultima: Open Compiler Settings"
+      },
+      {
+        "command": "ultima.generateDocumentation",
+        "title": "Ultima: Generate Function Documentation"
+      },
+      {
+        "command": "ultima.organizeIncludes",
+        "title": "Ultima: Organize Includes (Remove Exact Repeats)"
       }
     ],
     "configuration": {
@@ -302,6 +312,72 @@
           "default": true,
           "scope": "resource",
           "description": "Show compiler-backed distinct caller counts scoped to open source snapshots. Also respects editor.codeLens."
+        },
+        "ultima.format.spaceAroundOperators": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Apply the existing Ultima operator spacing rules during document, selection and paste formatting."
+        },
+        "ultima.format.trimTrailingWhitespace": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Remove trailing spaces and tabs on formatted lines."
+        },
+        "ultima.diagnostics.duplicateIncludes": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Hint about exact repeated includes in the leading unconditional header block. Never removes includes automatically."
+        },
+        "ultima.testing.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Discover standalone *.test.ult executables in trusted local workspaces.",
+          "scope": "resource"
+        },
+        "ultima.testing.jobs": {
+          "type": "integer",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 64,
+          "description": "Maximum compiler workers per test build.",
+          "scope": "resource"
+        },
+        "ultima.testing.buildTimeout": {
+          "type": "integer",
+          "default": 60,
+          "minimum": 1,
+          "maximum": 600,
+          "description": "Test build timeout in seconds.",
+          "scope": "resource"
+        },
+        "ultima.testing.runTimeout": {
+          "type": "integer",
+          "default": 15,
+          "minimum": 1,
+          "maximum": 600,
+          "description": "Test execution timeout in seconds.",
+          "scope": "resource"
+        },
+        "ultima.testing.buildArgs": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "description": "Supported UltimaBuild options for standalone tests only.",
+          "scope": "resource"
+        },
+        "ultima.testing.args": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "description": "Literal command-line arguments for standalone tests.",
+          "scope": "resource"
         }
       }
     },
@@ -402,7 +478,8 @@
         "editor.semanticHighlighting.enabled": true,
         "editor.tabSize": 2,
         "editor.insertSpaces": true,
-        "editor.formatOnType": true
+        "editor.formatOnType": true,
+        "editor.formatOnPaste": true
       }
     },
     "keybindings": [
@@ -514,7 +591,7 @@
     "language server"
   ],
   "scripts": {
-    "test": "node --test test/discovery.test.js test/manifest.test.js test/trust.test.js test/navigation.test.js test/assistance.test.js test/references.test.js test/lsp.test.js test/client.test.js test/semantic.test.js test/occurrences.test.js test/build-run.test.js test/toolchain.test.js test/workspace.test.js test/performance.test.js test/members.test.js test/cmake.test.js test/e2e-runner.test.js test/projects.test.js test/compiler-queries.test.js test/compiler-session.test.js test/compiler-diagnostics.test.js test/compiler-inlay.test.js test/compiler-hierarchy.test.js test/compiler-codelens.test.js test/structure.test.js test/editing.test.js",
+    "test": "node --test test/discovery.test.js test/manifest.test.js test/trust.test.js test/navigation.test.js test/assistance.test.js test/references.test.js test/lsp.test.js test/client.test.js test/semantic.test.js test/occurrences.test.js test/build-run.test.js test/toolchain.test.js test/workspace.test.js test/performance.test.js test/members.test.js test/cmake.test.js test/e2e-runner.test.js test/projects.test.js test/compiler-queries.test.js test/compiler-session.test.js test/compiler-diagnostics.test.js test/compiler-inlay.test.js test/compiler-hierarchy.test.js test/compiler-codelens.test.js test/structure.test.js test/editing.test.js test/formatting.test.js test/documentation.test.js test/includes.test.js test/include-organization.test.js test/testing.test.js",
     "package": "python tools/release.py package",
     "language-server": "node server/main.js",
     "release:check": "python tools/release.py check",
@@ -523,7 +600,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Syntax highlighting, snippets, formatting, document navigation and current-file semantic highlighting, suggestions, hover and definitions work in Restricted Mode; included-header language assistance, native compiler checks and debug launches require trust. Build and run tasks also require trust. Managed compiler downloads require trust. Workspace symbol search is limited to open documents in Restricted Mode."
+      "description": "Syntax highlighting, snippets, formatting, document navigation and current-file semantic highlighting, suggestions, hover and definitions work in Restricted Mode; included-header language assistance, native compiler checks and debug launches require trust. Build and run tasks also require trust. Managed compiler downloads require trust. Workspace symbol search is limited to open documents in Restricted Mode. Test discovery and execution require trust."
     },
     "virtualWorkspaces": {
       "supported": "limited",

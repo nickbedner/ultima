@@ -3,6 +3,7 @@
 const fs = require('node:fs/promises');
 const { constants } = require('node:fs');
 const path = require('node:path');
+const { documentation_text, parameter_documentation, signature_documentation } = require('./documentation');
 const { tokenize, index_document, resolve_include, declared_type } = require('./navigation');
 
 const TYPES = 'i8 i16 i32 i64 u8 u16 u32 u64 usize isize r32 r64 f32 f64 char str bool void simd mask'.split(' ');
@@ -470,7 +471,7 @@ function register_assistance(vscode, context, route = (_method, provider) => pro
       });
     }
   })));
-  context.subscriptions.push(vscode.languages.registerCompletionItemProvider('ultima', route('completion', {
+  const completion = route('completion', {
     async provideCompletionItems(doc, position, token) {
       const loaded = await load(doc, token, 'completion', position);
       if (!loaded) return [];
@@ -480,13 +481,38 @@ function register_assistance(vscode, context, route = (_method, provider) => pro
       return completion_candidates(a, offset, headers).map((s, i) => {
         const item = new vscode.CompletionItem(s.name, vscode.CompletionItemKind[s.kind] ?? vscode.CompletionItemKind.Text);
         item.detail = s.signature || s.detail;
+        const documentation = documentation_text(s);
+        if (documentation) item.documentation = documentation;
         if (s.signature && s.detail.includes('[conditional]')) item.detail += ' [conditional]';
         item.sortText = String(i).padStart(6, '0');
         item.range = new vscode.Range(doc.positionAt(start), doc.positionAt(end));
         return item;
       });
     }
-  }), '@', '.', '>'));
+  });
+  // Path suggestions are independent of native semantic capability negotiation.
+  const { include_context, path_candidates } = require('./includes');
+  context.subscriptions.push(vscode.languages.registerCompletionItemProvider('ultima', {
+    async provideCompletionItems(doc, position, token, trigger) {
+      // Ordinary identifier completion stays on the server fast path.
+      if (doc.lineAt && !doc.lineAt(position.line).text.slice(0, position.character).includes('"'))
+        return completion.provideCompletionItems(doc, position, token, trigger);
+      const a = current(doc, token), offset = doc.offsetAt(position);
+      const include = include_context(a, offset);
+      if (!include) return completion.provideCompletionItems(doc, position, token, trigger);
+      const version = doc.version;
+      const roots = (vscode.workspace.workspaceFolders || []).filter(f => f.uri.scheme === 'file').map(f => f.uri.fsPath);
+      const items = await path_candidates(include, doc.uri.scheme === 'file' ? doc.uri.fsPath : null, roots,
+        vscode.workspace.isTrusted === true, cancelled(token));
+      if (cancelled(token)() || version !== doc.version || !vscode.workspace.isTrusted) return [];
+      return items.map((s,i) => {
+        const item = new vscode.CompletionItem(s.text, vscode.CompletionItemKind[s.kind]);
+        item.range = new vscode.Range(doc.positionAt(include.start), doc.positionAt(include.end));
+        item.insertText = s.text; item.sortText = String(i).padStart(6,'0');
+        return item;
+      });
+    }
+  }, '@', '.', '>', '"', '/'));
   context.subscriptions.push(vscode.languages.registerSignatureHelpProvider('ultima', route('signatureHelp', {
     async provideSignatureHelp(doc, position, token) {
       const loaded = await load(doc, token, 'signature', position);
@@ -495,8 +521,8 @@ function register_assistance(vscode, context, route = (_method, provider) => pro
       if (!call || !call.signatures.length) return undefined;
       const help = new vscode.SignatureHelp();
       help.signatures = call.signatures.map(s => {
-        const info = new vscode.SignatureInformation(s.signature, s.detail.includes('[conditional]') ? 'Conditional declaration; not evaluated.' : undefined);
-        info.parameters = s.parameters.map(p => new vscode.ParameterInformation(p.label));
+        const info = new vscode.SignatureInformation(s.signature, signature_documentation(s));
+        info.parameters = s.parameters.map(p => new vscode.ParameterInformation(p.label, parameter_documentation(s, p)));
         info.activeParameter = Math.min(call.argument, Math.max(0, info.parameters.length - 1));
         return info;
       });

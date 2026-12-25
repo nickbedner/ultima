@@ -1,0 +1,18 @@
+// Optional game-math names. These are ordinary transparent aliases of core SIMD.
+// Include once per unit, either directly or through math.hult.
+
+alias simd f32[2] vec2;
+alias simd f32[3] vec3;
+alias simd f32[4] vec4;
+
+alias simd f64[2] dvec2;
+alias simd f64[3] dvec3;
+alias simd f64[4] dvec4;
+
+alias simd i32[2] ivec2;
+alias simd i32[3] ivec3;
+alias simd i32[4] ivec4;
+
+alias simd u32[2] uvec2;
+alias simd u32[3] uvec3;
+alias simd u32[4] uvec4;

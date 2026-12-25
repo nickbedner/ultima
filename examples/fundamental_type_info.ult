@@ -1,0 +1,40 @@
+alias simd f32[3] Position;
+alias i32[16] Row;
+alias Row* RowPointer;
+alias i32*[4] PointerArray;
+struct Pair alias Pair { i32 x, y; }
+struct Other alias Other { i32 x, y; }
+alias Pair PairAlias;
+union Number alias Number { i32 i; f32 f; }
+enum State : u8 { IDLE, ACTIVE }
+enum OtherState : u8 { IDLE, ACTIVE }
+alias State StateAlias;
+
+bool verify() {
+  if (!is_integer(i32) || !is_integer(usize) || is_integer(bool) || is_integer(State)) return false;
+  if (!is_float(f32) || is_float(f32[4]) || is_integer(i32*)) return false;
+  if (!is_bool(bool) || is_bool(mask[4]) || !is_simd(Position) || is_simd(mask[4])) return false;
+  if (!is_mask(mask[8]) || is_mask(simd i32[8])) return false;
+  if (lane_count(Position) != 3 || lane_count(mask[64]) != 64) return false;
+  if (!is_pointer(RowPointer) || !is_pointer(void*) || is_pointer(PointerArray)) return false;
+  if (!is_array(PointerArray) || !is_array(i32[2][3]) || is_array(RowPointer)) return false;
+  if (!is_struct(Pair) || is_struct(Pair*) || is_struct(Number) || !is_union(Number)) return false;
+  if (!is_enum(State) || is_enum(u8) || field_count(Pair) != 2 || field_count(Number) != 2) return false;
+  if (!same_type(Position, simd f32[3]) || !same_type(vec3, Position)) return false;
+  if (!same_type(Row, i32[16]) || !same_type(RowPointer, i32[16]*)) return false;
+  if (!same_type(PointerArray, i32*[4]) || same_type(i32[4]*, i32*[4])) return false;
+  if (same_type(i32[2][3], i32[3][2]) || same_type(i32*, i32**)) return false;
+  if (!same_type(PairAlias, struct Pair) || same_type(Pair, Other)) return false;
+  if (!same_type(StateAlias, State) || same_type(State, OtherState) || same_type(State, u8)) return false;
+  if (!same_type(void, void) || is_integer(void)) return false;
+  return true;
+}
+const VERIFIED = verify();
+const SELECTED = lane_count(Position);
+global bool INTEGER = is_integer(i32);
+global usize LANES = lane_count(mask[8]);
+i64 main() {
+  if (!VERIFIED || !verify() || SELECTED != 3 || !INTEGER || LANES != 8) return 1;
+  print(42);
+  return 0;
+}

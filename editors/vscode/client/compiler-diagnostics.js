@@ -20,6 +20,9 @@ function validateDiagnostics(result, request, { canonicalUri, validRange, cleanR
   for (const d of result) {
     if (!rangeOK(d?.range, root) || !['error','warning','information','hint'].includes(d.severity) ||
         !bounded(d.message, 8192, true) || (d.code !== undefined && !bounded(d.code, 128, true))) return undefined;
+    const tags = d.tags;
+    if (tags !== undefined && (!Array.isArray(tags) || tags.length > 2 ||
+        tags.some(t => !['unnecessary','deprecated'].includes(t)) || new Set(tags).size !== tags.length)) return undefined;
     const related = d.relatedInformation === undefined ? [] : d.relatedInformation;
     const fixes = d.fixes === undefined ? [] : d.fixes;
     if (!Array.isArray(related) || related.length > 16 || !Array.isArray(fixes) || fixes.length > 8) return undefined;
@@ -45,7 +48,7 @@ function validateDiagnostics(result, request, { canonicalUri, validRange, cleanR
       cleanFixes.push({ title: fix.title, edits });
     }
     clean.push({ range: cleanRange(d.range), severity: d.severity, message: d.message,
-      ...(d.code !== undefined ? { code: d.code } : {}), relatedInformation, fixes: cleanFixes });
+      ...(d.code !== undefined ? { code: d.code } : {}), relatedInformation, fixes: cleanFixes, ...(tags !== undefined ? { tags: [...tags] } : {}) });
   }
   return clean;
 }
@@ -57,6 +60,7 @@ function toDiagnostic(vscode, item) {
   const d = new vscode.Diagnostic(range(vscode, item.range), item.message, vscode.DiagnosticSeverity[severity]);
   d.source = 'Ultima';
   if (item.code !== undefined) d.code = item.code;
+  if (item.tags?.length) d.tags = item.tags.map(t => t === 'unnecessary' ? vscode.DiagnosticTag.Unnecessary : vscode.DiagnosticTag.Deprecated);
   d.relatedInformation = item.relatedInformation.map(r => new vscode.DiagnosticRelatedInformation(
     new vscode.Location(vscode.Uri.parse(r.uri, true), range(vscode, r.range)), r.message));
   return d;

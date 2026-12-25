@@ -38,7 +38,7 @@ async function run() {
   await vscode.window.showTextDocument(main);
   assert.equal(main.languageId,'ultima'); assert.equal(header.languageId,'ultima');
   const commands = await vscode.commands.getCommands(true);
-  for (const id of ['ultima.restartLanguageServer','ultima.build','ultima.run','ultima.debugCurrentFile','ultima.debugCMake','ultima.checkCurrentFile','ultima.newProject','ultima.openCompilerSettings']) assert.ok(commands.includes(id),id);
+  for (const id of ['ultima.restartLanguageServer','ultima.build','ultima.run','ultima.debugCurrentFile','ultima.debugCMake','ultima.checkCurrentFile','ultima.newProject','ultima.openCompilerSettings','ultima.generateDocumentation']) assert.ok(commands.includes(id),id);
   assert.ok(ext.packageJSON.contributes.debuggers.some(d=>d.type==='ultima'));
   console.log('PASS activation, language associations, build and debugger command registration');
 
@@ -50,11 +50,16 @@ async function run() {
   const add = position(main,'add(x');
   const completion = await command('vscode.executeCompletionItemProvider',uri,position(main,'add(x',2));
   assert.ok(completion?.items.some(s=>label(s)==='add'));
+  const addItem = completion.items.find(s=>label(s)==='add');
+  assert.match(String(addItem.documentation?.value??addItem.documentation),/Adds values/);
   const hints = await command('vscode.executeSignatureHelpProvider',uri,position(main,'add(x,',6));
   assert.equal(hints?.activeParameter,1);
   assert.ok(hints?.signatures.some(s=>s.label.includes('add')));
+  const paramDoc = hints.signatures.find(s=>s.label.includes('add')).parameters[1].documentation;
+  assert.match(String(paramDoc?.value??paramDoc),/Second value/);
   const hover = await command('vscode.executeHoverProvider',uri,add);
   assert.ok(hover?.some(h=>h.contents.some(c=>String(c.value??c).includes('add'))));
+  assert.ok(hover?.some(h=>h.contents.some(c=>String(c.value??c).includes('Adds values'))));
   const defs = await command('vscode.executeDefinitionProvider',uri,add);
   assert.ok(defs?.some(d=>(d.uri??d.targetUri).toString()===header.uri.toString()));
   console.log('PASS Outline, includes, completion, signature help, hover and definition');
@@ -79,6 +84,17 @@ async function run() {
   await eventually('server after restart',()=>command('vscode.provideDocumentSemanticTokens',uri),r=>r?.data?.length>0);
   assert.ok((await command('vscode.executeDefinitionProvider',uri,fresh))?.some(d=>(d.uri??d.targetUri).toString()===header.uri.toString()));
   console.log('PASS unsaved edits, incremental synchronization and language server restart');
+  const headerEditor = await vscode.window.showTextDocument(header);
+  const freshPosition = position(header,'fresh_header_probe');
+  headerEditor.selection = new vscode.Selection(freshPosition,freshPosition);
+  await command('ultima.generateDocumentation');
+  assert.match(header.getText(),/Describe fresh_header_probe/);
+  const documented = header.getText();
+  const newPosition = position(header,'fresh_header_probe();');
+  headerEditor.selection = new vscode.Selection(newPosition,newPosition);
+  await command('ultima.generateDocumentation');
+  assert.equal(header.getText(),documented);
+  console.log('PASS documentation generation and duplicate protection');
 
   const rename = await open('rename.ult');
   const edit = await command('vscode.executeDocumentRenameProvider',rename.uri,position(rename,'x=1'),'value');
@@ -89,7 +105,14 @@ async function run() {
   assert.ok(format?.length); const workspaceEdit = new vscode.WorkspaceEdit();
   workspaceEdit.set(rename.uri,format); assert.ok(await vscode.workspace.applyEdit(workspaceEdit));
   assert.match(rename.getText(),/value = 1; return value \+ 2;/);
-  console.log('PASS safe rename, Unicode positions and formatter');
+  const rangeDoc = await vscode.workspace.openTextDocument({language:'ultima',content:'i32 f(){\ni32 x=1;\nreturn x+2;\n}'});
+  const rangeEdits = await command('vscode.executeFormatRangeProvider',rangeDoc.uri,new vscode.Range(1,0,2,0),{tabSize:4,insertSpaces:true});
+  assert.ok(rangeEdits?.length && rangeEdits.every(e=>e.range.start.line===1 && e.range.end.line===1));
+  const rangeEdit = new vscode.WorkspaceEdit(); rangeEdit.set(rangeDoc.uri,rangeEdits);
+  assert.ok(await vscode.workspace.applyEdit(rangeEdit));
+  assert.equal(rangeDoc.lineAt(1).text,'    i32 x = 1;');
+  assert.equal(rangeDoc.lineAt(2).text,'return x+2;');
+  console.log('PASS safe rename, Unicode positions and document/range formatter');
 
   const mode = process.env.ULTIMA_E2E_DIAGNOSTICS;
   if (mode !== 'skip') {

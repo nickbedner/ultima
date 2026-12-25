@@ -24,6 +24,7 @@ function converters(vscode) {
     completion: value => (value || []).map(s => {
       const item = new vscode.CompletionItem(s.label, s.kind - 1);
       item.detail = s.detail; item.sortText = s.sortText;
+      if (s.documentation) item.documentation = markdown(s.documentation);
       if (s.textEdit) { item.range = range(s.textEdit.range); item.insertText = s.textEdit.newText; }
       return item;
     }),

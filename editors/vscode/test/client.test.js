@@ -34,7 +34,7 @@ test('real client synchronizes all seven features, open edits, close and process
     await writeFile(headerPath, 'i32 disk(i32 x);');
     const text = 'include "header.hult"; i64 main(){ fresh(1); }';
     const main = h.doc(path.join(dir, 'main.ult'), text);
-    const header = h.doc(headerPath, 'i32 fresh(i32 a);');
+    const header = h.doc(headerPath, '/// Fresh result.\n/// @param a Input.\ni32 fresh(i32 a);');
     const request = (method, position) => session.feature(method, main, position);
     const [symbols, links, hover, definition, completion, signature, semantic] = await Promise.all([
       request('documentSymbol'), request('documentLink'), request('hover', pos(text, 'fresh')),
@@ -45,13 +45,16 @@ test('real client synchronizes all seven features, open edits, close and process
     assert.match(hover.result.contents.value, /i32 fresh\(i32 a\)/);
     assert.equal(definition.result[0].uri, pathToFileURL(headerPath).href);
     assert.ok(completion.result.some(s => s.label === 'fresh'));
+    assert.match(hover.result.contents.value, /Fresh result/);
+    assert.match(completion.result.find(s=>s.label==='fresh').documentation.value,/Fresh result/);
+    assert.equal(signature.result.signatures[0].parameters[0].documentation.value,'Input.');
     assert.equal(signature.result.signatures[0].label, 'i32 fresh(i32 a)');
     const { legend } = require('../semantic');
     const hasFresh = result => { let column=0; for (let i=0; i<result.data.length; i+=5) { column+=result.data[i+1]; if (column===text.indexOf('fresh') && legend.tokenTypes[result.data[i+3]]==='function') return true; } return false; };
     assert.ok(hasFresh(semantic.result));
-    h.edit(header, 'i32 updated(i32 a);');
+    h.edit(header, '/// Updated result.\ni32 updated(i32 a);');
     assert.ok(!hasFresh((await request('semanticTokens/full')).result));
-    assert.ok((await request('completion', pos(text, 'fresh'))).result.some(s => s.label === 'updated'));
+    assert.match((await request('completion', pos(text, 'fresh'))).result.find(s => s.label === 'updated').documentation.value,/Updated result/);
     h.close(header);
     assert.ok((await request('completion', pos(text, 'fresh'))).result.some(s => s.label === 'disk'));
     const child = session.connection.child; const closed = once(child, 'close');

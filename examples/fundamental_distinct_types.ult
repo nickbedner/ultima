@@ -1,0 +1,40 @@
+typedef u32 TextureID;
+typedef u32 MeshID;
+typedef i16 Delta;
+alias TextureID TextureAlias;
+alias u32 RawID;
+struct Resource alias Resource { TextureID texture; MeshID mesh; }
+
+TextureID identity(TextureID id) { return id; }
+i32 classify(TextureID id) { return 1; }
+i32 classify(MeshID id) { return 2; }
+i32 classify(u32 id) { return 3; }
+
+bool verify() {
+  TextureID a = (TextureID)42;
+  TextureAlias b = identity(a);
+  MeshID m = (MeshID)42;
+  Delta d = (Delta)-7;
+  Resource r = {b, m};
+  TextureID[2] ids = {a, b};
+  if (!is_distinct(TextureID) || is_distinct(u32) || is_distinct(TextureID*) || is_integer(TextureID) || is_enum(TextureID)) return false;
+  if (!same_type(TextureID, TextureAlias) || same_type(TextureID, MeshID) || same_type(TextureID, RawID)) return false;
+  if (same_type(TextureID*, MeshID*) || same_type(TextureID[2], MeshID[2])) return false;
+  if (a != b || r.texture != ids[1] || (u32)r.mesh != 42 || (i64)d != -7) return false;
+  if (classify(a) != 1 || classify(m) != 2 || classify((u32)42) != 3) return false;
+  return true;
+}
+const VERIFIED = verify();
+const TextureID INVALID = (TextureID)0;
+global MeshID GLOBAL_ID = @comptime ((MeshID)12);
+i64 main() {
+  if (!VERIFIED || !verify()) return 1;
+  if (size(TextureID) != size(u32) || alignment(TextureID) != alignment(u32)) return 2;
+  if (size(TextureID[2]) != size(u32[2])) return 3;
+  TextureID id = INVALID;
+  TextureID* ptr = &id;
+  *ptr = (TextureID)9;
+  if ((u32)id != 9 || (u32)GLOBAL_ID != 12) return 4;
+  print(42);
+  return 0;
+}

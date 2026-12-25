@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.37.0
+
+- Discover standalone `*.test.ult` programs in the VS Code Testing panel.
+- Build and run isolated test executables with output, timeouts and native debug launch.
+
+## 0.36.0
+
+- Flag exact repeated unconditional leading includes and offer explicit cleanup while preserving header order.
+- Accept native diagnostic tags for compiler-confirmed unnecessary or deprecated code.
+
+## 0.35.0
+
+- Complete relative header paths inside include strings.
+- Suggest indexed workspace headers for supported unresolved-name diagnostics.
+
+## 0.34.0
+
+- Display standalone triple-slash documentation in hover, completion and signature help.
+- Add a conservative function documentation generation command.
+
+## 0.33.0
+
+- Add context-aware selection and paste formatting with conservative boundary handling.
+- Honor editor indentation options, with configurable operator spacing and trailing whitespace.
+- Preserve line endings and limit formatting work for large or ambiguous source.
+
 ## 0.32.0
 
 - Add whitespace-only closing-delimiter on-type formatting, context-aware auto-closing and standalone comment continuation.

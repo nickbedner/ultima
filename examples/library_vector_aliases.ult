@@ -1,0 +1,55 @@
+// Existing programs can introduce the library after a legacy type use.
+vec3 legacy(vec3 p) { return p + vec3(1); }
+include "../lib/vector_aliases.hult";
+include "../lib/math.hult";
+include "../lib/vector_aliases.hult";
+
+bool verify() {
+  if (!same_type(vec2, simd f32[2])) return false;
+  vec2 v_vec2 = vec2(2);
+  if (v_vec2[1] != 2) return false;
+  if (!same_type(vec3, simd f32[3])) return false;
+  vec3 v_vec3 = vec3(2);
+  if (v_vec3[2] != 2) return false;
+  if (!same_type(vec4, simd f32[4])) return false;
+  vec4 v_vec4 = vec4(2);
+  if (v_vec4[3] != 2) return false;
+  if (!same_type(dvec2, simd f64[2])) return false;
+  dvec2 v_dvec2 = dvec2(2);
+  if (v_dvec2[1] != 2) return false;
+  if (!same_type(dvec3, simd f64[3])) return false;
+  dvec3 v_dvec3 = dvec3(2);
+  if (v_dvec3[2] != 2) return false;
+  if (!same_type(dvec4, simd f64[4])) return false;
+  dvec4 v_dvec4 = dvec4(2);
+  if (v_dvec4[3] != 2) return false;
+  if (!same_type(ivec2, simd i32[2])) return false;
+  ivec2 v_ivec2 = ivec2(2);
+  if (v_ivec2[1] != 2) return false;
+  if (!same_type(ivec3, simd i32[3])) return false;
+  ivec3 v_ivec3 = ivec3(2);
+  if (v_ivec3[2] != 2) return false;
+  if (!same_type(ivec4, simd i32[4])) return false;
+  ivec4 v_ivec4 = ivec4(2);
+  if (v_ivec4[3] != 2) return false;
+  if (!same_type(uvec2, simd u32[2])) return false;
+  uvec2 v_uvec2 = uvec2(2);
+  if (v_uvec2[1] != 2) return false;
+  if (!same_type(uvec3, simd u32[3])) return false;
+  uvec3 v_uvec3 = uvec3(2);
+  if (v_uvec3[2] != 2) return false;
+  if (!same_type(uvec4, simd u32[4])) return false;
+  uvec4 v_uvec4 = uvec4(2);
+  if (v_uvec4[3] != 2) return false;
+  simd f32[3] a = legacy(vec3(2));
+  vec3 b = a + vec3(1,2,3);
+  return b.x == 4.0 && b.y == 5.0 && b.z == 6.0;
+}
+const VERIFIED = verify();
+i64 main() {
+  if (!VERIFIED || !verify()) return 1;
+  mat4 projection = ortho_rh_zo(-1,1,-1,1,0,1);
+  if (projection[0].x != 1.0) return 2;
+  print(42);
+  return 0;
+}

@@ -128,6 +128,7 @@ void parser_init(struct Parser* p, const char* source) {
   };
   p->enums = &order_type;
   p->enum_count = 0;
+  p->distinct_count = 0;
   p->builtin_enums = &order_type;
   p->type_names = NULL;
   p->type_aliases = NULL;
@@ -374,6 +375,7 @@ internal i64 parse_alias_extent(struct Parser* p, i64 shape, b8 parameter, struc
 internal i64 parse_array_length(struct Parser* p, b8 parameter, struct Ast** bound);
 internal i64 parse_multi_array_suffix(struct Parser* p, i64 shape, struct Ast* bound);
 internal i64 parse_array_pointer_suffix(struct Parser* p, i64 shape, struct Ast* bound);
+internal i64 parse_pointer_array_suffix(struct Parser* p, i64 pointer_shape);
 
 // Look past a balanced bracket expression without consuming parser tokens.
 internal enum TokenKind after_brackets(struct Lexer look) {
@@ -753,11 +755,65 @@ static struct Ast* parse_switch(struct Parser* p, struct SourceSpan start_span, 
   return node;
 }
 
+internal enum TypeInfoKind type_info_kind(struct Token token) {
+  if (token_is_name(token, "is_integer")) return TYPE_INFO_INTEGER;
+  if (token_is_name(token, "is_float")) return TYPE_INFO_FLOAT;
+  if (token_is_name(token, "is_bool")) return TYPE_INFO_BOOL;
+  if (token_is_name(token, "is_simd")) return TYPE_INFO_SIMD;
+  if (token_is_name(token, "is_mask")) return TYPE_INFO_MASK;
+  if (token_is_name(token, "is_pointer")) return TYPE_INFO_POINTER;
+  if (token_is_name(token, "is_array")) return TYPE_INFO_ARRAY;
+  if (token_is_name(token, "is_struct")) return TYPE_INFO_STRUCT;
+  if (token_is_name(token, "is_union")) return TYPE_INFO_UNION;
+  if (token_is_name(token, "is_enum")) return TYPE_INFO_ENUM;
+  if (token_is_name(token, "is_distinct")) return TYPE_INFO_DISTINCT;
+  if (token_is_name(token, "lane_count")) return TYPE_INFO_LANES;
+  if (token_is_name(token, "field_count")) return TYPE_INFO_FIELDS;
+  if (token_is_name(token, "same_type")) return TYPE_INFO_SAME;
+  return TYPE_INFO_NONE;
+}
+
+internal void parse_type_info_operand(struct Parser* p, struct Ast* node) {
+  i64 base;
+  node->type_expr.type = parse_shaped_reference(p, &node->type_expr.struct_name,
+      &node->type_expr.tagged, &base);
+  i64 shape = parse_pointer_array_suffix(p, parse_alias_extent(p, base, FALSE, NULL));
+  shape = parse_multi_array_suffix(p, shape, NULL);
+  node->type_expr.shape = parse_array_pointer_suffix(p, shape, NULL);
+  if (node->type_expr.type == TYPE_VOID && node->type_expr.shape > 0 &&
+      !shape_is_pointer_array(node->type_expr.shape))
+    error(p, "void cannot be an array element");
+}
+
 static struct Ast* parse_primary(struct Parser* p) {
   struct Ast* node;
   struct SourceSpan start_span = p->current.span;
 
   if (match(p, TOK_SWITCH)) return parse_postfix(p, parse_switch(p, start_span, TRUE));
+
+  enum TypeInfoKind info = type_info_kind(p->current);
+  if (info != TYPE_INFO_NONE) {
+    struct Lexer look = p->lexer;
+    if (next_token(&look).kind == TOK_LPAREN) {
+      advance(p);
+      expect(p, TOK_LPAREN, "Expected '(' before type query");
+      node = parser_node(p);
+      node->kind = AST_TYPE_INFO;
+      node->span = start_span;
+      node->type_expr.offset_index = info;
+      parse_type_info_operand(p, node);
+      if (info == TYPE_INFO_SAME) {
+        expect(p, TOK_COMMA, "Expected ',' between types");
+        struct Ast* rhs = parser_node(p);
+        rhs->kind = AST_TYPE_INFO;
+        rhs->span = p->current.span;
+        parse_type_info_operand(p, rhs);
+        node->type_expr.operand = rhs;
+      }
+      expect(p, TOK_RPAREN, "Expected ')' after type query");
+      return node;
+    }
+  }
 
   if (named_call_start(p, "layout_size") || named_call_start(p, "layout_alignment")) {
     node = parser_node(p);
@@ -1648,7 +1704,8 @@ internal i64 parse_pointer_array_suffix(struct Parser* p, i64 pointer_shape) {
 
 internal void parse_alias_definition(struct Parser* p) {
   struct SourceSpan span = p->current.span;
-  expect(p, TOK_ALIAS, "Expected alias");
+  b8 distinct = token_is_name(p->current, "typedef");
+  advance(p);
   char* record_name;
   b8 tagged;
   i64 base;
@@ -1656,6 +1713,13 @@ internal void parse_alias_definition(struct Parser* p) {
   i64 shape = parse_pointer_array_suffix(p, parse_alias_extent(p, base, FALSE, NULL));
   shape = parse_multi_array_suffix(p, shape, NULL);
   shape = parse_array_pointer_suffix(p, shape, NULL);
+  if (distinct) {
+    if (shape || !type_is_integer(type))
+      error(p, "typedef requires an unshaped integer representation");
+    if (p->distinct_count >= TYPE_DISTINCT_CAPACITY)
+      error(p, "Distinct type ID range exhausted");
+    type = type_distinct(p->distinct_count++, type);
+  }
   if (type == TYPE_VOID && shape > 0 && !shape_is_pointer_array(shape))
     error(p, "void cannot be an array element");
   if (type == TYPE_STRUCT) {
@@ -1671,7 +1735,7 @@ internal void parse_alias_definition(struct Parser* p) {
     tagged = def->is_union ? AGGREGATE_UNION : AGGREGATE_STRUCT;
   }
   if (p->current.kind != TOK_IDENT) error(p, "Expected alias name");
-  if (parser_enum(p, p->current) || token_is_name(p->current, "print") ||
+  if (parser_enum(p, p->current) || type_info_kind(p->current) != TYPE_INFO_NONE || token_is_name(p->current, "typedef") || token_is_name(p->current, "print") ||
       token_is_name(p->current, "size") || token_is_name(p->current, "alignment") ||
       token_is_name(p->current, "offset") || token_is_name(p->current, "align") ||
       token_is_name(p->current, "layout_size") || token_is_name(p->current, "layout_alignment") ||
@@ -1681,7 +1745,13 @@ internal void parse_alias_definition(struct Parser* p) {
       token_is_name(p->current, "soa") || token_is_name(p->current, "aosoa") ||
       token_is_name(p->current, "aosoa_components")) error(p, "Duplicate or reserved type alias name");
   char* name = token_identifier(p, p->current);
-  parser_shadow_game_alias(p, name);
+  // A source declaration of the exact legacy SIMD type is compatible with
+  // earlier uses. A different type must still precede any legacy type use.
+  enum TypeKind legacy = type_game_vector_alias(name, strlen(name));
+  if (!shape && legacy != TYPE_INVALID && type == legacy)
+    p->game_alias_shadowed |= parser_game_alias_bit(legacy);
+  else
+    parser_shadow_game_alias(p, name);
   advance(p);
   expect(p, TOK_SEMI, "Expected ';' after alias declaration");
   struct TypeAlias* alias = parser_array_alloc(p, 1, sizeof(*alias));
@@ -2990,6 +3060,8 @@ static struct Ast* parse_function(struct Parser* p, char* owner) {
 
   if (p->current.kind != TOK_IDENT)
     error(p, "Expected function name");
+  if (type_info_kind(p->current) != TYPE_INFO_NONE)
+    error(p, "Reserved type information function name");
   if (token_is_name(p->current, "size") || token_is_name(p->current, "alignment") ||
       token_is_name(p->current, "offset") || token_is_name(p->current, "align"))
     error(p, "Reserved layout function name");
@@ -3407,7 +3479,7 @@ internal void parse_enum_definition(struct Parser* p) {
   expect(p, TOK_ENUM, "Expected enum");
   if (p->current.kind != TOK_IDENT) error(p, "Expected enum name");
   if (parser_enum(p, p->current) || parser_callback(p, p->current) ||
-      token_is_name(p->current, "print") || token_is_name(p->current, "target") ||
+      type_info_kind(p->current) != TYPE_INFO_NONE || token_is_name(p->current, "print") || token_is_name(p->current, "target") ||
       token_is_name(p->current, "size") || token_is_name(p->current, "alignment") ||
       token_is_name(p->current, "offset") || token_is_name(p->current, "align") ||
       token_is_name(p->current, "callback") || token_is_name(p->current, "include"))
@@ -3485,7 +3557,8 @@ internal void parse_callback_type(struct Parser* p) {
   if (base && (!shape_is_pointer(base) || shape_is_array_pointer(base))) error(p, "Unsupported callback alias shape");
   sig->function.return_shape = base ? base : shape_pointer(depth);
   if (p->current.kind != TOK_IDENT) error(p, "Expected callback type name");
-  if (parser_callback(p, p->current) || parser_enum(p, p->current) || token_is_name(p->current, "print") ||
+  if (parser_callback(p, p->current) || parser_enum(p, p->current) ||
+      type_info_kind(p->current) != TYPE_INFO_NONE || token_is_name(p->current, "print") ||
       token_is_name(p->current, "size") || token_is_name(p->current, "alignment") ||
       token_is_name(p->current, "offset") || token_is_name(p->current, "align") ||
       token_is_name(p->current, "callback")) error(p, "Duplicate or reserved callback type name");
@@ -3808,7 +3881,7 @@ struct Ast* parse_program(struct Parser* p) {
       continue;
     }
     if (token_is_name(p->current, "include")) { include_file(p, &seen, &frames); continue; }
-    if (p->current.kind == TOK_ALIAS) { parse_alias_definition(p); continue; }
+    if (p->current.kind == TOK_ALIAS || token_is_name(p->current, "typedef")) { parse_alias_definition(p); continue; }
     if (token_is_name(p->current, "callback")) { parse_callback_type(p); continue; }
     if (p->current.kind == TOK_ENUM) { parse_enum_definition(p); continue; }
     if (p->current.kind == TOK_CONST) {

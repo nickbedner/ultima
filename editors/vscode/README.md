@@ -25,7 +25,7 @@ handles opening-bracket indentation and bracket-pair splitting; a local on-type
 provider aligns a line-leading `}`, `)` or `]` to the matching opening line.
 It changes only leading spaces/tabs, does not reformat expressions, and skips
 ambiguous, mismatched or oversized prefixes (256 Ki UTF-16 units, 512 nested
-openers). The existing explicit Format Document command is unchanged.
+openers). Explicit document and selection formatting use the options below.
 
 Brackets and quotes auto-close outside strings and comments. Enter continues
 nonempty standalone `//` or `///` comments; an empty comment or trailing inline
@@ -33,6 +33,40 @@ comment is not continued. An opening bracket followed by a trailing comment
 also indents the next line. These features work without a compiler or server,
 including in Restricted Mode. Disable on-type alignment with
 `"[ultima]": { "editor.formatOnType": false }` in VS Code settings.
+
+## Formatting conventions
+
+**Format Document**, **Format Selection** and format-on-paste share the same
+brace-aware formatter. Paste formatting defaults to enabled for Ultima; set
+`"[ultima]": { "editor.formatOnPaste": false }` to disable it. Selection/paste
+formatting uses preceding source to establish indentation. It skips a boundary
+line if the unselected portion contains code; an end at column zero is
+exclusive. Leading/trailing whitespace on eligible boundary lines may change.
+No newline is inserted, removed or converted by formatting. Incomplete quoted
+literals in the scanned prefix cause formatting to be skipped conservatively.
+
+Formatting honors the tab size and insert-spaces options supplied by VS Code,
+including detected indentation and settings applied by an EditorConfig
+integration. Ultima does not parse `.editorconfig` itself. For example:
+
+```json
+{
+  "[ultima]": {
+    "editor.tabSize": 4,
+    "editor.insertSpaces": true,
+    "editor.formatOnPaste": true
+  },
+  "ultima.format.spaceAroundOperators": true,
+  "ultima.format.trimTrailingWhitespace": true
+}
+```
+
+The two Ultima settings apply to document, range and paste formatting, not
+on-type closing-delimiter alignment. The formatter retains its existing
+syntax-based operator spacing and brace-based indentation, and does not
+reflow expressions. Work is bounded to 1 Mi UTF-16 units, 20,000 lines,
+16,384 units per scanned line, 512 brace levels and 2 Mi units of replacement text. Formatting is local,
+works in Restricted Mode and requires no compiler or language server.
 
 ## Structural navigation
 
@@ -895,3 +929,88 @@ source locations. The extension never runs compiler-provided commands.
 `ultima.intellisense.codeLens.callers` both default to true; VS Code's
 `editor.codeLens` controls overall visibility. Unsupported compilers produce no
 native lenses; ordinary reference navigation remains available.
+
+## Documentation comments
+
+Use contiguous standalone `///` lines immediately above a declaration. Plain text, `@param name description`, and `@return` (or `@returns`) are supported. Documentation appears in syntax-based hover, completion and signature help, including trusted included headers. Native compiler responses retain priority when enabled. Documentation is not interpreted as executable or trusted Markdown.
+
+```ultima
+/// Adds two values.
+/// @param a First value.
+/// @param b Second value.
+/// @return Their sum.
+i32 add(i32 a, i32 b) { return a + b; }
+```
+
+Place the cursor in a supported function or method declaration and run **Ultima: Generate Function Documentation**. The command inserts editable placeholders and refuses existing documentation, ambiguous declarations or unsupported parameter shapes. Comments are associated with their own declaration; prototype comments are not automatically merged with definitions.
+
+### Include assistance
+
+Inside a quoted `include` path, type a forward slash or request completion to
+see matching directories and `.hult` files relative to the including source.
+Suggestions only scan trusted local workspace directories (or the containing
+directory for a loose file), skip symlinks and use bounded directory reads.
+For exact `unknown identifier` and `unknown function` diagnostics, Quick Fix
+can suggest matching top-level declarations from indexed headers in the same
+workspace folder. Suggestions are syntax-based, not proof that a header will
+resolve an error; choose a candidate explicitly. Existing includes, known
+local names, conditional declarations and internal declarations are excluded
+where the bounded index can identify them. The action rechecks the header and
+document version before inserting one include at the start of the file.
+No automatic source edits, system header discovery, or compiler changes.
+
+### Include cleanup and unnecessary code
+
+Exact repeated standalone `.hult` includes in the leading unconditional header
+block receive a hint and an explicit Quick Fix. Ultima's parser tracks file
+identity and includes a file once per translation unit. **Ultima: Organize
+Includes (Remove Exact Repeats)** previews the count and asks for confirmation
+before removing repeated lines. It never sorts includes, removes first
+occurrences, normalizes paths, touches conditional includes, or runs on save.
+The scan stops at the first non-simple directive and is limited to 256 Ki UTF-16
+units and 512 directives. Disable hints with `ultima.diagnostics.duplicateIncludes`.
+Native diagnostics may additionally tag compiler-confirmed unnecessary or
+deprecated code (including unused includes and dead code). Those require the
+experimental compiler protocol; no syntax-only unused-symbol guesses or
+automatic unused-header removal are performed.
+
+## Testing panel
+
+Create a saved file named `math.test.ult` in a trusted local workspace:
+
+```c
+i64 main() {
+  i64 sum = 2 + 2;
+  if (sum != 4) {
+    return 1;
+  }
+  return 0;
+}
+```
+
+Open the VS Code Testing view to discover, run or debug it. Each file is a
+standalone executable with its own `main`; this is an editor convention, not a
+new language attribute or compiler test framework. Exit code zero passes,
+nonzero or timeout fails, and compilation errors are reported separately.
+This does not discover the compiler repository's CTest registrations or
+compare expected stdout. Test output is available in the Testing view.
+
+Tests use the existing compiler and UltimaBuild discovery, but not the
+application's build sources, CMake target, output or arguments. Configure
+`ultima.testing.buildArgs`, `ultima.testing.args`, `ultima.testing.jobs`
+(default 4), `ultima.testing.buildTimeout` (60 seconds), and
+`ultima.testing.runTimeout` (15 seconds) independently. Tests run sequentially
+from the owning workspace root, are built in unique temporary directories,
+and require saving dirty files before launch. The controller discovers at most
+512 files across local roots, excludes common generated directories, and
+refreshes on file creation/deletion or explicit refresh. Set
+`ultima.testing.enabled` to false to disable discovery for a folder.
+
+Debug one test at a time with Microsoft C/C++ on Windows or CodeLLDB on Linux.
+Debug builds on macOS are not supported by the current compiler integration.
+Debugger launches are not scored as pass/fail; run the test normally for a
+result. Debug executables are retained until session termination. Interrupted
+editor sessions may leave temporary files. Process cancellation terminates the
+POSIX process group; on Windows only the direct process is guaranteed to stop.
+Output capture is capped at 128 KiB per process. No shell or interactive stdin
+is used. No test runs automatically on discovery.

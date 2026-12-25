@@ -32,6 +32,7 @@ struct Parser {
   int callback_count;
   struct EnumDef* enums;
   int enum_count;
+  unsigned distinct_count;
   struct EnumDef* builtin_enums;
   struct ParserTypeName* type_names;
   struct TypeAlias* type_aliases;

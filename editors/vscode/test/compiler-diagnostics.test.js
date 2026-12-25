@@ -85,3 +85,12 @@ test('checker publishes native diagnostics, clears them and discards canceled na
     await until(()=>latest?.length===0);release([item]);await new Promise(r=>setTimeout(r,20));assert.deepEqual(latest,[]);
   } finally {for(const d of context.subscriptions)d.dispose();}
 });
+
+test('native dead-code and deprecated tags are bounded, optional and mapped to VS Code',()=>{
+  const tags=['unnecessary','deprecated'];
+  assert.deepEqual(validate([{...item,tags}])[0].tags,tags);
+  for(const invalid of [['unnecessary','unnecessary'],['unknown'],null,'unnecessary',[1]]) assert.equal(validate([{...item,tags:invalid}]),undefined);
+  const vscode={Range:class{},Diagnostic:class{},DiagnosticSeverity:{Warning:1},DiagnosticTag:{Unnecessary:1,Deprecated:2}};
+  assert.deepEqual(toDiagnostic(vscode,{...item,tags,relatedInformation:[]}).tags,[1,2]);
+  assert.equal(toDiagnostic(vscode,{...item,relatedInformation:[]}).tags,undefined);
+});

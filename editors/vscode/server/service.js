@@ -7,6 +7,7 @@ const { symbol_reference, hover_text } = require('../references');
 const { select, scan, rename_plan, key } = require('../occurrences');
 const manifest = require('../package.json');
 const { folding_ranges, selection_ranges, MAX_POSITIONS } = require('../structure');
+const { include_context, path_candidates } = require('../includes');
 const { WorkspaceIndex, rootsFrom } = require('./workspace');
 const { legend, semantic_tokens, encode_tokens } = require('../semantic');
 
@@ -20,6 +21,8 @@ const stale = () => new RpcError(-32801, 'Document content modified');
 const cancellation = () => new RpcError(-32800, 'Request cancelled');
 const validId = id => typeof id === 'string' || Number.isSafeInteger(id);
 const validDocument = d => d && typeof d.uri === 'string' && Number.isSafeInteger(d.version);
+const { documentation_text, parameter_documentation, signature_documentation } = require('../documentation');
+const plain = value => value ? { kind: 'plaintext', value } : undefined;
 const escapeText = text => text.replace(/[\\`*_{}\[\]()<>#+\-.!|&]/g, '\\$&');
 function markdown(entries) {
   return entries.map(entry => {
@@ -95,7 +98,7 @@ class Service {
         positionEncoding: 'utf-16', textDocumentSync: { openClose: true, change: 2 },
         workspaceSymbolProvider: true, workspace: { workspaceFolders: { supported: true, changeNotifications: true } },
         documentSymbolProvider: true, foldingRangeProvider: true, selectionRangeProvider: true, documentLinkProvider: { resolveProvider: false },
-        completionProvider: { triggerCharacters: ['@', '.', '>'] }, signatureHelpProvider: { triggerCharacters: ['(', ','] },
+        completionProvider: { triggerCharacters: ['@', '.', '>', '"', '/'] }, signatureHelpProvider: { triggerCharacters: ['(', ','] },
         hoverProvider: true, definitionProvider: true, referencesProvider: true, documentHighlightProvider: true, renameProvider: { prepareProvider: true },
         semanticTokensProvider: { legend, full: true, range: false }
       } }); return;
@@ -169,6 +172,13 @@ class Service {
     }
     const offset = doc.lines.offset(p.position);
     if (offset === null) throw invalid();
+    if (method === 'textDocument/completion') {
+      const include = include_context(a, offset);
+      if (include) return (await path_candidates(include, doc.filename, this.workspace.roots, this.trusted, cancelled)).map((s,i) => ({
+        label: s.text, kind: completions[s.kind], sortText: String(i).padStart(6,'0'),
+        textEdit: {range: range(include.start,include.end), newText:s.text}
+      }));
+    }
     if (in_trivia(a, offset, method !== 'textDocument/signatureHelp')) return array ? [] : null;
     if (method === 'textDocument/prepareRename' || method === 'textDocument/rename') {
       if (method === 'textDocument/rename' && typeof p.newName !== 'string') throw invalid();
@@ -186,14 +196,14 @@ class Service {
       const end = offset + (/^\w+/.exec(a.source.slice(offset))?.[0].length || 0);
       return completion_candidates(a, offset, headers).map((s, i) => ({ label: s.name, kind: completions[s.kind] || 1,
         detail: s.signature ? s.signature + (s.detail.includes('[conditional]') ? ' [conditional]' : '') : s.detail,
-        sortText: String(i).padStart(6, '0'), textEdit: { range: range(start, end), newText: s.name } }));
+        documentation: plain(documentation_text(s)), sortText: String(i).padStart(6, '0'), textEdit: { range: range(start, end), newText: s.name } }));
     }
     if (method === 'textDocument/signatureHelp') {
       const call = call_context(a, offset, headers);
       if (!call?.signatures.length) return null;
-      const signatures = call.signatures.map(s => ({ label: s.signature, parameters: s.parameters.map(p => ({ label: p.label })),
+      const signatures = call.signatures.map(s => ({ label: s.signature, parameters: s.parameters.map(p => ({ label: p.label, documentation: plain(parameter_documentation(s, p)) })),
         ...(s.parameters.length ? { activeParameter: Math.min(call.argument, s.parameters.length - 1) } : {}),
-        ...(s.detail.includes('[conditional]') ? { documentation: 'Conditional declaration; not evaluated.' } : {}) }));
+        documentation: plain(signature_documentation(s)) }));
       const activeSignature = Math.max(0, signatures.findIndex(s => s.parameters.length > call.argument));
       return { signatures, activeSignature, activeParameter: signatures[activeSignature].activeParameter ?? 0 };
     }

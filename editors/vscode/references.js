@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('node:path');
+const { documentation_text } = require('./documentation');
 const { member_operator, create_member_resolver, visible_locals, cursor_path, context_symbols, TYPES, KEYWORDS, ATTRIBUTES, BUILTINS } = require('./assistance');
 const identifier = t => !!t && /^[A-Za-z_][A-Za-z_0-9]*$/.test(t.text);
 const conditional = s => s.detail.includes('[conditional]');
@@ -91,6 +92,8 @@ function hover_text(found) {
     if (!code) code = s.detail ? s.name + ' — ' + s.detail : s.name;
     out.push({ code, text: (header ? path.basename(header.filename) : 'Current file') + ' · ' + s.kind +
       (conditional(s) ? ' · Conditional declaration (not evaluated)' : '') + (s.declaration ? ' · Prototype' : '') });
+    const documentation = documentation_text(s);
+    if (documentation) out.push({ text: documentation });
   }
   if (found.targets.length > 8) out.push({ text: `${found.targets.length - 8} more candidates; Go to Definition lists them.` });
   if (found.targets.length > 1) out.push({ text: 'Multiple syntax candidates; not resolved by the compiler.' });

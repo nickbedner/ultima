@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 VSCE = '@vscode/vsce@4.1.1'
 FILES = (
     'package.json', 'README.md', 'CHANGELOG.md', 'IDE-PROTOCOL.md', 'LICENSE', 'media/icon.png',
-    'media/getting-started.md', 'projects.js', 'extension.js', 'editing.js', 'checker.js', 'diagnostics.js', 'debugger.js', 'navigation.js',
-    'structure.js', 'client/structure.js', 'assistance.js', 'references.js', 'semantic.js', 'occurrences.js', 'build-run.js', 'cmake.js', 'toolchain.js',
+    'media/getting-started.md', 'projects.js', 'testing.js', 'extension.js', 'editing.js', 'checker.js', 'diagnostics.js', 'debugger.js', 'navigation.js',
+    'structure.js', 'client/structure.js', 'assistance.js', 'documentation.js', 'includes.js', 'client/include-fixes.js', 'client/include-organization.js', 'references.js', 'semantic.js', 'occurrences.js', 'build-run.js', 'cmake.js', 'toolchain.js',
     'language-configuration.json', 'syntaxes/ultima.tmLanguage.json', 'snippets/ultima.json',
     'client/connection.js', 'client/compiler-queries.js', 'client/compiler-diagnostics.js', 'client/compiler-inlay.js', 'client/compiler-hierarchy.js', 'client/compiler-codelens.js', 'client/compiler-session.js', 'client/session.js', 'client/providers.js', 'client/semantic.js',
     'cmake/Ultima.cmake', 'cmake/UltimaCompile.cmake',

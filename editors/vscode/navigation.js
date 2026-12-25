@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('node:path');
+const { read_documentation } = require('./documentation');
 
 // A tolerant, syntax-only index. Offsets are UTF-16, as required by VS Code.
 // Delimiter groups keep expressions and function bodies out of declaration scans.
@@ -96,7 +97,8 @@ function index_document(source, cancelled = () => false, pretokenized = null) {
   if (!tokens || cancelled()) return { symbols: [], includes: [] };
   const make = (name, kind, first, last, detail = '', children = []) => ({
     name: name.text, kind, detail, start: first.start, end: last.end,
-    selectionStart: name.start, selectionEnd: name.end, children
+    selectionStart: name.start, selectionEnd: name.end, children,
+    documentation: read_documentation(source, first.start)
   });
   const compact = (first, last) => first && last
     ? source.slice(first.start, Math.min(last.end, first.start + 240)).replace(/\s+/g, ' ').trim() : '';

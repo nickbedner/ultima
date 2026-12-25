@@ -3,6 +3,8 @@
 // and explicit handedness and normalized-device-coordinate depth ranges.
 // All functions have internal linkage; no external math object is required.
 
+include "vector_aliases.hult";
+
 internal mat4 ultima_math_ortho_f32(f32 left, f32 right, f32 bottom, f32 top,
     f32 near_distance, f32 far_distance, f32 direction,
     f32 near_depth, f32 far_depth) @nodiscard {

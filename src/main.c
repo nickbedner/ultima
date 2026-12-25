@@ -946,7 +946,7 @@ internal LLVMMetadataRef codegen_debug_type(struct Codegen* cg, enum TypeKind ty
       pointer_bits, bytes * 8);
   }
   if (type != TYPE_STRUCT)
-    return compiler_debug_type(&cg->debug, type, shape, borrowed, pointer_bits);
+    return compiler_debug_type(&cg->debug, type_representation(type), shape, borrowed, pointer_bits);
   struct CodegenStruct* def = structs_resolve(cg, name, tagged);
   LLVMMetadataRef base = def ? (def->debug_forward ? def->debug_forward : def->debug_type) : NULL;
   return compiler_debug_shape(&cg->debug, base, FALSE, shape, borrowed, pointer_bits);
@@ -1244,7 +1244,7 @@ internal enum TypeKind infer_expr_type(struct Codegen* cg, struct Ast* expr) {
         if (expr->binary.op == BIN_EQUAL || expr->binary.op == BIN_NOT_EQUAL) {
           if ((left == TYPE_BOOL && right == TYPE_BOOL) ||
               (left == TYPE_CHAR && right == TYPE_CHAR) ||
-              (type_is_enum(left) && left == right) ||
+              ((type_is_enum(left) || type_is_distinct(left)) && left == right) ||
               (type_is_numeric(left) && type_is_numeric(right)))
             return TYPE_BOOL;
 
@@ -2675,7 +2675,7 @@ internal LLVMValueRef codegen_expr(struct Codegen* cg, struct Ast* expr,
             operand_type = TYPE_BOOL;
           else if (left_type == TYPE_CHAR && right_type == TYPE_CHAR)
             operand_type = TYPE_CHAR;
-          else if (type_is_enum(left_type) && left_type == right_type)
+          else if ((type_is_enum(left_type) || type_is_distinct(left_type)) && left_type == right_type)
             operand_type = left_type;
           else if (type_is_numeric(left_type) && type_is_numeric(right_type))
             operand_type = numeric_common_operand_type(

@@ -3630,6 +3630,62 @@ internal b8 sem_check_type_query(struct Semantic* sem, struct Ast* expr) {
   return TRUE;
 }
 
+// Resolve only a type spelling, never evaluate an object or a function call.
+internal b8 sem_type_info_operand(struct Semantic* sem, struct Ast* expr,
+                                    struct StructDef** def) {
+  *def = NULL;
+  if (expr->type_expr.type == TYPE_STRUCT) {
+    *def = sem_resolve_struct(sem, expr->type_expr.struct_name, expr->type_expr.tagged);
+    if (!*def) return FALSE;
+  }
+  return sem_check_array_size(sem, expr->type_expr.type,
+      *def ? (*def)->name : NULL, expr->type_expr.shape);
+}
+
+internal b8 sem_fold_type_info(struct Semantic* sem, struct Ast* expr) {
+  struct StructDef* def;
+  if (!sem_type_info_operand(sem, expr, &def)) return FALSE;
+  enum TypeKind type = expr->type_expr.type;
+  i64 shape = expr->type_expr.shape;
+  enum TypeKind result = TYPE_BOOL;
+  u64 bits = 0;
+  switch (expr->type_expr.offset_index) {
+    case TYPE_INFO_INTEGER: bits = !shape && type_is_integer(type); break;
+    case TYPE_INFO_FLOAT: bits = !shape && type_is_float(type); break;
+    case TYPE_INFO_BOOL: bits = !shape && type == TYPE_BOOL; break;
+    case TYPE_INFO_SIMD: bits = !shape && type_is_vector(type) && !type_is_mask(type); break;
+    case TYPE_INFO_MASK: bits = !shape && type_is_mask(type); break;
+    case TYPE_INFO_POINTER: bits = shape_is_pointer(shape); break;
+    case TYPE_INFO_ARRAY: bits = shape > 0; break;
+    case TYPE_INFO_STRUCT: bits = !shape && def && !def->is_union; break;
+    case TYPE_INFO_UNION: bits = !shape && def && def->is_union; break;
+    case TYPE_INFO_ENUM: bits = !shape && type_is_enum(type); break;
+    case TYPE_INFO_DISTINCT: bits = !shape && type_is_distinct(type); break;
+    case TYPE_INFO_LANES:
+      if (shape || !type_is_vector(type))
+        return sem_fail(sem, "lane_count requires a SIMD or mask type");
+      result = TYPE_USIZE; bits = type_vector_lanes(type); break;
+    case TYPE_INFO_FIELDS:
+      if (shape || !def || struct_is_native_matrix(def) || struct_is_any_view(def) || struct_is_split_layout(def))
+        return sem_fail(sem, "field_count requires an ordinary struct or union type");
+      result = TYPE_USIZE; bits = (u64)def->field_count; break;
+    case TYPE_INFO_SAME: {
+      struct Ast* rhs = expr->type_expr.operand;
+      struct StructDef* other;
+      if (!sem_type_info_operand(sem, rhs, &other)) return FALSE;
+      bits = type == rhs->type_expr.type && shape == rhs->type_expr.shape && def == other;
+      break;
+    }
+    default: return sem_fail(sem, "unknown type information query");
+  }
+  // Existing constant representation handles both runtime contexts and comptime.
+  expr->kind = AST_COMPTIME_VALUE;
+  expr->comptime.operand = NULL;
+  expr->comptime.type = result;
+  expr->comptime.bits = bits;
+  return TRUE;
+}
+
 // Bitcasts deliberately exclude masks, enums, pointers and aggregate storage.
 // Numeric scalar and vector types have no padding bits in LLVM's value type.
 internal unsigned bitcast_width(enum TypeKind type) {
@@ -3662,7 +3718,7 @@ internal b8 sem_check_cast(struct Semantic* sem, struct Ast* expr) {
   struct Ast* operand = expr->type_expr.operand;
   enum TypeKind target = expr->type_expr.type;
   i64 shape = expr->type_expr.shape;
-  if (shape > 0 || (!shape && !type_is_numeric(target) && !type_is_enum(target) && !type_is_vector(target)))
+  if (shape > 0 || (!shape && !type_is_numeric(target) && !type_is_enum(target) && !type_is_distinct(target) && !type_is_vector(target)))
     return sem_fail(sem, "cast target must be a numeric type or raw pointer");
   if (target == TYPE_STRUCT && !sem_resolve_struct(sem,
       expr->type_expr.struct_name, expr->type_expr.tagged)) return FALSE;
@@ -3707,6 +3763,11 @@ internal b8 sem_check_cast(struct Semantic* sem, struct Ast* expr) {
   }
   if (type_is_vector(source))
     return sem_fail(sem, "vector-to-scalar cast requires explicit lane selection");
+  if (type_is_distinct(source) || type_is_distinct(target)) {
+    if (source == target || (type_is_distinct(source) && type_is_integer(target)) ||
+        (type_is_integer(source) && type_is_distinct(target))) return TRUE;
+    return sem_fail(sem, "distinct type cast requires an integer or the same distinct type");
+  }
   if (type_is_enum(source) || type_is_enum(target)) {
     if (source == target || (type_is_enum(source) && type_is_integer(target)) ||
         (type_is_integer(source) && type_is_enum(target))) return TRUE;
@@ -4377,6 +4438,7 @@ internal b8 ct_validate(struct Semantic* sem, struct Ast* expr) {
       // Check all arms in semantic analysis; validate the selected value when
       // evaluating it, so unused branches have no compile-time side effects.
       return ct_validate(sem, expr->switch_stmt.selector);
+    case AST_TYPE_INFO: return sem_fold_type_info(sem, expr);
     case AST_INT: case AST_FLOAT: case AST_BOOL: case AST_CHAR: case AST_COMPTIME_VALUE:
       return TRUE;
     case AST_STRUCT_LITERAL:
@@ -4455,7 +4517,7 @@ internal b8 ct_validate(struct Semantic* sem, struct Ast* expr) {
     case AST_CAST:
       if (expr->type_expr.reinterpret_bits)
         return sem_check_bitcast(sem, expr) && ct_validate(sem, expr->type_expr.operand);
-      if (expr->type_expr.shape || (!type_is_numeric(expr->type_expr.type) && !type_is_enum(expr->type_expr.type) && !type_is_vector(expr->type_expr.type)))
+      if (expr->type_expr.shape || (!type_is_numeric(expr->type_expr.type) && !type_is_enum(expr->type_expr.type) && !type_is_distinct(expr->type_expr.type) && !type_is_vector(expr->type_expr.type)))
         return sem_fail(sem, "comptime currently supports only numeric casts");
       return ct_validate(sem, expr->type_expr.operand);
     case AST_UNARY:
@@ -4902,6 +4964,9 @@ internal b8 ct_eval(struct Semantic* sem, struct Ast* expr, enum TypeKind expect
       return ct_call(sem, expr, expected, out);
     case AST_BOOL: bits = expr->bool_value; break;
     case AST_CHAR: bits = expr->char_value; break;
+    case AST_TYPE_INFO:
+      if (!sem_fold_type_info(sem, expr)) return FALSE;
+      return ct_convert_value(sem, expr->comptime.bits, expr->comptime.type, expected, out);
     case AST_COMPTIME_VALUE:
       return ct_convert_value(sem, expr->comptime.bits, expr->comptime.type, expected, out);
     case AST_CAST:
@@ -4941,7 +5006,7 @@ internal b8 ct_eval(struct Semantic* sem, struct Ast* expr, enum TypeKind expect
       }
       if (sem_comparison(op)) {
         if (!sem_infer_expr(sem, left, &left_type) || !sem_infer_expr(sem, right, &right_type)) return FALSE;
-        actual = left_type == right_type && (left_type == TYPE_BOOL || left_type == TYPE_CHAR || type_is_enum(left_type))
+        actual = left_type == right_type && (left_type == TYPE_BOOL || left_type == TYPE_CHAR || type_is_enum(left_type) || type_is_distinct(left_type))
           ? left_type : numeric_common_operand_type(left, left_type, right, right_type);
       } else if (binary_is_bitwise(op) && !sem_infer_expr(sem, expr, &actual)) return FALSE;
       right_type = actual;
@@ -7225,7 +7290,7 @@ internal b8 sem_infer_binary_values(struct Semantic* sem, struct Ast* expr,
     if (expr->binary.op == BIN_EQUAL || expr->binary.op == BIN_NOT_EQUAL) {
       if (!((left == TYPE_BOOL && right == TYPE_BOOL) ||
             (left == TYPE_CHAR && right == TYPE_CHAR) ||
-            (type_is_enum(left) && left == right) ||
+            ((type_is_enum(left) || type_is_distinct(left)) && left == right) ||
             (type_is_numeric(left) && type_is_numeric(right))))
         return sem_fail(sem, "incompatible types in equality comparison");
     } else if (!type_is_numeric(left) || !type_is_numeric(right)) {
@@ -7285,6 +7350,10 @@ internal b8 sem_infer_expr(struct Semantic* sem, struct Ast* expr,
     case AST_STRUCT_LITERAL:
       if (!type_is_vector(expr->struct_literal.vector_type)) return sem_fail(sem, "aggregate literal requires an explicit type");
       *result = expr->struct_literal.vector_type; return TRUE;
+    case AST_TYPE_INFO:
+      if (!sem_fold_type_info(sem, expr)) return FALSE;
+      *result = expr->comptime.type;
+      return TRUE;
     case AST_COMPTIME_VALUE:
       *result = expr->comptime.type;
       return TRUE;
@@ -7501,6 +7570,7 @@ internal b8 sem_check_expr(struct Semantic* sem, struct Ast* expr,
   switch (expr->kind) {
     case AST_CALLBACK_EQUAL:
       return expected == TYPE_BOOL || sem_fail(sem, "cannot implicitly convert bool to integer");
+    case AST_TYPE_INFO:
     case AST_COMPTIME:
     case AST_COMPTIME_VALUE:
     case AST_LAYOUT_SIZE: case AST_LAYOUT_ALIGNMENT:
@@ -7672,7 +7742,7 @@ internal b8 sem_check_expr(struct Semantic* sem, struct Ast* expr,
             operands = TYPE_BOOL;
           else if (left == TYPE_CHAR && right == TYPE_CHAR)
             operands = TYPE_CHAR;
-          else if (type_is_enum(left) && left == right)
+          else if ((type_is_enum(left) || type_is_distinct(left)) && left == right)
             operands = left;
           else if (type_is_numeric(left) && type_is_numeric(right))
             operands = numeric_common_operand_type(expr->binary.left, left,
@@ -8901,6 +8971,7 @@ internal struct Ast* prefix_ast(struct CompilerArena* allocations, struct Ast* s
     case AST_BINARY: CHILD(binary.left); CHILD(binary.right); break;
     case AST_COMPTIME: CHILD(comptime.operand); break;
     case AST_LAYOUT_SIZE: case AST_LAYOUT_ALIGNMENT:
+    case AST_TYPE_INFO:
     case AST_SIZE: case AST_ALIGNMENT: case AST_OFFSET: case AST_CAST:
       CHILD(type_expr.operand); CHILD(type_expr.length_expr); break;
     case AST_FIELD: CHILD(field.base); break;

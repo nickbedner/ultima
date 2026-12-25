@@ -44,7 +44,7 @@ test('language configuration prevents auto-closing in literals and comments', ()
   for (const pair of config.autoClosingPairs) assert.deepEqual(pair.notIn,['string','comment']);
   assert.equal(config.comments.lineComment,'//');assert.equal(config.comments.blockComment,undefined);
   assert.ok(config.autoCloseBefore.includes(';'));assert.ok(!config.autoCloseBefore.includes('a'));
-  assert.deepEqual(manifest.contributes.configurationDefaults['[ultima]'],{'editor.semanticHighlighting.enabled':true,'editor.tabSize':2,'editor.insertSpaces':true,'editor.formatOnType':true});
+  assert.deepEqual(manifest.contributes.configurationDefaults['[ultima]'],{'editor.semanticHighlighting.enabled':true,'editor.tabSize':2,'editor.insertSpaces':true,'editor.formatOnType':true,'editor.formatOnPaste':true});
 });
 test('Enter rules continue nonempty standalone comments and indent after an opener with trailing comment', () => {
   const action=(before,after='')=>config.onEnterRules.find(r=>new RegExp(r.beforeText).test(before)&&(!r.afterText||new RegExp(r.afterText).test(after)))?.action;

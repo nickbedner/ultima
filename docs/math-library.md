@@ -20,6 +20,60 @@ not a module namespace or package resolver. Copy the header into your
 project or use an appropriate relative path. Names must not collide with
 other declarations in the same unit. No function overloading is required.
 
+## Vector names
+
+`lib/vector_aliases.hult` contains all twelve ordinary transparent aliases:
+`vec2`/`vec3`/`vec4`, `dvec2`/`dvec3`/`dvec4`, `ivec2`/`ivec3`/`ivec4`,
+and `uvec2`/`uvec3`/`uvec4`. Include that header for the names alone, or
+`math.hult` for the names and math functions. For example:
+
+```ultima
+include "lib/vector_aliases.hult";
+vec3 advance(vec3 position, simd f32[3] velocity, f32 dt) {
+  return position + velocity * dt;
+}
+```
+
+The aliases have exactly the type identity, operators, ABI, and storage of
+`simd T[N]`. No wrapper or allocation is involved. The compiler's old
+built-in names still work without a header during the migration. Including
+these exact aliases after an earlier use of a built-in vector type is safe;
+a declaration of a different type cannot retroactively replace that type.
+Do not separately redeclare names already supplied by the header.
+
+## Source-defined matrices
+
+The optional `lib/matrix_types.hult` header defines `Matrix2`, `Matrix3`,
+`Matrix4` and `DMatrix2`, `DMatrix3`, `DMatrix4` as ordinary structures.
+The respective scalar types are `f32` and `f64`. Each contains one inline
+array of SIMD columns, designated with `@index`. `m[c][r]` selects column
+`c`, row `r`. Multiplication uses column vectors: `a * b` applies `b` first.
+
+```ultima
+include "lib/matrix_types.hult";
+
+Matrix4 world = matrix4_identity();
+world[3] = vec4(10, 0, 0, 1);
+vec4 position = world * vec4(1, 2, 3, 1);
+```
+
+The example statements belong inside a function. Identity functions are
+named `matrix2_identity`, `matrix3_identity`, `matrix4_identity`, and
+`dmatrix2_identity`, `dmatrix3_identity`, `dmatrix4_identity`. Matrix addition,
+subtraction, negation, matrix/vector and matrix/matrix multiplication,
+symmetric scalar multiplication and scalar division are defined in source.
+Compound assignments derive from these operators. Indexing uses the ordinary
+inline array bounds and addressability rules. Negation scales by -1 because
+core floating-point SIMD unary negation is not currently supported.
+
+These are transitional nominal types, not aliases of the legacy native
+`matN` / `dmatN` types. Include this header explicitly; `math.hult` continues
+returning legacy types and does not include the new matrix header. No implicit
+conversion between the two matrix families is supplied. Target ABI layout
+is determined by ordinary SIMD arrays; native ABI parity has not been
+established. Determinant, inverse and camera/projection helpers for the new
+matrix family remain future work. No dynamic storage is allocated.
+
 ## Orthographic projection
 
 The six functions below return `mat4` and accept six `f32` parameters:
@@ -52,15 +106,12 @@ const dmat4 PRECISE = ortho_lh_zo_f64(-10, 10, -10, 10, 0, 100);
 
 ## Language versus library
 
-Keep vector and matrix types, operators, masks, explicit memory access,
-layout rules and operations requiring compiler semantics as language
-primitives. Prefer ordinary source code for composable application-level
-algorithms (camera, projection, transforms, animation, collision helpers).
-The current native rotation, camera and perspective functions are retained
-for compatibility; moving them out of the compiler is a separate planned
-migration, ideally after namespace/overload design is settled. No existing
-intrinsic is removed by this library addition. The compiler already supports
-compile-time ordinary function evaluation, so library algorithms can use it
-without dedicated interpreter or LLVM lowering paths.
+Keep general SIMD types, masks, lane operations and explicit SIMD memory
+operations in the core language. Game-vector names are now declared in a
+source header; native aliases remain temporarily for compatibility. Source-defined square matrix types are available through a separate header.
+Legacy matrix types, constructors and native math algorithms remain available
+until their replacements have been implemented and tested. The goal is
+ordinary Ultima structures and algorithms built on core SIMD, without
+implicit allocation, ownership, or generic specialization.
 
 See [headers](headers.md) and [native matrices](matrices.md).

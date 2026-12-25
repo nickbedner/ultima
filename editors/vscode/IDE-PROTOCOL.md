@@ -297,7 +297,13 @@ Example result (all ranges are zero-based, half-open UTF-16):
 ```
 
 `severity` is error, warning, information or hint. `code` is an optional
-plain string (128 units). `relatedInformation` is an optional array of
+plain string (128 units). Optional `tags` is an array of distinct strings from
+`unnecessary` and `deprecated` (maximum two). Emit `unnecessary` for dead code,
+unused declarations or unused includes only when established by the compiler
+for this translation unit and dependency state; do not infer from spelling or
+workspace reference counts. Tags affect presentation only, not severity or
+removal. An unused include removal must be a separately proven-safe `fixes`
+entry, revalidated before application. Older clients ignore tags. `relatedInformation` is an optional array of
 `{uri, range, message}` (16 per diagnostic). `fixes` is optional (8 per
 diagnostic), with only `title` and `edits`; each edit contains only `range`
 and `newText`. Edits are ordered by original source offset, non-overlapping,

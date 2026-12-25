@@ -30,7 +30,7 @@ async function fixture(base, env = process.env, platform = process.platform) {
   const write = (name, text) => fs.writeFile(path.join(workspace,name),text,'utf8');
   await Promise.all([
     write('main.ult',mainSource),
-    write('math.hult','i32 add(i32 a, i32 b);\n'),
+    write('math.hult','/// Adds values.\n/// @param a First value.\n/// @param b Second value.\ni32 add(i32 a, i32 b);\n'),
     write('unopened.ult','i32 unique_workspace_probe(){ return 42; }\n'),
     write('rename.ult',renameSource),
     write('diagnostic.ult',diagnosticMode === 'native' ? 'i32 diagnostic(){ return ; }\n' : diagnosticSource),
