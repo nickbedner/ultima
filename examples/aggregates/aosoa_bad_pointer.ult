@@ -1,0 +1,5 @@
+struct Body alias Body { f32* value; }
+i64 main() {
+  aosoa(4) Body[5] bodies;
+  return 0;
+}

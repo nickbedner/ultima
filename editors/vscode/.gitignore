@@ -1,0 +1,8 @@
+node_modules/
+*.vsix
+build*/
+dist/
+__pycache__/
+
+.vscode-test/
+packaged-e2e/

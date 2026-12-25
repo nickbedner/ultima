@@ -1,0 +1,36 @@
+const WIDTH = 4 + 4;
+const mask[8] PREFIX = tail_mask(WIDTH, 5);
+const mask[64] FULL = tail_mask(64, (usize)-1);
+const mask[3] EMPTY = tail_mask(3, 0);
+mask[8] make_mask(usize remaining) { return tail_mask(WIDTH, remaining); }
+bool verify_tail() {
+  for (usize n = 0; n <= 9; n++) {
+    mask[8] m = make_mask(n);
+    for (usize i = 0; i < 8; i++) {
+      if (m[i] != (i < n)) return false;
+    }
+    if (any(m) != (n != 0) || all(m) != (n >= 8)) return false;
+  }
+  mask[2] two = tail_mask(2, 1);
+  mask[3] three = tail_mask(3, 2);
+  mask[4] four = tail_mask(4, 3);
+  mask[16] sixteen = tail_mask(16, 15);
+  mask[32] thirty_two = tail_mask(32, 31);
+  mask[64] sixty_four = tail_mask(64, 63);
+  if (!two[0] || two[1] || !three[1] || three[2] || !four[2] || four[3]) return false;
+  if (!sixteen[14] || sixteen[15] || !thirty_two[30] || thirty_two[31] || !sixty_four[62] || sixty_four[63]) return false;
+  if (!all(FULL) || any(EMPTY) || !PREFIX[4] || PREFIX[5]) return false;
+  simd f32[8] ones = (simd f32[8])1.0;
+  simd f32[8] zeros = (simd f32[8])0.0;
+  simd f32[8] selected = select(PREFIX, ones, zeros);
+  return reduce_add(selected) == 5.0;
+}
+const VERIFIED = verify_tail();
+global usize calls = 0;
+usize remaining() { calls += 1; return 3; }
+i64 main() {
+  if (!VERIFIED || !verify_tail()) return 1;
+  mask[8] m = tail_mask(8, remaining());
+  if (calls != 1 || !m[2] || m[3]) return 2;
+  print(42); return 0;
+}

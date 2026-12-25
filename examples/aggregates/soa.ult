@@ -1,0 +1,28 @@
+struct Particle alias Particle {
+  vec3 position;
+  vec3 velocity;
+  f32 lifetime;
+}
+
+i64 main() {
+  soa Particle[4] particles;
+  print(particles.position[3].z);
+  print(particles.lifetime[2]);
+  f32 dt = 0.5;
+  for (i32 i = 0; i < 4; i++) {
+    particles.velocity[i] = vec3(2, 4, 6);
+    particles.position[i] += particles.velocity[i] * dt;
+    particles.lifetime[i] += 2.0;
+  }
+  print(particles.position[3].z);
+  print(particles.lifetime[2]);
+  print(size(particles));
+  print(size(particles.position));
+  print(size(particles.lifetime));
+  soa Particle[4] copy;
+  copy = particles;
+  copy.position[3].z = 9.0;
+  print(particles.position[3].z);
+  print(copy.position[3].z);
+  return 0;
+}

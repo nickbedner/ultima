@@ -1,0 +1,45 @@
+struct Pair alias Pair {
+  i32 x,y;
+  Pair operator +(Pair rhs) { Pair r={x+rhs.x,y+rhs.y}; return r; }
+  Pair operator -(Pair rhs) { Pair r={x-rhs.x,y-rhs.y}; return r; }
+  Pair operator *(i32 rhs) { Pair r={x*rhs,y*rhs}; x=99; return r; }
+  i32 operator /(i32 rhs) { return (x+y)/rhs; }
+}
+alias simd f32[2] V2;
+struct Matrix alias Matrix {
+  V2[2] columns;
+  V2 operator *(V2 rhs) @expression { columns[0]*rhs.x + columns[1]*rhs.y; }
+}
+alias Pair PairAlias;
+struct Wrapper alias Wrapper { Pair value; }
+i32 measure(Pair p) { return p.x+p.y; }
+i32 measure(i32 p) { return p; }
+Pair make(i32 n) { Pair p={n,n+1}; return p; }
+i32 verify() {
+  Pair a={2,3}; Pair b={4,5};
+  Pair c=(a+b)*2-b;
+  if (c.x!=8 || c.y!=11 || a.x!=2 || b.x!=4) return 0;
+  if ((make(3)+a).x!=5) return 0;
+  i32 d=c/1;
+  if (d!=19) return 0;
+  PairAlias aa={1,2};
+  Wrapper wrap={{3,4}};
+  if (measure(wrap.value+aa)!=10) return 0;
+  Matrix m={{V2(1,2),V2(3,4)}};
+  V2 v=m*V2(2,3);
+  if (v.x!=11.0 || v.y!=16.0) return 0;
+  if ((m*V2(2,3)).y!=16.0) return 0;
+  mat2 native=mat2(1);
+  vec2 n=native*vec2(2,3);
+  if (n.x!=2 || n.y!=3) return 0;
+  return 42;
+}
+const VERIFIED=verify();
+global i32 effects=0;
+Pair once(i32 n) { effects=effects*10+n; return make(n); }
+i64 main(){
+  if(VERIFIED!=42 || verify()!=42)return 1;
+  Pair p=once(1)+once(2);
+  if(effects!=12 || p.x!=3 || p.y!=5)return 2;
+  print(42);return 0;
+}

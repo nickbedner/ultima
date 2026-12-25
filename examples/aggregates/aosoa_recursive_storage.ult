@@ -1,0 +1,42 @@
+struct Motion alias Motion { vec3 position; dvec2 uv; i32 code; }
+struct Transform alias Transform { Motion local; struct Motion previous; bool dirty; }
+struct Entity alias Entity { u32 flags; Transform transform; ivec4 ids; }
+i32 fill(f32[4] values) { values[0]=5.0; values[3]+=2.0; return 1; }
+bool verify() {
+  aosoa_components(4) Entity[5] entities;
+  if (entities.blocks[1].transform.local.position.z[3]!=0.0 || entities.blocks[1].transform.dirty[3]) return false;
+  for (i32 b=0;b<2;b++) {
+    for (i32 l=0;l<4;l++) {
+      entities.blocks[b].transform.local.position.x[l]=(f32)(b*4+l);
+      entities.blocks[b].transform.local.uv.y[l]=(f64)(b*4+l+20);
+      entities.blocks[b].transform.previous.code[l]=b*4+l+100;
+      entities.blocks[b].transform.dirty[l]=true;
+      entities.blocks[b].ids.w[l]=b*4+l+30;
+      entities.blocks[b].flags[l]=(u32)(b*4+l+50);
+    }
+  }
+  if(fill(entities.blocks[0].transform.local.position.x)!=1) return false;
+  if(entities.blocks[0].transform.local.position.x[0]!=5.0 || entities.blocks[0].transform.local.position.x[3]!=5.0) return false;
+  if(entities.blocks[1].transform.local.uv.y[0]!=24.0 || entities.blocks[1].transform.previous.code[3]!=107 || entities.blocks[1].ids.w[3]!=37 || entities.blocks[1].flags[3]!=57) return false;
+  if(entities.blocks[1].transform.local.code[3]!=0 || entities.blocks[1].transform.previous.position.x[0]!=0.0) return false;
+  aosoa_components(4) Entity[5] copy=entities;
+  copy.blocks[1].transform.local.position.x[3]=99.0;
+  if(entities.blocks[1].transform.local.position.x[3]!=7.0) return false;
+  entities=copy; entities=entities;
+  if(entities.blocks[1].transform.local.position.x[3]!=99.0) return false;
+  aosoa_components(1) Entity[1] one;
+  one.blocks[0].transform.previous.uv.x[0]=2.5;
+  aosoa_components(64) Entity[1] large;
+  large.blocks[0].transform.local.position.z[63]=12.0;
+  return one.blocks[0].transform.previous.uv.x[0]==2.5 && large.blocks[0].transform.local.position.z[63]==12.0;
+}
+const OK=verify();
+i64 main() {
+  aosoa_components(4) Entity[5] entities;
+  simd f32[4] x=vector_load_unaligned(entities.blocks[0].transform.local.position.x,4);
+  vector_store_unaligned(entities.blocks[0].transform.local.position.x,x+2.0);
+  f32* address=&entities.blocks[0].transform.local.position.x[2];
+  if(size(entities)!=688 || size(entities.blocks[0].transform.local.position.x)!=16) return 2;
+  if(!OK || !verify() || address[0]!=2.0) return 1;
+  print(42);return 0;
+}

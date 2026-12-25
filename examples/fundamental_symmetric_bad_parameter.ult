@@ -1,0 +1,2 @@
+struct A alias A { i32 x; A operator *(A rhs) @symmetric { A a={x*rhs.x}; return a; } }
+i64 main(){return 0;}

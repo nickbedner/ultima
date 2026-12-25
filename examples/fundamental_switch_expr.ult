@@ -1,0 +1,29 @@
+enum Material : u8 { ICE, WOOD, ROCK }
+struct Pair alias Pair { i32 x; vec3 v; }
+i32 verify() {
+  i32 zero=0;
+  i32 x = switch (5) { case 0,1: 1 / zero; case 2..8: 20; default: 1 / zero; };
+  f32 friction = switch (Material.WOOD) { case Material.ICE: 0.05; case Material.WOOD: 0.4; case Material.ROCK: 0.75; };
+  vec3 v = switch (x) { case 20: vec3(1,2,3); default: vec3(0); };
+  Pair p = switch (x) { case 20: {22, v}; default: {0, vec3(0)}; };
+  if (friction != (f32)0.4 || p.v.z != 3.0) return -1;
+  return x + p.x;
+}
+const VERIFIED = verify();
+const INFERRED = switch (2) { case 2: 42; default: 0; };
+const vec3 COLOR = switch (2) { case 2: vec3(1,2,3); default: vec3(0); };
+global i32 calls=0;
+i32 choose(i32 x) { calls+=1; return x; }
+i32 value(i32 x) { calls+=10; return x; }
+Pair pick(i32 x) {
+  return switch (x) { case 1: {42,vec3(1,2,3)}; default: {0,vec3(0)}; };
+}
+i64 main() {
+  if (VERIFIED!=42 || verify()!=42 || INFERRED!=42 || COLOR.z!=3.0) return 1;
+  i32 v = switch (choose(1)) { case 0: value(0); case 1: switch(choose(2)) { case 2: value(42); default: value(0); }; default: value(0); };
+  if (v!=42 || calls!=12) return 2;
+  Pair p=pick(1);
+  if(p.x!=42 || p.v.y!=2.0) return 3;
+  print(v);
+  return 0;
+}

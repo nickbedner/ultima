@@ -1,0 +1,2 @@
+struct P alias P {u8 tag;i32 value;}
+i64 main(){align(16) u8[64] a=0;view soa P[] v;if(!layout_bind(&v,a,size(a),4))return 1;i32 i=-1;return v.value[i];}

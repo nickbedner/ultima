@@ -1,0 +1,26 @@
+global i32 calls=0;
+i32* address(i32* p){calls=calls*10+1;return p;}
+ivec4 indices(){calls=calls*10+2;return ivec4(1,-1,1,99);}
+ivec4 values(){calls=calls*10+3;return ivec4(10,20,30,40);}
+mask[4] active(){calls=calls*10+4;mask[4] m={true,false,true,false};return m;}
+i64 main(){
+  i32[3] a={1,2,3};
+  ivec4 v=vector_gather_masked(address(&a[0]),indices(),active());
+  if(calls!=124||v[0]!=2||v[1]!=0||v[2]!=2||v[3]!=0)return 1;
+  calls=0;vector_scatter_masked(address(&a[0]),indices(),values(),active());
+  if(calls!=1234||a[0]!=1||a[1]!=30||a[2]!=3)return 2;
+  mask[4] sparse={true,false,true,false};
+  vector_scatter_masked(a,ivec4(0,99,2,-1),ivec4(4,5,6,7),sparse);
+  if(a[0]!=4||a[1]!=30||a[2]!=6)return 3;
+  i32* none=null;mask[4] empty=tail_mask(4,0);
+  ivec4 z=vector_gather_masked(none,ivec4(-1),empty);
+  vector_scatter_masked(none,ivec4(-1),ivec4(5),empty);
+  if(reduce_add(z)!=0)return 4;
+  f64[2] floats={1.0,2.0};simd u64[3] order={1,(u64)-1,0};mask[3] m={true,false,true};
+  dvec3 d=vector_gather_masked(floats,order,m);
+  vector_scatter_masked(floats,order,d+1.0,m);
+  if(d[0]!=2.0||d[1]!=0.0||d[2]!=1.0||floats[0]!=2.0||floats[1]!=3.0)return 5;
+  mask[4] first=tail_mask(4,1);vector_scatter_masked(a,ivec4(1),ivec4(11,22,33,44),first);
+  if(a[1]!=11)return 6;
+  print(42);return 0;
+}

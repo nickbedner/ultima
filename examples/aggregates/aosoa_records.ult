@@ -1,0 +1,41 @@
+struct Particle alias Particle {
+  vec3 position;
+  f32 lifetime;
+  bool active;
+  i32 blocks;
+}
+internal i32 next(i32* calls) { *calls = *calls + 1; return 4; }
+Particle copy(Particle p) { return p; }
+Particle fetch(i32 i) {
+  aosoa(4) Particle[5] p;
+  p[i].position = vec3(3, 4, 5);
+  p[i].lifetime = 8.0;
+  return p[i];
+}
+i64 main() {
+  aosoa(4) Particle[5] p;
+  Particle original = {vec3(1,2,3), 7.0, true, 12};
+  i32 calls=0;
+  p.blocks[1].lifetime[1]=99.0;
+  p[next(&calls)] = original;
+  Particle snapshot = copy(p[next(&calls)]);
+  p[3] = p[4];
+  p[next(&calls)].lifetime += 3.0;
+  p[next(&calls)].position.xy = p[4].position.yx;
+  p[4].position.z += 4.0;
+  p[4].blocks += 1;
+  p[4] = p[4];
+  f32* life = &p[4].lifetime;
+  *life = 11.0;
+  bool* active = &p[4].active;
+  *active = false;
+  Particle zero=p[0];
+  Particle result = fetch(4);
+  if(calls!=4 || snapshot.position.x!=1.0 || snapshot.lifetime!=7.0 || !snapshot.active ||
+     p[3].lifetime!=7.0 || p[4].position.x!=2.0 || p[4].position.z!=7.0 ||
+     p.lifetime[4]!=11.0 || p[4].active || p[4].blocks!=13 ||
+     p.blocks[1].blocks[0]!=13 || p.blocks[1].lifetime[1]!=99.0 ||
+     zero.active || zero.lifetime!=0.0 || result.position.z!=5.0 || result.lifetime!=8.0) return 1;
+  print(42);
+  return 0;
+}

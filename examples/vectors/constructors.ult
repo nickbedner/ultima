@@ -1,0 +1,35 @@
+global i32 calls = 0;
+f32 scalar_once() @noinline { calls = calls * 10 + 1; return 2.0; }
+vec2 pair_once() @noinline { calls = calls * 10 + 2; return vec2(3.0, 4.0); }
+bool verify() {
+  vec3 splat = vec3(2.0);
+  vec2 uv = vec2(1.0, 2.0);
+  vec3 p = vec3(uv, 3.0);
+  vec4 h = vec4(p, 1.0);
+  vec3 xyz = vec3(h);
+  ivec3 i = ivec3(vec3(-1.75, 2.9, 3.0));
+  uvec2 u = uvec2(ivec2(-1, 2));
+  dvec3 d = dvec3(p);
+  vec4 a = vec4(uv, uv);
+  vec3 b = vec3(1.0, uv);
+  simd f32[8] wide = {1.0,2.0,3.0,4.0,5.0,6.0,7.0,8.0};
+  vec3 narrow = vec3(wide);
+  ivec2 trimmed = ivec2(vec3(1.0,2.0,1.0e30));
+  return all(splat == 2.0) && all(xyz == p) && h.w == 1.0
+    && i.x == -1 && i.y == 2 && u.x == 4294967295 && d.z == 3.0
+    && a.z == 1.0 && b.z == 2.0 && narrow.z == 3.0 && trimmed.y == 2
+    && vec3(uv, 3.0).zy.x == 3.0;
+}
+const VERIFIED = verify();
+const vec3 SPLAT = vec3(2.0);
+const ivec3 INTEGERS = ivec3(vec3(-1.75, 2.9, 3.0));
+i64 main() {
+  if (!VERIFIED || !verify() || SPLAT.z != 2.0 || INTEGERS.x != -1) return 1;
+  vec3 a = vec3(scalar_once());
+  if (calls != 1 || !all(a == 2.0)) return 2;
+  calls = 0;
+  vec3 b = vec3(scalar_once(), pair_once());
+  if (calls != 12 || b.x != 2.0 || b.y != 3.0 || b.z != 4.0) return 3;
+  print(42);
+  return 0;
+}

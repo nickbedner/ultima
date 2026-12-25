@@ -1,0 +1,33 @@
+struct Particle alias Particle {vec3 position; i32 life;}
+global i32 calls=0;
+i32 next_index(){calls+=1;return 1;}
+i64 main(){
+  i32[4] backing={10,20,30,40};
+  view i32[] values={backing,4};
+  view i32[] copy=values;
+  view i32[] empty;
+  if(empty.data!=null || empty.length!=0)return 1;
+  values[next_index()]+=2;
+  if(calls!=1 || copy[1]!=22 || backing[1]!=22)return 2;
+  i32* slot=&values[2]; *slot=50;
+  if(backing[2]!=50)return 3;
+  copy.length=1;
+  if(values.length!=4 || copy.length!=1)return 4;
+  empty.data=backing;empty.length=4;
+  empty[3]=42;
+  if(backing[3]!=42)return 5;
+  Particle seed={vec3(1,2,3),7};
+  Particle[3] records=seed;
+  view Particle[] particles={records,3};
+  view struct Particle[] alias_view=particles;
+  particles[1].position.y+=10.0;
+  Particle p=alias_view[1];
+  if(p.position.y!=12.0 || p.life!=7)return 6;
+  p.life=9;particles[2]=p;
+  if(records[2].life!=9 || records[0].life!=7)return 7;
+  vec3[2] vectors=vec3(1,2,3);
+  view vec3[] vs={vectors,2};
+  vs[1]+=vec3(1);vs[1].z=9.0;
+  if(vectors[1].x!=2.0 || vectors[1].z!=9.0)return 8;
+  print(backing[3]);return 0;
+}

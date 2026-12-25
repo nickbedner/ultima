@@ -1,0 +1,34 @@
+struct Motion alias Motion { vec3 position; dvec2 uv; i32 code; }
+struct Transform alias Transform { Motion local; struct Motion previous; bool dirty; }
+struct Entity alias Entity { Transform transform; ivec4 ids; u32 flags; }
+Entity make(i32[1] calls){calls[0]+=1;Entity e={{{vec3(1,2,3),dvec2(4,5),6},{vec3(7,8,9),dvec2(10,11),12},true},ivec4(13,14,15,16),17};return e;}
+const Entity SEED={{{vec3(2),dvec2(3),4},{vec3(5),dvec2(6),7},true},ivec4(8),9};
+bool verify(){
+  i32[1] calls=0;
+  aosoa_components(4) Entity[5] e=make(calls);
+  if(calls[0]!=1)return false;
+  for(i32 i=0;i<5;i++){
+    Entity r=e[i];
+    if(r.transform.local.position.x!=1.0 || r.transform.local.position.y!=2.0 || r.transform.local.position.z!=3.0 || r.transform.local.uv.y!=5.0 || r.transform.local.code!=6 || r.transform.previous.position.z!=9.0 || r.transform.previous.uv.x!=10.0 || r.transform.previous.code!=12 || !r.transform.dirty || r.ids.w!=16 || r.flags!=17)return false;
+  }
+  for(i32 i=1;i<4;i++){
+    if(e.blocks[1].transform.local.position.z[i]!=0.0 || e.blocks[1].transform.local.uv.y[i]!=0.0 || e.blocks[1].transform.local.code[i]!=0 || e.blocks[1].transform.previous.position.x[i]!=0.0 || e.blocks[1].transform.previous.uv.x[i]!=0.0 || e.blocks[1].transform.previous.code[i]!=0 || e.blocks[1].transform.dirty[i] || e.blocks[1].ids.w[i]!=0 || e.blocks[1].flags[i]!=0)return false;
+  }
+  aosoa_components(2) Entity[3] q={{{vec3(2),dvec2(3),4},{vec3(5),dvec2(6),7},true},ivec4(8),9};
+  aosoa_components(64) Entity[65] w=SEED;
+  Entity seed=SEED;
+  aosoa_components(1) Entity[2] n=seed;
+  Entity[2] aos=seed;
+  aosoa_components(4) Entity[3] from_aos=aos[1];
+  aosoa_components(4) Entity[3] from_split=e[4];
+  e.blocks[1].transform.previous.code[3]=99;
+  aosoa_components(4) Entity[5] copy=e;
+  e[4].transform.local.code=88;copy[4].transform.local.position.x=77.0;
+  seed.transform.local.code=100;
+  return q[2].transform.previous.position.z==5.0 && q[2].flags==9 && !q.blocks[1].transform.dirty[1] &&
+    w[63].transform.local.code==4 && w[64].ids.x==8 && w.blocks[1].ids.x[63]==0 &&
+    n[1].transform.local.code==4 && e[4].transform.local.code==88 && copy[4].transform.local.code==6 && e[4].transform.local.position.x==1.0 && copy[4].transform.local.position.x==77.0 &&
+    copy.blocks[1].transform.previous.code[3]==99 && from_aos[2].transform.previous.uv.y==6.0 && from_split[2].transform.local.code==6 && from_split.blocks[0].transform.local.code[3]==0;
+}
+const OK=verify();
+i64 main(){if(!OK || !verify())return 1;print(42);return 0;}

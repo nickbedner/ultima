@@ -80,5 +80,6 @@ Enum definitions and explicit member initializers
 are processed in declaration order, not evaluated as arbitrary compile-time
 expressions. By-value enum types are not currently accepted in `extern`
 functions or callback signatures; the existing fixed-width integer FFI or
-pointer interface can be used instead. Exhaustiveness checking, switch
-statements and enum reflection are not introduced by this update.
+pointer interface can be used instead. Switch coverage of all declared numeric
+values is recognized without a default; unmatched representations are checked
+errors in such switches. Enum reflection remains unimplemented.

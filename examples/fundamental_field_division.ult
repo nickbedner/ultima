@@ -1,0 +1,3 @@
+struct P alias P { i32 n; }
+i32 zero() { return 0; }
+i64 main() { P p = {5}; p.n /= zero(); return 0; }

@@ -1,0 +1,2 @@
+struct A alias A {@index i32[2] a; @index i32[2] b;}
+i64 main(){return 0;}

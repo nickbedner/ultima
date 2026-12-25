@@ -1,0 +1,42 @@
+struct Motion alias Motion { vec3 position; dvec2 uv; i32 code; }
+struct Transform alias Transform { Motion local; struct Motion previous; bool dirty; }
+struct Entity alias Entity { Transform transform; vec3 velocity; u32 blocks; }
+i32 next(i32[1] calls){calls[0]+=1;return 4;}
+Entity update(Entity e){e.transform.local.position+=e.velocity;e.blocks=e.blocks+1;return e;}
+Motion update_motion(Motion m){m.position+=vec3(1);m.code=m.code+1;return m;}
+bool verify(){
+  aosoa_components(4) Entity[5] e;
+  i32[1] calls=0;
+  Entity seed={{{vec3(1,2,3),dvec2(4,5),6},{vec3(7,8,9),dvec2(10,11),12},true},vec3(2,3,4),13};
+  e[next(calls)]=seed;
+  Entity copy=e[next(calls)];
+  e[next(calls)]=update(copy);
+  e[next(calls)].transform.local.position.y+=2.0;
+  e[next(calls)].transform.local.position.xz=e[4].transform.local.position.zx;
+  Motion m=e[next(calls)].transform.local;
+  e[next(calls)].transform.previous=update_motion(m);
+  Transform t=e[next(calls)].transform;
+  e[0].transform=t;
+  e[1]=e[4];e[4]=e[4];
+  e.transform.local[2]=m;
+  e[4].transform.local=e[4].transform.local;
+  e[4].blocks+=2;
+  e.blocks[1].transform.local.position.x[1]=99.0;
+  aosoa_components(1) Entity[2] narrow;narrow[1]=seed;
+  aosoa_components(64) Entity[65] wide;wide[64]=seed;
+  return calls[0]==8 && copy.transform.local.position.x==1.0 &&
+    e[4].transform.local.position.x==7.0 && e[4].transform.local.position.y==7.0 && e[4].transform.local.position.z==3.0 &&
+    e[4].transform.previous.position.x==8.0 && e[4].transform.previous.code==7 && e[4].transform.previous.uv.y==5.0 &&
+    e[0].transform.local.position.y==7.0 && e[0].transform.dirty && e[0].blocks==0 &&
+    e[1].blocks==14 && e[4].blocks==16 && e[2].transform.local.code==6 &&
+    e.blocks[1].transform.local.position.x[1]==99.0 &&
+    narrow[1].transform.previous.code==12 && wide[64].transform.local.position.z==3.0;
+}
+const OK=verify();
+i64 main(){
+  if(!OK || !verify())return 1;
+  aosoa_components(4) Entity[5] e;
+  f32* y=&e[4].transform.local.position.y;*y=7.0;
+  if(e[4].transform.local.position.y!=7.0 || e.blocks[1].transform.local.position.y[0]!=7.0)return 2;
+  print(42);return 0;
+}

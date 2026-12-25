@@ -1,0 +1,39 @@
+struct T alias T{vec3 pos;f64 mass;} struct M alias M{T t;dvec2 uv;bool active;} struct E alias E{M m;u32 tag;ivec4 ids;}
+global i32 calls=0;
+i32 next(){calls+=1;return 4;}
+E update(E e){e.m.t.pos+=vec3(1,2,3);e.m.t.mass=e.m.t.mass+1.0;return e;}
+T shift(T t){t.pos+=vec3(1);return t;}
+i64 main(){
+  view aosoa_components(4) E[] v;
+  align(32) u8[2048] raw=0;
+  if(!layout_bind(&v,raw,size(raw),5))return 1;
+  E initial={{{vec3(1,2,3),4.0},dvec2(5,6),true},7,ivec4(8,9,10,11)};
+  v[next()]=initial;
+  E a=v[next()];
+  v[next()]=update(v[next()]);
+  if(calls!=4||a.m.t.pos.y!=2.0||a.m.t.mass!=4.0||v[4].m.t.pos.y!=4.0||v[4].m.t.mass!=5.0)return 2;
+  T t=v[next()].m.t;
+  v[next()].m.t=shift(t);
+  v[next()].m.t.pos.xy=v[4].m.t.pos.yx;
+  f32* x=&v[next()].m.t.pos.x;
+  if(calls!=8||x!=&v.blocks[1].m.t.pos.x[0]||*x!=5.0)return 3;
+  if(v[4].m.t.pos.y!=3.0||v[4].m.t.pos.z!=7.0||v[4].m.uv.y!=6.0||v[4].tag!=7)return 4;
+  M m=v.m[4];v[0].m=m;v.m.t[1]=v[4].m.t;
+  if(v[0].m.t.pos.x!=5.0||v[0].tag!=0||v[1].m.t.pos.y!=3.0||v[1].m.active)return 5;
+  v.blocks[1].m.t.pos.x[1]=99.0;
+  view aosoa_components(4) E[] w=v;
+  w[2]=v[4];v[4]=w[4];w[4].m=v[4].m;
+  if(w[2].tag!=7||!w[2].m.active||w[2].ids.w!=11||v.blocks[1].m.t.pos.x[1]!=99.0)return 6;
+  E[2] ordinary=initial;aosoa_components(2) E[2] fixed;
+  ordinary[1]=v[4];fixed[0]=ordinary[1];v[3]=fixed[0];
+  if(v[3].m.t.pos.z!=7.0||v[3].m.uv.y!=6.0||v[3].tag!=7)return 7;
+  if(!layout_bind(&v,raw,size(raw),9)||x!=&v[4].m.t.pos.x||v[5].m.t.pos.x!=99.0)return 8;
+  view aosoa_components(1) E[] one;align(32) u8[256] small=0;
+  if(!layout_bind(&one,small,size(small),2))return 9;
+  one[1]=initial;if(one[1].m.t.mass!=4.0)return 10;
+  view aosoa_components(64) E[] wide;align(32) u8[16384] big=0;
+  if(!layout_bind(&wide,big,size(big),65))return 11;
+  wide[64]=initial;wide[64].m.t=shift(wide[64].m.t);
+  if(wide[64].m.t.pos.x!=2.0||wide.blocks[1].m.t.pos.z[0]!=4.0)return 12;
+  print(42);return 0;
+}

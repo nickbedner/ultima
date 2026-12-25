@@ -1,0 +1,2 @@
+struct T alias T{vec3 pos;f64 mass;} struct M alias M{T t;dvec2 uv;bool active;} struct E alias E{M m;u32 tag;ivec4 ids;}
+i64 main(){view aosoa_components(4) E[] v;align(32) u8[2048] raw=0;if(!layout_bind(&v,raw,size(raw),5))return 1;T t=v.m.t[-1];return (i64)t.mass;}

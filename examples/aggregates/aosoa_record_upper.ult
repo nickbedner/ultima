@@ -1,0 +1,2 @@
+struct P alias P { i32 n; }
+i64 main() { aosoa(4) P[5] p; i32 i=5; P x=p[i]; print(x.n); return 0; }

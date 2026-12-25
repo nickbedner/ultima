@@ -1,0 +1,7 @@
+struct P alias P { i32 value; }
+i64 main() {
+  soa P[4] p;
+  i32 i = 4;
+  print(p.value[i]);
+  return 0;
+}

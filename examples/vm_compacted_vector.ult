@@ -1,0 +1,18 @@
+extern usize memory_page_size();
+extern void* memory_reserve(usize size);
+extern i32 memory_commit(void* address,usize size);
+extern i32 memory_release(void* address,usize size);
+i64 main(){
+  usize page=memory_page_size();if(page<16)return 1;
+  void* base=memory_reserve(page*2);if(base==null)return 2;
+  if(memory_commit(base,page)==0){memory_release(base,page*2);return 3;}
+  i32* p=(i32*)((u8*)base+page-8);
+  mask[8] m={false,false,true,false,false,false,false,true};
+  simd i32[8] v={10,11,20,13,14,15,16,22};
+  usize n=vector_compress_store(p,v,m);
+  simd i32[8] r=vector_expand_load(p,m);
+  if(n!=2||p[0]!=20||p[1]!=22||r[2]!=20||r[7]!=22||r[0]!=0||r[6]!=0){memory_release(base,page*2);return 4;}
+  i32 result=p[0]+p[1];
+  if(memory_release(base,page*2)==0)return 5;
+  print(result);return 0;
+}

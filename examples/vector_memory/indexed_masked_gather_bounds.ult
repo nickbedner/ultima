@@ -1,0 +1,1 @@
+i64 main(){i32[2] a=0;mask[4] m={false,false,true,false};ivec4 v=vector_gather_masked(a,ivec4(-1,99,2,99),m);return v[0];}

@@ -1,0 +1,43 @@
+global i32 calls = 0;
+vec3 first() @noinline { calls = calls * 10 + 1; return vec3(1, -1, 0); }
+vec3 second() @noinline { calls = calls * 10 + 2; return vec3(0, 1, 0); }
+f32 factor() @noinline { calls = calls * 10 + 3; return 0.5; }
+bool verify_surface() {
+  vec3 a = vec3(1, -1, 3);
+  vec3 normal = vec3(0, 1, 0);
+  vec3 reflected = reflect(a, normal);
+  vec3 transmitted = refract(vec3(0, -1, 0), normal, 0.5);
+  vec3 tir = refract(vec3(1, 0, 0), normal, 2.0);
+  vec3 grazing = refract(vec3(1, 0, 0), normal, 1.0);
+  vec3 blend = lerp(vec3(0), vec3(8), vec3(0, 0.5, 1));
+  vec3 nan = normalize(vec3(0));
+  vec3 invalid = refract(nan, normal, 1.0);
+  simd f32[8] wide = {0,0,0,0,0,0,0,1};
+  simd f32[8] wr = reflect(wide, wide);
+  f32 t = 0.5;
+  return all(reflected == vec3(1, 1, 3)) && all(transmitted == vec3(0, -1, 0))
+    && all(tir == vec3(0)) && all(grazing == vec3(1, 0, 0))
+    && all(blend == vec3(0, 4, 8)) && all(invalid != invalid)
+    && all(lerp(vec3(2), vec3(4), 2.0) == vec3(6))
+    && all(lerp(dvec3(0), dvec3(8), t) == dvec3(4))
+    && all(refract(dvec2(0, -1), dvec2(0, 1), 0.5) == dvec2(0, -1))
+    && wr[7] == -1.0 && wr[0] == 0.0;
+}
+const VERIFIED = verify_surface();
+const vec3 REFLECTED = reflect(vec3(1, -2, 3), vec3(0, 1, 0));
+const vec3 TIR = refract(vec3(1, 0, 0), vec3(0, 1, 0), 2.0);
+const dvec3 BLEND = lerp(dvec3(0), dvec3(8), 0.5);
+i64 main() {
+  if (!VERIFIED || !verify_surface()) return 1;
+  if (REFLECTED.y != 2.0 || TIR.x != 0.0 || BLEND.z != 4.0) return 2;
+  vec3 r = reflect(first(), second());
+  if (calls != 12 || r.y != 1.0) return 3;
+  calls = 0;
+  vec3 v = lerp(first(), second(), factor());
+  if (calls != 123 || v.x != 0.5 || v.y != 0.0) return 4;
+  calls = 0;
+  vec3 q = refract(first(), second(), factor());
+  if (calls != 123 || q.x != 0.5 || q.y != -1.0) return 5;
+  print(42);
+  return 0;
+}

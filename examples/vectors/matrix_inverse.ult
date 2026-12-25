@@ -1,0 +1,42 @@
+global i32 calls = 0;
+mat3 make_inverse_input() { calls += 1; return mat3(1,2,3,0,1,4,0,0,1); }
+bool verify_inverse() {
+  mat2 a = mat2(1,2,3,4);
+  mat2 ai = inverse(a);
+  if (ai[0][0] != -2.0 || ai[0][1] != 1.0 || ai[1][0] != 1.5 || ai[1][1] != -0.5) return false;
+  dmat2 ad = inverse(dmat2(a));
+  if (ad[1][0] != 1.5) return false;
+  mat3 b = mat3(1,2,3,0,1,4,0,0,1);
+  mat3 bi = inverse(b);
+  if (bi[0][1] != -2.0 || bi[0][2] != 5.0 || bi[1][2] != -4.0) return false;
+  mat3 id = b*bi;
+  dmat3 id64 = dmat3(b)*inverse(dmat3(b));
+  for (i32 c=0;c<3;c++) { for (i32 r=0;r<3;r++) {
+    if (c==r) { if (id[c][r]!=1.0 || id64[c][r]!=1.0) return false; }
+    else { if (id[c][r]!=0.0 || id64[c][r]!=0.0) return false; }
+  } }
+  mat4 m = mat4(1,0,4,3,2,2,1,0,3,1,0,1,4,3,2,1);
+  mat4 mi = inverse(m);
+  mat4 left = m*mi;
+  mat4 right = mi*m;
+  dmat4 dd = inverse(dmat4(m))*dmat4(m);
+  for (i32 c=0;c<4;c++) { for (i32 r=0;r<4;r++) {
+    if (c==r) { if (left[c][r]!=1.0 || right[c][r]!=1.0 || dd[c][r]!=1.0) return false; }
+    else { if (left[c][r]!=0.0 || right[c][r]!=0.0 || dd[c][r]!=0.0) return false; }
+  } }
+  mat4 translation = mat4(vec4(1,0,0,0),vec4(0,1,0,0),vec4(0,0,1,0),vec4(10,20,30,1));
+  vec4 local = inverse(translation)*vec4(11,22,33,1);
+  if (local.x!=1.0 || local.y!=2.0 || local.z!=3.0 || local.w!=1.0) return false;
+  if (inverse(inverse(mat3(2)))[1][1]!=2.0) return false;
+  f32 invalid = inverse(mat2(0))[0][0];
+  if (invalid == invalid) return false;
+  return true;
+}
+const VERIFIED = verify_inverse();
+const mat4 INV = inverse(mat4(2));
+i64 main() {
+  if (!VERIFIED || !verify_inverse() || INV[1][1]!=0.5) return 1;
+  if (inverse(make_inverse_input())[0][2]!=5.0 || calls!=1) return 2;
+  print(42);
+  return 0;
+}

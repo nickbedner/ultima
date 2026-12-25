@@ -1,0 +1,53 @@
+alias u32 EntityID;
+alias EntityID ID;
+alias simd f32[3] Vec;
+alias simd f32[8] Batch;
+alias simd f32[2] vec2;
+alias mask[4] Flags;
+alias i32[4] Row;
+alias Row OtherRow;
+alias i32* IntPtr;
+alias Row* RowPtr;
+struct Item alias Item { ID id; Vec position; Row data; }
+alias Item Record;
+alias struct Item Tagged;
+union Word { u32 u; f32 f; }
+alias union Word Bits;
+enum State : u8 { Idle, Active }
+alias State Status;
+Vec twice(Vec value);
+simd f32[3] twice(simd f32[3] value) { return value * 2.0; }
+void fill(OtherRow row) { row = 5; }
+IntPtr identity(i32* value) { return value; }
+RowPtr row_identity(i32[4]* row) { return row; }
+bool verify() {
+  Vec a = Vec(1,2,3);
+  simd f32[3] b = twice(a);
+  a = b;
+  a.y += 1.0;
+  Batch c = Batch(2.0);
+  vec2 d = vec2(4,5);
+  Flags mask_value = {true,false,true,false};
+  OtherRow row = {1,2,3,4};
+  Record record = {7,a,row};
+  Tagged copy = record;
+  copy.data[1] += 2;
+  Status status = Status.Active;
+  return a.x==2.0 && a.y==5.0 && a.z==6.0 && c[7]==2.0 && d.y==5.0 && mask_value[2] && copy.id==7 && copy.data[1]==4 && record.data[1]==2 && status==State.Active;
+}
+const VERIFIED = verify();
+i64 main() {
+  if (!VERIFIED || !verify()) return 1;
+  OtherRow row = 0;
+  fill(row);
+  RowPtr p = row_identity(&row);
+  (*p)[2] += 3;
+  IntPtr q = identity(&row[2]);
+  *q += 1;
+  if (row[2] != 9) return 2;
+  if (size(Row) != size(i32[4]) || alignment(Vec) != alignment(simd f32[3]) || size(IntPtr) != size(i32*) || size(Tagged) != size(Item)) return 3;
+  ID id = (ID)2;
+  if (id != 2 || offset(Record, data) != offset(Item, data)) return 4;
+  print(42);
+  return 0;
+}

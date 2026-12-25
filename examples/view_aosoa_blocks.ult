@@ -1,0 +1,44 @@
+struct Body alias Body {u8 tag;vec3 position;f32 x;f32 velocity;f64 life;bool active;i32 blocks;}
+global i32 calls=0;
+i32 next(i32 b){calls+=1;return b;}
+void step(f32[4] x,f32[4] v){
+  simd f32[4] px=vector_load_unaligned(x,4);
+  simd f32[4] vx=vector_load_unaligned(v,4);
+  vector_store_unaligned(x,px+vx);
+}
+i64 main(){
+  view aosoa(4) Body[] bodies;
+  aosoa(4) Body[9] fixed;
+  align(32) u8[1024] raw=0;
+  usize bytes=layout_size(bodies,9);
+  if(bytes!=size(fixed) || !layout_bind(&bodies,raw,size(raw),9))return 1;
+  for(i32 l=0;l<4;l++){
+    bodies.blocks[1].x[l]=(f32)l;
+    bodies.blocks[1].velocity[l]=2.0;
+  }
+  step(bodies.blocks[next(1)].x,bodies.blocks[next(1)].velocity);
+  if(calls!=2 || bodies.x[4]!=2.0 || bodies.x[7]!=5.0)return 2;
+  bodies.blocks[next(1)].position[0].y+=3.0;
+  if(calls!=3 || bodies[4].position.y!=3.0)return 3;
+  if(size(bodies.blocks[1])!=size(fixed.blocks[1]) || size(bodies.blocks[1].x)!=16)return 4;
+  if((usize)&bodies.blocks[1].life[2]-(usize)&raw[0]!=(usize)&fixed.blocks[1].life[2]-(usize)&fixed.blocks[0].tag[0])return 5;
+  bodies.length=5;
+  bodies.blocks[1].x[3]=99.0;
+  bodies.blocks[1].active[3]=true;
+  bool* active=&bodies.blocks[1].active[3];
+  if(!*active || bodies[4].x!=2.0)return 6;
+  bodies.length=9;
+  if(bodies[7].x!=99.0 || !bodies[7].active)return 7;
+  bodies[0].blocks=17;
+  bodies.blocks[0].blocks[1]=18;
+  if(bodies[0].blocks!=17 || bodies[1].blocks!=18)return 8;
+  fixed.blocks[0]=bodies.blocks[1];
+  bodies.blocks[2]=fixed.blocks[0];
+  if(bodies[8].x!=2.0 || bodies.blocks[2].x[3]!=99.0)return 9;
+  view aosoa(4) Body[] alias_view=bodies;
+  alias_view.blocks[0].x[1]=123.0;
+  if(bodies[1].x!=123.0)return 10;
+  bodies.length=1;
+  if(&bodies.blocks[0].x[0]!=&bodies.x[0])return 11;
+  print(42);return 0;
+}

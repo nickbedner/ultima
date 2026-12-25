@@ -38,7 +38,7 @@ cannot collide with function names or struct aliases in the source unit.
 
 ## Initializers
 
-An explicit initializer is required. Global, persistent, and thread-local objects are
+Ordinary automatic scalar, pointer, array and record declarations require an explicit initializer or the `uninitialized` marker. Global, persistent, and thread-local objects are
 initialized as native constant data; no function is executed to initialize
 one, and no first-call guard or dynamic allocation is generated.
 
@@ -68,6 +68,63 @@ Persistent data is shared, not thread-local. Ultima does not implicitly
 synchronize accesses; concurrent mutation requires programmer-managed
 synchronization. It does not allocate objects on a general-purpose heap or
 introduce an allocator interface. Modules and cross-unit data declarations are outside the current implementation.
+
+## Explicitly uninitialized automatic storage
+
+```c
+align(64) u8[4096] scratch = uninitialized;
+i32 value = uninitialized;
+value = 42;
+```
+
+`= uninitialized;` requests ordinary automatic storage without initializer
+stores, zeroing, or heap allocation. It works for scalar and SIMD values,
+raw pointers, fixed arrays (including multidimensional and pointer arrays),
+structs, unions, and fixed-size SoA/AoSoA/component-split storage. Type aliases
+and explicit object alignment retain their normal meanings. Fixed-size split
+storage without an initializer still defaults to zero; using the marker also
+leaves its unused physical lanes uninitialized.
+
+Every value must be written before it is read, including before compound
+updates, copying whole records or accessing physical SIMD lanes. This is a
+programmer obligation, not a definite-assignment analysis. Reads of unwritten
+storage have undefined behavior; the contents are not guaranteed to be zero
+or to retain a previous value. Bounds and type checking still apply.
+
+The marker is contextual only when it is the complete declaration initializer
+followed by a semicolon. If an identifier with that spelling is intended as a
+value, parenthesize it (`i32 copy = (uninitialized);`). It is not a value or
+an expression that can be assigned later. Uninitialized declarations cannot be
+used for constants, globals, persistent or thread-local storage, view
+descriptors, or executed during compile-time evaluation. Default view
+initialization remains an empty descriptor, and binding still never initializes
+backing memory.
+
+## Explicit aggregate alignment
+
+```c
+align(64) struct Body alias Body { u8 kind; i32 id; }
+struct WorkerState alias WorkerState {
+  align(64) u64 completed;
+  align(64) u64 pending;
+}
+```
+
+`align(N)` on a struct sets its minimum ABI alignment, while `align(N)` on
+fields sets their minimum alignment within the record. The compiler preserves
+source field order and field types, inserting ABI padding as needed. Weaker
+requests do not reduce natural alignment. Tail padding is included in `size`
+and in array and pointer strides. `alignment`, `offset`, debug metadata and
+contiguous view layout queries use the actual target ABI. Multiple fields in
+one declaration each receive the requested alignment.
+
+Aggregate alignment currently accepts literal powers of two from 1 through
+4096. The backend diagnoses requests it cannot represent on the selected
+LLVM target. Explicit union alignment and split layouts of explicitly aligned
+records are not yet supported. This differs from object-only `align(N)`, which
+can overalign a particular storage declaration without changing its type.
+No runtime allocation or extra logical fields are introduced. Foreign ABI
+compatibility for over-aligned by-value records is not promised.
 
 ## Native thread-local storage
 

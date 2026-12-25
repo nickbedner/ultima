@@ -1,0 +1,5 @@
+struct Key alias Key {
+  i32 value;
+  i32 operator ==(Key rhs) { return value; }
+}
+i64 main() { return 0; }

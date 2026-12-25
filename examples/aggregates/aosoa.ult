@@ -1,0 +1,36 @@
+struct Body alias Body {
+  vec3 position;
+  f32 lifetime;
+}
+
+void advance(f32[4] values) {
+  simd f32[4] v = vector_load_unaligned(values, 4);
+  vector_store_unaligned(values, v + 1.0);
+}
+
+i64 main() {
+  aosoa(4) Body[5] bodies;
+  print(size(bodies));
+  print(size(bodies.blocks[0]));
+  print(size(bodies.blocks[0].position));
+  print(bodies.blocks[1].lifetime[3]);
+  for (i32 b = 0; b < 2; b++) {
+    for (i32 l = 0; l < 4; l++) {
+      if (b * 4 + l < 5) {
+        bodies.blocks[b].position[l] = vec3(b * 4 + l);
+        bodies.blocks[b].lifetime[l] = 2.0;
+      }
+    }
+  }
+  advance(bodies.blocks[0].lifetime);
+  bodies.blocks[1].position[0].z += 3.0;
+  print(bodies.blocks[0].lifetime[3]);
+  print(bodies.blocks[1].position[0].z);
+  print(bodies.blocks[1].lifetime[3]);
+  aosoa(4) Body[5] copy;
+  copy = bodies;
+  copy.blocks[1].position[0].z = 9.0;
+  print(bodies.blocks[1].position[0].z);
+  print(copy.blocks[1].position[0].z);
+  return 0;
+}

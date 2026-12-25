@@ -1,0 +1,35 @@
+struct P alias P{vec3 p;i32 n;}
+struct T alias T{vec3 p;} struct E alias E{T t;i32 n;}
+bool bind_ints(view i32[]* v,i32[4] a){return layout_bind(v,a,size(a),4);}
+bool unbind(view i32[]* v){return layout_bind(v,null,0,0);}
+bool forward(view i32[]* v,i32[4] a){return bind_ints(v,a);}
+bool fail_bind(view i32[]* v,i32[4] a){return layout_bind(v,a,1,4);}
+void trim(view i32[]* v){v->length=2;}
+void bump(view i32[]* v){view i32[] local=*v;local[0]+=1;}
+void clear_descriptor(view i32[]* v){view i32[] empty;*v=empty;}
+bool bind_aos(view P[]* v,P[5] a){return layout_bind(v,a,size(a),5);}
+bool bind_soa(view soa P[]* v,void* p,usize n){return layout_bind(v,p,n,5);}
+bool bind_blocked(view aosoa(4) P[]* v,void* p,usize n){return layout_bind(v,p,n,5);}
+bool bind_nested(view aosoa_components(4) E[]* v,void* p,usize n){return layout_bind(v,p,n,5);}
+void trim_nested(view aosoa_components(4) E[]* v){v->length=2;}
+i64 main(){
+  i32[4] a=0;view i32[] v;if(!forward(&v,a))return 1;
+  if(v.length!=4)return 2;v[3]=7;
+  if(fail_bind(&v,a)||v.length!=4||v[3]!=7)return 3;
+  if(unbind(null))return 4;
+  view i32[] copy=v;trim(&v);bump(&v);
+  if(v.length!=2||copy.length!=4||a[0]!=1)return 5;
+  clear_descriptor(&v);if(v.length!=0||copy[3]!=7)return 6;
+  if(!unbind(&copy)||copy.length!=0||a[3]!=7)return 7;
+  P initial={vec3(1),1};P[5] records=initial;view P[] av;
+  if(!bind_aos(&av,records))return 8;av[4].n=9;if(records[4].n!=9)return 9;
+  align(32) u8[512] raw=0;view soa P[] sv;
+  if(!bind_soa(&sv,(void*)&raw[0],size(raw)))return 10;sv[4]=initial;if(sv[4].p.x!=1.0)return 11;
+  align(32) u8[512] raw2=0;view aosoa(4) P[] bv;
+  if(!bind_blocked(&bv,(void*)&raw2[0],size(raw2)))return 12;bv[4]=initial;bv.blocks[1].n[0]+=1;if(bv[4].n!=2)return 13;
+  align(32) u8[512] raw3=0;view aosoa_components(4) E[] cv;
+  if(!bind_nested(&cv,(void*)&raw3[0],size(raw3)))return 14;E e={{vec3(1)},1};cv[0]=e;cv[4]=e;
+  trim_nested(&cv);if(cv.length!=2||cv[0].t.p.x!=1.0)return 15;
+  cv[0].t.p+=vec3(2);if(cv[0].t.p.x!=3.0)return 16;
+  print(42);return 0;
+}

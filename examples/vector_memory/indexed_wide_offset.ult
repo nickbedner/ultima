@@ -1,0 +1,1 @@
+i64 main(){i32[2] a=0;i32* p=&a[0];simd u64[2] idx={0,(u64)-1};simd i32[2] v=vector_gather(p,idx);return v[0];}

@@ -1,0 +1,49 @@
+alias simd f32[2] V2;
+struct Matrix alias Matrix {
+  V2[2] columns;
+  Matrix operator *(f32 rhs) @symmetric {
+    Matrix r={{columns[0]*rhs,columns[1]*rhs}}; return r;
+  }
+  V2 operator *(V2 rhs) @expression { columns[0]*rhs.x+columns[1]*rhs.y; }
+  Matrix operator *(Matrix rhs) {
+    Matrix r={{columns[0]*rhs.columns[0].x+columns[1]*rhs.columns[0].y,columns[0]*rhs.columns[1].x+columns[1]*rhs.columns[1].y}}; return r;
+  }
+}
+struct Number alias Number {
+  i32 value;
+  Number operator +(i32 rhs) @symmetric { Number n={value+rhs}; return n; }
+  Number operator +(i64 rhs) { Number n={value+(i32)rhs+100}; return n; }
+  Number operator *(i32 rhs) @symmetric { Number n={value*rhs}; return n; }
+}
+alias Number N;
+struct Holder alias Holder { Number n; }
+i32 ct_scalar(i32[1] state) { state[0]=state[0]*10+1; return 2; }
+Number ct_record(i32[1] state) { state[0]=state[0]*10+2; Number n={5}; return n; }
+i32 verify() {
+  Matrix m={{V2(1,2),V2(3,4)}};
+  Matrix a=2.0*m; Matrix b=m*2.0;
+  if(a.columns[0].y!=4 || a.columns[1].x!=6 || b.columns[1].y!=8)return 1;
+  Matrix c=3.0*(2.0*m); if(c.columns[0].x!=6)return 2;
+  V2 v=m*V2(2,3); if(v.x!=11 || v.y!=16)return 3;
+  N n={10}; N k=2+n; if(k.value!=12)return 4;
+  k=n+(i64)2; if(k.value!=112)return 5;
+  Holder h={n}; k=3*h.n; if(k.value!=30)return 6;
+  N[2] items={n,k}; k=2*items[1]; if(k.value!=60)return 7;
+  k=(2+3)*n; if(k.value!=50)return 8;
+  i32[1] state=0; N ordered=ct_scalar(state)*ct_record(state);
+  if(ordered.value!=10 || state[0]!=12)return 9;
+  return 42;
+}
+const VERIFIED=verify();
+global i32 effects=0;
+i32 scalar(){ effects=effects*10+1; return 2; }
+Number record(){ effects=effects*10+2; Number n={5}; return n; }
+i64 main(){
+  if(VERIFIED!=42 || verify()!=42)return 1;
+  Number n=scalar()*record();
+  if(n.value!=10 || effects!=12)return 2;
+  effects=0;
+  n=record()*scalar();
+  if(n.value!=10 || effects!=21)return 3;
+  print(42); return 0;
+}

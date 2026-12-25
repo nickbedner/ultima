@@ -1,0 +1,57 @@
+alias simd i32[8] Int8;
+struct Payload alias Payload {
+  Int8 values;
+  mask[8] active;
+}
+i32 verify() {
+  Int8 values = {1,2,3,4,5,6,7,8};
+  mask[8] active = tail_mask(8, 5);
+  Payload p = {values, active};
+  i32 total = 0;
+  for (v, lane : p.values) {
+    if (p.active[lane]) total += v;
+    v = 100;
+    lane = 100;
+  }
+  if (total != 15 || p.values[0] != 1) return 0;
+  for (enabled, lane : p.active) {
+    if (enabled) total += (i32)lane;
+    enabled = false;
+  }
+  if (total != 25 || !p.active[0]) return 0;
+  simd f64[3] xyz = {1.0, 2.0, 3.0};
+  for (x : xyz) total += (i32)x;
+  simd u8[64] wide = (simd u8[64])1;
+  for (v : wide) total += (i32)v;
+  mask[64] empty = tail_mask(64, 0);
+  for (enabled : empty) if (enabled) return 0;
+  const mask[4] sparse = {true, false, true, false};
+  for (enabled, lane : sparse) if (enabled) total += (i32)lane;
+  Int8 live = values;
+  outer: for (v, lane : live) {
+    defer total += 1;
+    if (lane == 0) { live[1] = 20; continue; }
+    total += v;
+    if (lane == 1) escape outer;
+  }
+  return total;
+}
+const VERIFIED = verify();
+i32 sum_lanes(Int8 values) {
+  i32 sum = 0;
+  for (v : values) sum += v;
+  return sum;
+}
+i64 main() {
+  if (VERIFIED != 119 || verify() != 119) return 1;
+  Int8 values = Int8(2);
+  if (sum_lanes(values) != 16) return 2;
+  mask[8] enabled = values > 1;
+  for (active, lane : enabled) {
+    if (!active) return 3;
+    values[lane] = 3;
+  }
+  if (sum_lanes(values) != 24) return 4;
+  print(42);
+  return 0;
+}

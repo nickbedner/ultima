@@ -1,0 +1,44 @@
+alias bool Truth;
+struct Key alias Key {
+  i32 value;
+  Truth operator ==(Key rhs) @expression { value == rhs.value; }
+  bool operator !=(Key rhs) @expression { value != rhs.value; }
+  bool operator <(Key rhs) @expression { value < rhs.value; }
+  bool operator <=(Key rhs) @expression { value <= rhs.value; }
+  bool operator >(Key rhs) @expression { value > rhs.value; }
+  bool operator >=(Key rhs) @expression { value >= rhs.value; }
+  Key operator +(Key rhs) { Key result={value+rhs.value}; return result; }
+}
+alias Key KeyAlias;
+struct Holder alias Holder { Key key; }
+struct Threshold alias Threshold {
+  i32 value;
+  bool operator <(i32 rhs) { value+=1; return value<rhs; }
+}
+Key key(i32 n) { Key k={n}; return k; }
+i32 check() {
+  Key a={2}; KeyAlias b={5}; Key c={2};
+  if (!(a==c) || a==b || a!=c || !(a!=b)) return 1;
+  if (!(a<b) || b<a || !(a<=c) || b<=a) return 2;
+  if (!(b>a) || a>b || !(a>=c) || a>=b) return 3;
+  Holder h={{2}};
+  Key[2] keys={{2},{5}};
+  if (!(h.key==keys[0]) || !(keys[1]>h.key)) return 4;
+  if (!(a+c<key(5)) || !(key(5)==b)) return 5;
+  Threshold t={2};
+  if (!(t<4) || t.value!=2) return 6;
+  bool q=key(2)==a;
+  if (!q) return 7;
+  if (!all(vec2(1)==vec2(1))) return 8;
+  return 42;
+}
+const VERIFIED=check();
+global i32 effects=0;
+Key once(i32 n) { effects=effects*10+n; return key(n); }
+i64 main() {
+  if (VERIFIED!=42 || check()!=42) return 1;
+  if (!(once(1)<once(2)) || effects!=12) return 2;
+  if (false && once(3)==once(4)) return 3;
+  if (effects!=12) return 4;
+  print(42); return 0;
+}

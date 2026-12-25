@@ -1,0 +1,13 @@
+include "../../lib/math.hult";
+mat4 other_projection();
+i64 main() {
+  mat4 a = ortho_lh_zo(-2, 2, -2, 2, 1, 9);
+  mat4 b = other_projection();
+  for (i32 c=0; c<4; c++) {
+    for (i32 r=0; r<4; r++) {
+      if (a[c][r] != b[c][r]) return 1;
+    }
+  }
+  print(42);
+  return 0;
+}

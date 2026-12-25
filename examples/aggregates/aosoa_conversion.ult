@@ -1,0 +1,47 @@
+struct Particle alias Particle {
+  vec3 position;
+  i32 lifetime;
+  bool active;
+}
+
+const Particle[5] SEEDS = {{vec3(1), 1, true}, {vec3(2), 2, false}, {vec3(3), 3, true}, {vec3(4), 4, false}, {vec3(5), 5, true}};
+
+bool verify() {
+  Particle seed = {vec3(0), 0, false};
+  Particle[5] aos = seed;
+  for (i32 i = 0; i < 5; i++) {
+    aos[i] = SEEDS[i];
+  }
+  aosoa(4) Particle[5] blocked = aos;
+  blocked.blocks[1].lifetime[3] = 123;
+  blocked.blocks[1].position[2] = vec3(99);
+  blocked.blocks[1].active[1] = true;
+  soa Particle[5] columns = blocked;
+  aosoa(2) Particle[5] narrower = columns;
+  aosoa(64) Particle[5] wider = blocked;
+  aosoa(4) Particle[5] same = blocked;
+  soa Particle[5] column_copy = columns;
+  Particle[5] result = narrower;
+  aosoa(1) Particle[5] constants = SEEDS;
+  blocked[0].lifetime = 999;
+  columns[1].position = vec3(77);
+  narrower[2].active = false;
+  for (i32 i = 0; i < 5; i++) {
+    if (result[i].lifetime != aos[i].lifetime || result[i].position.z != aos[i].position.z || result[i].active != aos[i].active) return false;
+    if (wider[i].lifetime != aos[i].lifetime || same[i].position.x != aos[i].position.x || column_copy[i].position.y != aos[i].position.y || constants[i].active != aos[i].active) return false;
+  }
+  return wider.blocks[0].lifetime[63] == 0 && same.blocks[1].lifetime[3] == 0 && same.blocks[1].position[2].x == 0.0 && !same.blocks[1].active[1] && narrower.blocks[2].lifetime[1] == 0 && aos[0].lifetime == 1 && result[2].active;
+}
+
+bool borrowed(Particle[5] input) {
+  aosoa(4) Particle[5] blocked = input;
+  return blocked[4].lifetime == input[4].lifetime;
+}
+
+const OK = verify();
+i64 main() {
+  Particle[5] source = SEEDS;
+  if (!OK || !verify() || !borrowed(source)) return 1;
+  print(42);
+  return 0;
+}

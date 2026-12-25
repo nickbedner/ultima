@@ -1,0 +1,37 @@
+struct Particle alias Particle {vec3 position; i32 life;}
+global i32 calls=0;
+i32* source(i32* p){calls=calls*10+1;return p;}
+usize span(){calls=calls*10+2;return 16;}
+usize extent(){calls=calls*10+3;return 4;}
+i64 main(){
+  i32[4] a={11,22,33,44};
+  i32[4] b={1,2,3,4};
+  view i32[] v;
+  if(!layout_bind(&v,source(a),span(),extent()) || calls!=123)return 1;
+  if(v.length!=4 || v[0]!=11 || v[3]!=44)return 2;
+  if(layout_bind(&v,b,15,4))return 3;
+  if(v.length!=4 || v[0]!=11)return 4;
+  if(layout_bind(&v,b,17,4))return 5;
+  if(layout_bind(&v,null,16,4))return 6;
+  if(layout_bind(&v,b,16,(usize)-1))return 7;
+  align(16) u8[32] raw=0;
+  if(layout_bind(&v,(void*)(&raw[1]),16,4))return 8;
+  if(layout_bind(&v,(void*)((usize)-4),8,1))return 9;
+  if(v.length!=4 || v[0]!=11 || b[0]!=1 || b[3]!=4)return 10;
+  if(!layout_bind(&v,b,16,2))return 11;
+  v[1]+=40;
+  if(b[1]!=42 || a[1]!=22)return 12;
+  if(!layout_bind(&v,null,0,0) || v.length!=0 || v.data!=null)return 13;
+  if(layout_bind(&v,null,1,0))return 14;
+  if(!layout_bind(&v,b,16,0) || v.length!=0)return 15;
+  Particle p={vec3(1,2,3),42};Particle[2] particles=p;
+  view Particle[] pv;
+  if(!layout_bind(&pv,particles,layout_size(pv,2),2))return 16;
+  if(pv[1].life!=42 || pv[0].position.y!=2.0)return 17;
+  view vec3[] vectors;
+  align(32) u8[64] buffer=0;
+  if(!layout_bind(&vectors,(void*)buffer,64,2))return 18;
+  vectors[1]=vec3(4,5,6);
+  if(vectors[1].z!=6.0)return 19;
+  print(42);return 0;
+}

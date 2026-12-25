@@ -1,0 +1,29 @@
+extern usize memory_page_size();
+extern void* memory_reserve(usize size);
+extern i32 memory_commit(void* address,usize size);
+extern i32 memory_release(void* address,usize size);
+struct Particle alias Particle {vec3 position; i32 life;}
+i64 main(){
+  view aosoa(8) Particle[] particles;
+  usize page=memory_page_size();
+  usize block=layout_size(particles,8);
+  if(page==0 || page>(usize)-1/2 || block==0 || block>page)return 1;
+  usize reserved=page*2;
+  usize first=(page/block)*8;
+  usize second=(reserved/block)*8;
+  if(second<=first)return 2;
+  void* base=memory_reserve(reserved);
+  if(base==null)return 3;
+  if(memory_commit(base,page)==0){memory_release(base,reserved);return 4;}
+  if(!layout_bind(&particles,base,page,first)){memory_release(base,reserved);return 5;}
+  Particle seed={vec3(1,2,3),42};particles[first-1]=seed;
+  i32* saved=&particles[first-1].life;
+  if(memory_commit((void*)((u8*)base+page),page)==0){memory_release(base,reserved);return 6;}
+  if(!layout_bind(&particles,base,reserved,second)){memory_release(base,reserved);return 7;}
+  if(&particles[first-1].life!=saved || *saved!=42){memory_release(base,reserved);return 8;}
+  particles[second-1]=particles[first-1];
+  i32 result=particles[second-1].life;
+  if(!layout_bind(&particles,null,0,0)){memory_release(base,reserved);return 9;}
+  if(memory_release(base,reserved)==0)return 10;
+  print(result);return 0;
+}

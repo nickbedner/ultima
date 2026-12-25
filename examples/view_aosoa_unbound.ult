@@ -1,0 +1,2 @@
+struct P alias P{i32 x;f64 y;}
+i64 main(){view aosoa(4) P[] v;P p={1,2.0};v[0]=p;return 0;}

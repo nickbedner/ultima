@@ -1,0 +1,6 @@
+include "fundamental_type_aliases.hult";
+include "fundamental_type_aliases.hult";
+simd f32[3] sum_positions(simd f32[3] a, vec3 b) { return a+b; }
+bool verify() { vec3 p = sum_positions(vec3(1,2,3), vec3(4,5,6)); EntityID id=7; return p.z==9.0 && id==7; }
+const VERIFIED=verify();
+i64 main() { if (!VERIFIED || !verify()) return 1; print(42); return 0; }

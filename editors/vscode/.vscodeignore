@@ -1,0 +1,15 @@
+**/.git/**
+.vscode/**
+.gitignore
+.vscodeignore
+build*/**
+CMakeLists.txt
+node_modules/**
+**/*.vsix
+test/**
+tools/**
+dist/**
+**/__pycache__/**
+
+.vscode-test/**
+packaged-e2e/**

@@ -1,0 +1,77 @@
+{
+  "Entry point": {
+    "prefix": "main",
+    "body": [
+      "i64 main() {",
+      "  ${0:return 0;}",
+      "}"
+    ],
+    "description": "Ultima entry point"
+  },
+  "Function": {
+    "prefix": "fn",
+    "body": [
+      "${1:void} ${2:name}(${3}) {",
+      "  $0",
+      "}"
+    ],
+    "description": "Function definition"
+  },
+  "Expression function": {
+    "prefix": "exprfn",
+    "body": [
+      "${1:f32} ${2:name}(${3:f32 x}) @expression {",
+      "  ${0:x};",
+      "}"
+    ],
+    "description": "Expression function"
+  },
+  "Header include": {
+    "prefix": "include",
+    "body": [
+      "include \"${1:header.hult}\";$0"
+    ],
+    "description": "Include a source-relative header"
+  },
+  "Transparent alias": {
+    "prefix": "alias",
+    "body": [
+      "alias ${1:u32} ${2:EntityID};$0"
+    ],
+    "description": "Alternative name for an existing type"
+  },
+  "SIMD declaration": {
+    "prefix": "simd",
+    "body": [
+      "simd ${1:f32}[${2:4}] ${3:value} = (simd ${1}[${2}])${4:0.0};$0"
+    ],
+    "description": "Native SIMD value"
+  },
+  "Compile-time conditional": {
+    "prefix": "ctif",
+    "body": [
+      "@comptime if (${1:true}) {",
+      "  $0",
+      "}"
+    ],
+    "description": "Compile-time conditional"
+  },
+  "For loop": {
+    "prefix": "for",
+    "body": [
+      "for (${1:usize} ${2:i} = 0; ${2:i} < ${3:count}; ${2:i}++) {",
+      "  $0",
+      "}"
+    ],
+    "description": "C-style counted loop"
+  },
+  "Struct": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Name} {",
+      "  $0",
+      "};"
+    ],
+    "description": "Tagged struct declaration"
+  }
+}

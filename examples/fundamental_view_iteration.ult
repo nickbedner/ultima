@@ -1,0 +1,57 @@
+struct P alias P { vec3 position; i32 n; }
+struct E alias E { P p; u32 flags; }
+struct System alias System { view aosoa_components(4) E[] entities; }
+i32 fixed_sum() {
+  P init = {vec3(1,2,3), 7};
+  soa P[5] a = init;
+  aosoa(4) P[5] b = init;
+  aosoa_components(4) P[5] c = init;
+  i32 sum = 0;
+  for (v : a) sum += v.n;
+  for (v : b) sum += (i32)v.position.x;
+  for (v, i : c) { sum += v.n + (i32)i; v.n = 0; i = 100; }
+  if (c[4].n != 7) return 0;
+  return sum;
+}
+const VERIFIED = fixed_sum();
+void update(view P[] particles) {
+  for (*p, i : particles) { p->n += (i32)i; }
+}
+i64 main() {
+  if (VERIFIED != 85 || fixed_sum() != 85) return 1;
+  i32[5] nums = {1,2,3,4,5};
+  view i32[] values = {nums, 5};
+  i32 total = 0;
+  for (*v, i : values) { *v += (i32)i; }
+  for (v, i : values) { total += v; if (i == 2) values.length = 3; }
+  if (total != 9 || nums[4] != 9) return 2;
+  view i32[] empty;
+  for (v : empty) return 3;
+  P initial = {vec3(1,2,3), 7}; P[5] records = initial;
+  view P[] aos; if (!layout_bind(&aos,records,size(records),5)) return 4;
+  update(aos);
+  align(32) u8[1024] m1=0; align(32) u8[1024] m2=0; align(32) u8[1024] m3=0;
+  view soa P[] soa_v; view aosoa(4) P[] blocked; view aosoa_components(4) P[] components;
+  if (!layout_bind(&soa_v,m1,size(m1),5)||!layout_bind(&blocked,m2,size(m2),5)||!layout_bind(&components,m3,size(m3),5)) return 5;
+  if (!layout_copy(soa_v,aos)||!layout_copy(blocked,aos)||!layout_copy(components,aos)) return 6;
+  total=0;
+  for (p : soa_v) total += p.n;
+  for (p : blocked) total += p.n;
+  components.blocks[1].n[1]=999;
+  for (p, i : components) { total += p.n; components[i].n += 1; p.n=0; }
+  if (total != 135 || components[4].n != 12 || components.blocks[1].n[1] != 999) return 7;
+  view aosoa_components(4) E[] empty_e; System system = {empty_e};
+  align(32) u8[1024] m4=0;
+  if (!layout_bind(&system.entities,m4,size(m4),5)) return 8;
+  E entity = {initial, 3};
+  for (usize i=0;i<5;i++) system.entities[i]=entity;
+  total=0;
+  search: for (e, i : system.entities) {
+    defer total += 1;
+    if (i == 1) continue;
+    total += e.p.n;
+    if (i == 2) escape search;
+  }
+  if (total != 17) return 9;
+  print(42); return 0;
+}

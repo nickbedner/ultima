@@ -1,0 +1,1 @@
+i64 main(){view i32[] values;values.length=1;return values[0];}

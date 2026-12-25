@@ -1,0 +1,64 @@
+struct Particle alias Particle {
+  vec3 position;
+  i32 lifetime;
+  bool active;
+}
+
+const Particle[5] SEEDS = {{vec3(1), 1, true}, {vec3(2), 2, false}, {vec3(3), 3, true}, {vec3(4), 4, false}, {vec3(5), 5, true}};
+
+bool verify() {
+  Particle[5] original = SEEDS;
+  Particle[5] result = SEEDS;
+  soa Particle[5] columns;
+  aosoa(4) Particle[5] narrow;
+  aosoa(8) Particle[5] wide;
+  aosoa(4) Particle[5] physical;
+  aosoa(1) Particle[5] single;
+  aosoa(64) Particle[5] large;
+  for (i32 cycle = 0; cycle < 2; cycle++) {
+    narrow.blocks[1].lifetime[3] = 99;
+    narrow = original;
+    if (narrow.blocks[1].lifetime[3] != 0) return false;
+    narrow[4].position.y += 10.0;
+    narrow.blocks[1].lifetime[3] = 123;
+    narrow.blocks[1].active[2] = true;
+    physical = narrow;
+    physical = physical;
+    if (physical.blocks[1].lifetime[3] != 123 || !physical.blocks[1].active[2]) return false;
+    wide.blocks[0].lifetime[7] = 77;
+    wide.blocks[0].active[6] = true;
+    wide = narrow;
+    if (wide.blocks[0].lifetime[7] != 0 || wide.blocks[0].active[6]) return false;
+    columns = wide;
+    single = columns;
+    large = single;
+    result = large;
+    for (i32 i = 0; i < 5; i++) {
+      if (result[i].lifetime != original[i].lifetime || result[i].active != original[i].active || result[i].position.x != original[i].position.x) return false;
+    }
+    if (result[4].position.y != 15.0 || large.blocks[0].lifetime[63] != 0 || narrow.blocks[1].lifetime[3] != 123) return false;
+    columns[4].lifetime = 55;
+    if (result[4].lifetime != 5 || single[4].lifetime != 5) return false;
+    narrow = columns;
+    if (narrow[4].lifetime != 55 || narrow.blocks[1].lifetime[3] != 0) return false;
+    wide = SEEDS;
+    if (wide[4].position.y != 5.0 || wide[4].lifetime != 5) return false;
+  }
+  return original[4].position.y == 5.0 && original[4].lifetime == 5;
+}
+
+void borrowed(Particle[5] values) {
+  aosoa(4) Particle[5] blocked;
+  blocked = values;
+  blocked[4].lifetime += 10;
+  values = blocked;
+}
+
+const OK = verify();
+i64 main() {
+  Particle[5] input = SEEDS;
+  borrowed(input);
+  if (!OK || !verify() || input[4].lifetime != 15 || input[0].lifetime != 1) return 1;
+  print(42);
+  return 0;
+}

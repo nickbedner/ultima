@@ -1,0 +1,47 @@
+i32 do(i32 n) { return n; }
+i32 verify() {
+  i32 x=0;
+  do { x+=1; } while(false);
+  if(x!=1) return -1;
+  i32 n=0;
+  do {
+    defer n+=1;
+    if(n<2) continue;
+    x+=10;
+  } while(n<4);
+  if(n!=4 || x!=21) return -2;
+  do { defer x+=1; break; } while(false);
+  if(x!=22) return -3;
+  outer: do {
+    defer x+=10;
+    do {
+      defer x+=10;
+      switch(x) { case 22: escape outer; default: break; }
+    } while(false);
+    x=0;
+  } while(false);
+  if(x!=42) return -4;
+  @nounroll do { x+=1; } while(false);
+  return do(x-1);
+}
+const VERIFIED=verify();
+global i32 tests=0;
+bool condition(i32 n) { tests+=1; return n<3; }
+i32 early_return(i32* n) {
+  do { defer *n+=1; return *n; } while(condition(0));
+  return -1;
+}
+i64 main() {
+  if(VERIFIED!=42 || verify()!=42) return 1;
+  i32 n=0;
+  do { defer n+=1; continue; } while(condition(n));
+  if(n!=3 || tests!=3) return 2;
+  do { break; } while(condition(0));
+  if(tests!=3) return 3;
+  stop: do { escape stop; } while(condition(0));
+  if(tests!=3) return 4;
+  i32 returned=10;
+  if(early_return(&returned)!=10 || returned!=11 || tests!=3) return 5;
+  print(VERIFIED);
+  return 0;
+}

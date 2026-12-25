@@ -1,0 +1,26 @@
+struct Table alias Table {
+  i32[4] items;
+  i32 writes;
+  i32 operator [](usize index) { return items[index]; }
+  void operator []=(usize index, i32 value) {
+    items[index] = value + 1;
+    writes++;
+  }
+}
+struct Container alias Container { Table table; }
+global i32 order = 0;
+usize receiver_index() { order = order * 10 + 1; return 0; }
+usize element_index() { order = order * 10 + 2; return 1; }
+i32 value() { order = order * 10 + 3; return 40; }
+void assign(Table* t) { (*t)[0] = 9; }
+i64 main() {
+  Container initial = {{0, 0}};
+  Container[2] containers = initial;
+  containers[receiver_index()].table[element_index()] = value();
+  if (order != 123) return 1;
+  if (containers[0].table[1] != 41 || containers[0].table.writes != 1) return 2;
+  assign(&containers[0].table);
+  if (containers[0].table[0] != 10 || containers[0].table.writes != 2) return 3;
+  print(containers[0].table[1] + 1);
+  return 0;
+}

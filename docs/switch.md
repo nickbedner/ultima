@@ -26,10 +26,5 @@ the appropriate dispatch strategy for the target and optimization level.
 Range labels, multiple values per case, switch expressions, explicit
 fallthrough, variant cases and unchecked `jump` are subsequent parity stages.
 
-## Planned native game vectors
-
-The native `simd f32[2]`, `simd f32[3]`, and `simd f32[4]` types already
-provide component-wise operators. The next game-math stage will add convenient
-`vec2`, `vec3`, and `vec4` spellings. Named components, scalar broadcasting
-and further math operations will be specified and tested separately. See
-[Native SIMD vectors](vectors.md) for three-lane storage and ABI details.
+For the planned labeled `escape` syntax and its interaction with nested
+loops and switches, see [Control flow](control-flow.md).

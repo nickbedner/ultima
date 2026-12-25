@@ -1,0 +1,29 @@
+struct Particle alias Particle {
+  vec3 position;
+  i32 lifetime;
+  bool active;
+}
+
+Particle make(i32* calls) {
+  *calls = *calls + 1;
+  Particle p = {vec3(1, 2, 3), 7, true};
+  return p;
+}
+
+const Particle SEED = {vec3(9), 10, true};
+
+i64 main() {
+  i32 calls = 0;
+  aosoa(4) Particle[5] p = make(&calls);
+  if (calls != 1 || p[0].lifetime != 7 || p[4].position.z != 3.0 || !p[4].active) return 1;
+  if (p.blocks[1].lifetime[1] != 0 || p.blocks[1].active[3] || p.blocks[1].position[2].z != 0.0) return 2;
+  aosoa(2) Particle[3] q = {vec3(4), 8, true};
+  aosoa(64) Particle[65] w = SEED;
+  aosoa(1) Particle[2] n = p[4];
+  p[4].lifetime = 99;
+  if (q[2].lifetime != 8 || !q[2].active || q.blocks[1].active[1]) return 3;
+  if (w[63].lifetime != 10 || w[64].position.x != 9.0 || w.blocks[1].lifetime[63] != 0) return 4;
+  if (n[1].lifetime != 7 || p[4].lifetime != 99) return 5;
+  print(42);
+  return 0;
+}

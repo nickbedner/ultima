@@ -1,0 +1,37 @@
+struct Node alias Node { i32 value; Node*[2] links; }
+struct Table alias Table { i32*[3] slots; }
+global i32 persistent = 9;
+global i32*[2] global_slots = {&persistent, null};
+global Table global_table = {{&persistent, null, null}};
+void set(i32** slot, i32* value) { *slot = value; }
+i64 main() {
+  i32 a = 1;
+  i32 b = 2;
+  i32*[3] pointers = {&a, &b, null};
+  i32*[3] copied = pointers;
+  pointers[0][0] += 4;
+  *pointers[1] += 5;
+  set(&pointers[2], &a);
+  Table t = {{&a, &b, null}};
+  t.slots[0] = &b;
+  t.slots[0][0] += 1;
+  t.slots = pointers;
+  t.slots[2][0]++;
+  Node n = {3, null};
+  Node m = {4, null};
+  n.links[0] = &m;
+  n.links[0]->value += 2;
+  Node*[2] nodes = {&n, &m};
+  if (nodes[0]->links[0]->value != 6) return 1;
+  if (a != 6 || b != 8 || copied[2] != null) return 2;
+  if (size(pointers) != 3 * size(i32*)) return 3;
+  i32*[2] broadcast = &a;
+  Table filled = {&a};
+  if (broadcast[1] != &a || filled.slots[2] != &a) return 4;
+  broadcast = null;
+  if (broadcast[0] != null || broadcast[1] != null) return 5;
+  if (global_slots[0][0] != 9 || global_table.slots[0][0] != 9) return 6;
+  if (size(t.slots) != size(pointers)) return 7;
+  print(42);
+  return 0;
+}

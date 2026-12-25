@@ -1,0 +1,1 @@
+alias simd f32[2] V; i32 f(V a){return 1;} i32 f(simd f32[2] a){return 2;} i64 main(){return 0;}

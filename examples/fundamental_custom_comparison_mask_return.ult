@@ -1,0 +1,5 @@
+struct Key alias Key {
+  i32 value;
+  mask[4] operator <(Key rhs) { return tail_mask(4,0); }
+}
+i64 main() { return 0; }

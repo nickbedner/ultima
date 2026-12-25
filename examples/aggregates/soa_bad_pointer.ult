@@ -1,0 +1,2 @@
+struct P alias P { i32* value; }
+i64 main() { soa P[4] p; return 0; }

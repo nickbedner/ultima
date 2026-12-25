@@ -1,0 +1,54 @@
+struct Sample alias Sample { i32 x; i32 y; }
+struct Chunk alias Chunk {
+  i32[4] blocks;
+  vec3[2] points;
+  Sample[2] samples;
+  i32 flag;
+  const ZERO = {0, { {0.0,0.0,0.0}, {0.0,0.0,0.0} }, {{0,0},{0,0}}, 0};
+}
+struct Outer alias Outer { Chunk data; }
+Chunk make_chunk(i32 n) {
+  Chunk c = {{n, 2, 3, 4}, {vec3(1,2,3), vec3(4,5,6)}, {{7,8},{9,10}}, 11};
+  return c;
+}
+i32 sum_first(i32[2] data) { return data[0] + data[1]; }
+bool verify_fields() {
+  Chunk a = make_chunk(1);
+  Chunk b = a;
+  b.blocks[2] += 5;
+  b.points[1].z++;
+  b.samples[0].x *= 2;
+  b.blocks = a.blocks;
+  b.blocks[0]++;
+  i32[4] copied = b.blocks;
+  a.blocks = 9;
+  Outer outer = {b};
+  outer.data.samples[1].y--;
+  Chunk c = {copied, b.points, b.samples, 42};
+  Chunk z = Chunk.ZERO;
+  return a.blocks[2] == 9 && b.blocks[2] == 3 && b.blocks[0] == 2 &&
+    b.points[1].z == 7.0 && b.samples[0].x == 14 && b.samples[1].y == 10 &&
+    outer.data.samples[1].y == 9 && c.blocks[0] == 2 && c.flag == 42 &&
+    z.blocks[3] == 0 && z.samples[1].x == 0 && sum_first(c.blocks) == 4;
+}
+const VERIFIED = verify_fields();
+const Chunk FOLDED = make_chunk(12);
+global Chunk persistent_chunk = {{1,2,3,4}, {{1.0,2.0,3.0},{4.0,5.0,6.0}}, {{7,8},{9,10}}, 11};
+global i32 calls = 0;
+i32 next_value() { calls++; return calls; }
+void update(i32[4] values) { values[1] += 20; }
+i64 main() {
+  if (!VERIFIED || !verify_fields()) return 1;
+  Chunk c = FOLDED;
+  if (c.blocks[0] != 12 || c.points[1].z != 6.0 || c.samples[1].y != 10 || c.flag != 11) return 2;
+  Chunk* p = &c;
+  update(p->blocks);
+  p->blocks[3]++;
+  if (p->blocks[1] != 22 || c.blocks[3] != 5) return 3;
+  if (persistent_chunk.samples[1].y != 10 || persistent_chunk.points[0].y != 2.0) return 4;
+  Chunk d = {next_value(), vec3(2), c.samples, 0};
+  if (calls != 1 || d.blocks[0] != 1 || d.blocks[3] != 1 || d.points[1].x != 2.0) return 5;
+  d.blocks = c.blocks;
+  if (d.blocks[1] != 22) return 6;
+  print(42); return 0;
+}

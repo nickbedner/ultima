@@ -1,0 +1,34 @@
+struct P alias P{vec3 p;i32 n;}
+struct T alias T{vec3 p;} struct E alias E{T t;i32 n;}
+global i32 calls=0;
+view i32[] bind_ints(i32[4] a){calls+=1;view i32[] v={a,4};return v;}
+view i32[] prefix(view i32[] v){v.length=2;return v;}
+void bump(view i32[] v){v[0]+=1;}
+view P[] aos(P[5] a){view P[] v={a,5};return v;}
+view soa P[] soa_make(void* mem,usize bytes){view soa P[] v;if(!layout_bind(&v,mem,bytes,5))return v;return v;}
+view aosoa(4) P[] blocked(void* mem,usize bytes){view aosoa(4) P[] v;if(!layout_bind(&v,mem,bytes,5))return v;return v;}
+view aosoa_components(4) E[] nested(void* mem,usize bytes);
+view aosoa_components(4) E[] nested(void* mem,usize bytes){view aosoa_components(4) E[] v;if(!layout_bind(&v,mem,bytes,5))return v;return v;}
+view aosoa_components(4) E[] forward_nested(view aosoa_components(4) E[] v){v.length=2;return v;}
+i64 main(){
+  i32[4] a=0;view i32[] v=bind_ints(a);view i32[] w=prefix(v);
+  if(calls!=1||v.length!=4||w.length!=2)return 1;
+  bump(prefix(bind_ints(a)));w[0]+=1;
+  if(calls!=2||a[0]!=2)return 2;
+  v=prefix(v);if(v.length!=2)return 3;
+  P initial={vec3(1),1};P[5] records=initial;view P[] av=aos(records);
+  av[4].p+=vec3(1);if(records[4].p.x!=2.0)return 4;
+  align(32) u8[512] mem=0;view soa P[] sv=soa_make((void*)&mem[0],size(mem));
+  if(sv.length!=5)return 5;sv[4]=initial;sv.n[4]+=1;
+  if(sv[4].n!=2||sv[4].p.y!=1.0)return 6;
+  align(32) u8[512] mem2=0;view aosoa(4) P[] bv=blocked((void*)&mem2[0],size(mem2));
+  if(bv.length!=5)return 7;bv[4]=initial;bv.blocks[1].n[0]+=2;
+  if(bv[4].n!=3)return 8;
+  align(32) u8[512] mem3=0;view aosoa_components(4) E[] cv=nested((void*)&mem3[0],size(mem3));
+  if(cv.length!=5)return 9;E e={{vec3(1)},1};cv[0]=e;cv[4]=e;
+  view aosoa_components(4) E[] sub=forward_nested(cv);sub[0].t.p+=vec3(2);
+  if(cv.length!=5||sub.length!=2||cv[0].t.p.x!=3.0||cv[4].t.p.x!=1.0)return 10;
+  view aosoa_components(4) E[] failed=nested((void*)&mem3[0],1);
+  if(failed.length!=0)return 11;
+  print(42);return 0;
+}

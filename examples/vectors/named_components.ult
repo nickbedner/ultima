@@ -1,0 +1,38 @@
+struct Particle alias Particle {
+  vec3 position;
+  void step() { position.x += 1.0; }
+}
+global i32 calls = 0;
+i32 index_once() @noinline { calls += 1; return 1; }
+f32 amount_once() @noinline { calls += 10; return 2.0; }
+bool verify() {
+  vec3 p = {1.0, 2.0, 3.0};
+  p.x = 7.0;
+  p.g += 4.0;
+  p.z *= 2.0;
+  vec4 c = {1.0, 2.0, 3.0, 4.0};
+  c.a /= 2.0;
+  c.r = c.b;
+  ivec3 v = {1, 2, 3};
+  v.x <<= 3;
+  v.y |= 4;
+  v.z %= 2;
+  return p.r == 7.0 && p.y == 6.0 && p.b == 6.0 && c.w == 2.0
+    && c.x == 3.0 && v.x == 8 && v.y == 6 && v.z == 1;
+}
+const VERIFIED = verify();
+i64 main() {
+  if (!VERIFIED || !verify()) return 1;
+  Particle[2] particles = {{{1.0,2.0,3.0}},{{4.0,5.0,6.0}}};
+  particles[index_once()].position.y += amount_once();
+  if (calls != 11 || particles[1].position.g != 7.0 || particles[0].position.y != 2.0) return 2;
+  particles[1].step();
+  if (particles[1].position.x != 5.0) return 3;
+  vec3* ptr = &particles[1].position;
+  ptr->z = 8.0;
+  f32* lane = &ptr->y;
+  *lane = 9.0;
+  if (particles[1].position.z != 8.0 || particles[1].position.y != 9.0) return 4;
+  print(42);
+  return 0;
+}

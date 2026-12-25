@@ -1,0 +1,56 @@
+enum Direction : u8 { NORTH, SOUTH, EAST, WEST }
+enum Sparse : i64 { LOW = -9223372036854775808, A = -3, ALIAS = -3, B = 5, HIGH = 9223372036854775807 }
+enum Wide : u64 { ZERO = 0, TOP = 18446744073709551615 }
+i32 direction(Direction d) {
+  switch(d) {
+    case Direction.NORTH: return 1;
+    case Direction.SOUTH: return 2;
+    case Direction.EAST, Direction.WEST: return 3;
+  }
+}
+i32 sparse(Sparse s) {
+  switch(s) {
+    case Sparse.LOW: return 4;
+    case Sparse.A..Sparse.B: return 5;
+    case Sparse.HIGH: return 6;
+  }
+}
+i32 wide(Wide w) {
+  switch(w) {
+    case Wide.ZERO: fallthrough;
+    case Wide.TOP: return 7;
+  }
+}
+i32 partial(Direction d) {
+  i32 x=8;
+  switch(d) { case Direction.NORTH: x=0; }
+  return x;
+}
+i32 fallback(Direction d) {
+  switch(d) {
+    case Direction.NORTH..Direction.WEST: return 9;
+    default: return 10;
+  }
+}
+i32 verify() {
+  if (direction(Direction.NORTH)!=1 || direction(Direction.SOUTH)!=2 || direction(Direction.WEST)!=3) return -1;
+  if (sparse(Sparse.LOW)!=4 || sparse(Sparse.ALIAS)!=5 || sparse((Sparse)0)!=5 || sparse(Sparse.HIGH)!=6) return -2;
+  if (wide(Wide.ZERO)!=7 || wide(Wide.TOP)!=7) return -3;
+  if (partial((Direction)99)!=8 || fallback((Direction)99)!=10) return -4;
+  i32 x=0;
+  switch(Direction.SOUTH) {
+    case Direction.NORTH: x=99;
+    case Direction.SOUTH: defer x+=2; x=40; fallthrough;
+    case Direction.EAST, Direction.WEST: break;
+  }
+  return x;
+}
+const VERIFIED=verify();
+Direction selector(i32* calls) { *calls+=1; return Direction.EAST; }
+i64 main() {
+  if (VERIFIED!=42 || verify()!=42) return 1;
+  i32 calls=0;
+  if(direction(selector(&calls))!=3 || calls!=1) return 2;
+  print(VERIFIED);
+  return 0;
+}

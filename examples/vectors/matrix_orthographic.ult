@@ -1,0 +1,126 @@
+include "../../lib/math.hult";
+include "../../lib/math.hult"; // Native include-once guards.
+
+bool verify_orthographic() {
+  {
+    mat4 m = ortho_rh_zo(-3, 5, -2, 4, 2, 10);
+    vec4 a = m * vec4(-3, -2, -2, 1);
+    vec4 b = m * vec4(5, 4, -10, 1);
+    vec4 mid = m * vec4(1, 1, -6, 1);
+    if (!(length(a - vec4(-1,-1,0,1)) < 0.000001)) return false;
+    if (!(length(b - vec4(1,1,1,1)) < 0.000001)) return false;
+    if (!(length(mid - vec4(0,0,0.5,1)) < 0.000001)) return false;
+  }
+  {
+    mat4 m = ortho_lh_zo(-3, 5, -2, 4, 2, 10);
+    vec4 a = m * vec4(-3, -2, 2, 1);
+    vec4 b = m * vec4(5, 4, 10, 1);
+    vec4 mid = m * vec4(1, 1, 6, 1);
+    if (!(length(a - vec4(-1,-1,0,1)) < 0.000001)) return false;
+    if (!(length(b - vec4(1,1,1,1)) < 0.000001)) return false;
+    if (!(length(mid - vec4(0,0,0.5,1)) < 0.000001)) return false;
+  }
+  {
+    mat4 m = ortho_rh_no(-3, 5, -2, 4, 2, 10);
+    vec4 a = m * vec4(-3, -2, -2, 1);
+    vec4 b = m * vec4(5, 4, -10, 1);
+    vec4 mid = m * vec4(1, 1, -6, 1);
+    if (!(length(a - vec4(-1,-1,-1,1)) < 0.000001)) return false;
+    if (!(length(b - vec4(1,1,1,1)) < 0.000001)) return false;
+    if (!(length(mid - vec4(0,0,0.0,1)) < 0.000001)) return false;
+  }
+  {
+    mat4 m = ortho_lh_no(-3, 5, -2, 4, 2, 10);
+    vec4 a = m * vec4(-3, -2, 2, 1);
+    vec4 b = m * vec4(5, 4, 10, 1);
+    vec4 mid = m * vec4(1, 1, 6, 1);
+    if (!(length(a - vec4(-1,-1,-1,1)) < 0.000001)) return false;
+    if (!(length(b - vec4(1,1,1,1)) < 0.000001)) return false;
+    if (!(length(mid - vec4(0,0,0.0,1)) < 0.000001)) return false;
+  }
+  {
+    mat4 m = ortho_rh_zo_reversed(-3, 5, -2, 4, 2, 10);
+    vec4 a = m * vec4(-3, -2, -2, 1);
+    vec4 b = m * vec4(5, 4, -10, 1);
+    vec4 mid = m * vec4(1, 1, -6, 1);
+    if (!(length(a - vec4(-1,-1,1,1)) < 0.000001)) return false;
+    if (!(length(b - vec4(1,1,0,1)) < 0.000001)) return false;
+    if (!(length(mid - vec4(0,0,0.5,1)) < 0.000001)) return false;
+  }
+  {
+    mat4 m = ortho_lh_zo_reversed(-3, 5, -2, 4, 2, 10);
+    vec4 a = m * vec4(-3, -2, 2, 1);
+    vec4 b = m * vec4(5, 4, 10, 1);
+    vec4 mid = m * vec4(1, 1, 6, 1);
+    if (!(length(a - vec4(-1,-1,1,1)) < 0.000001)) return false;
+    if (!(length(b - vec4(1,1,0,1)) < 0.000001)) return false;
+    if (!(length(mid - vec4(0,0,0.5,1)) < 0.000001)) return false;
+  }
+  {
+    dmat4 m = ortho_rh_zo_f64(-3, 5, -2, 4, 2, 10);
+    dvec4 a = m * dvec4(-3, -2, -2, 1);
+    dvec4 b = m * dvec4(5, 4, -10, 1);
+    dvec4 mid = m * dvec4(1, 1, -6, 1);
+    if (!(length(a - dvec4(-1,-1,0,1)) < 0.000000000001)) return false;
+    if (!(length(b - dvec4(1,1,1,1)) < 0.000000000001)) return false;
+    if (!(length(mid - dvec4(0,0,0.5,1)) < 0.000000000001)) return false;
+  }
+  {
+    dmat4 m = ortho_lh_zo_f64(-3, 5, -2, 4, 2, 10);
+    dvec4 a = m * dvec4(-3, -2, 2, 1);
+    dvec4 b = m * dvec4(5, 4, 10, 1);
+    dvec4 mid = m * dvec4(1, 1, 6, 1);
+    if (!(length(a - dvec4(-1,-1,0,1)) < 0.000000000001)) return false;
+    if (!(length(b - dvec4(1,1,1,1)) < 0.000000000001)) return false;
+    if (!(length(mid - dvec4(0,0,0.5,1)) < 0.000000000001)) return false;
+  }
+  {
+    dmat4 m = ortho_rh_no_f64(-3, 5, -2, 4, 2, 10);
+    dvec4 a = m * dvec4(-3, -2, -2, 1);
+    dvec4 b = m * dvec4(5, 4, -10, 1);
+    dvec4 mid = m * dvec4(1, 1, -6, 1);
+    if (!(length(a - dvec4(-1,-1,-1,1)) < 0.000000000001)) return false;
+    if (!(length(b - dvec4(1,1,1,1)) < 0.000000000001)) return false;
+    if (!(length(mid - dvec4(0,0,0.0,1)) < 0.000000000001)) return false;
+  }
+  {
+    dmat4 m = ortho_lh_no_f64(-3, 5, -2, 4, 2, 10);
+    dvec4 a = m * dvec4(-3, -2, 2, 1);
+    dvec4 b = m * dvec4(5, 4, 10, 1);
+    dvec4 mid = m * dvec4(1, 1, 6, 1);
+    if (!(length(a - dvec4(-1,-1,-1,1)) < 0.000000000001)) return false;
+    if (!(length(b - dvec4(1,1,1,1)) < 0.000000000001)) return false;
+    if (!(length(mid - dvec4(0,0,0.0,1)) < 0.000000000001)) return false;
+  }
+  {
+    dmat4 m = ortho_rh_zo_reversed_f64(-3, 5, -2, 4, 2, 10);
+    dvec4 a = m * dvec4(-3, -2, -2, 1);
+    dvec4 b = m * dvec4(5, 4, -10, 1);
+    dvec4 mid = m * dvec4(1, 1, -6, 1);
+    if (!(length(a - dvec4(-1,-1,1,1)) < 0.000000000001)) return false;
+    if (!(length(b - dvec4(1,1,0,1)) < 0.000000000001)) return false;
+    if (!(length(mid - dvec4(0,0,0.5,1)) < 0.000000000001)) return false;
+  }
+  {
+    dmat4 m = ortho_lh_zo_reversed_f64(-3, 5, -2, 4, 2, 10);
+    dvec4 a = m * dvec4(-3, -2, 2, 1);
+    dvec4 b = m * dvec4(5, 4, 10, 1);
+    dvec4 mid = m * dvec4(1, 1, 6, 1);
+    if (!(length(a - dvec4(-1,-1,1,1)) < 0.000000000001)) return false;
+    if (!(length(b - dvec4(1,1,0,1)) < 0.000000000001)) return false;
+    if (!(length(mid - dvec4(0,0,0.5,1)) < 0.000000000001)) return false;
+  }
+  return true;
+}
+const VERIFIED = verify_orthographic();
+const mat4 CT_ORTHO = ortho_rh_zo(-2, 2, -2, 2, 1, 9);
+global i32 calls = 0;
+f32 next_arg(i32 id, f32 value) { calls = calls * 10 + id; return value; }
+i64 main() {
+  if (!VERIFIED || !verify_orthographic() || CT_ORTHO[0][0] != 0.5) return 1;
+  mat4 m = ortho_lh_zo(next_arg(1,-3), next_arg(2,5), next_arg(3,-2),
+    next_arg(4,4), next_arg(5,2), next_arg(6,10));
+  if (calls != 123456 || m[3][3] != 1) return 2;
+  print(42);
+  return 0;
+}

@@ -98,9 +98,9 @@ on that platform.
   across platforms; not all debugger engines display SIMD lanes identically.
   Unsupported members (e.g. strings) are omitted,
   not assigned an inaccurate type; their storage and its padding still contribute
-  to the containing aggregate's real size and other members' offsets. Struct
-  array fields are not introduced by this change; existing union array fields
-  are supported. File-scope global and persistent storage, function-local
+  to the containing aggregate's real size and other members' offsets. Inline
+  struct array fields and existing union array fields use the aggregate array
+  metadata path. File-scope global and persistent storage, function-local
   persistent variables, and file/function-local thread-local variables carry
   native global-variable metadata. Source names and actual uniquified native
   linkage names are recorded separately; the existing storage linkage and TLS

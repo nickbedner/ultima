@@ -1,0 +1,1 @@
+i64 main(){persist i32 a=uninitialized; return 0;}

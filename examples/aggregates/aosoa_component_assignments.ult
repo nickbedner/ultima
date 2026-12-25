@@ -1,0 +1,43 @@
+struct P alias P {vec3 pos;i32 n;dvec2 uv;bool active;ivec4 ids;}
+const P[5] SEEDS={{vec3(1,2,3),1,dvec2(1,2),true,ivec4(1,2,3,4)}, {vec3(2,3,4),2,dvec2(2,3),false,ivec4(2,3,4,5)}, {vec3(3,4,5),3,dvec2(3,4),true,ivec4(3,4,5,6)}, {vec3(4,5,6),4,dvec2(4,5),false,ivec4(4,5,6,7)}, {vec3(5,6,7),5,dvec2(5,6),true,ivec4(5,6,7,8)}};
+bool equal(P a,P b){return a.pos.x==b.pos.x && a.pos.y==b.pos.y && a.pos.z==b.pos.z && a.n==b.n && a.uv.x==b.uv.x && a.uv.y==b.uv.y && a.active==b.active && a.ids.x==b.ids.x && a.ids.y==b.ids.y && a.ids.z==b.ids.z && a.ids.w==b.ids.w;}
+bool verify(){
+  P[5] aos=SEEDS;
+  P[5] result=SEEDS;
+  soa P[5] columns;
+  aosoa(4) P[5] blocked;
+  aosoa_components(4) P[5] c;
+  aosoa_components(8) P[5] wide;
+  aosoa_components(4) P[5] physical;
+  aosoa_components(1) P[5] single;
+  aosoa_components(64) P[5] large;
+  for(i32 cycle=0;cycle<2;cycle++){
+    c.blocks[1].pos.x[3]=77.0;c.blocks[1].active[2]=true;
+    c=aos;
+    if(c.blocks[1].pos.x[3]!=0.0 || c.blocks[1].active[2])return false;
+    c[4].pos.y+=10.0;c[4].uv.x+=20.0;c[4].ids.w+=30;
+    c.blocks[1].pos.x[2]=99.0;c.blocks[1].uv.y[3]=88.0;c.blocks[1].active[1]=true;c.blocks[1].ids.w[3]=123;
+    physical=c;physical=physical;
+    if(physical.blocks[1].pos.x[2]!=99.0 || physical.blocks[1].uv.y[3]!=88.0 || !physical.blocks[1].active[1] || physical.blocks[1].ids.w[3]!=123)return false;
+    wide.blocks[0].ids.w[7]=999;wide.blocks[0].active[5]=true;
+    wide=c;
+    if(wide.blocks[0].ids.w[7]!=0 || wide.blocks[0].active[5])return false;
+    columns=wide;single=columns;large=single;blocked=large;result=blocked;
+    for(i32 i=0;i<5;i++){
+      P expected=SEEDS[i];
+      if(i==4){expected.pos.y+=10.0;expected.uv.x+=20.0;expected.ids.w+=30;}
+      if(!equal(result[i],expected) || !equal(physical[i],expected) || !equal(wide[i],expected))return false;
+    }
+    if(large.blocks[0].pos.x[63]!=0.0 || blocked.blocks[1].pos[3].x!=0.0 || c.blocks[1].pos.x[2]!=99.0)return false;
+    blocked[0].n=55;c=blocked;
+    if(c[0].n!=55 || result[0].n!=1 || c.blocks[1].pos.x[2]!=0.0)return false;
+    columns=c;c=columns;result=c;
+    if(result[0].n!=55 || aos[0].n!=1)return false;
+    c=SEEDS;
+    for(i32 i=0;i<5;i++){if(!equal(c[i],SEEDS[i]))return false;}
+  }
+  return equal(aos[4],SEEDS[4]);
+}
+void borrowed(P[5] input){aosoa_components(4) P[5] c;c=input;c[4].n+=10;input=c;}
+const OK=verify();
+i64 main(){P[5] source=SEEDS;borrowed(source);if(!OK || !verify() || source[4].n!=15 || source[0].n!=1)return 1;print(42);return 0;}

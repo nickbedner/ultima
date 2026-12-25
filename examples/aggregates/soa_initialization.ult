@@ -1,0 +1,35 @@
+struct Particle alias Particle {
+  vec3 position;
+  i32 lifetime;
+  bool active;
+}
+
+Particle make(i32* calls) {
+  *calls = *calls + 1;
+  Particle p = {vec3(1, 2, 3), 7, true};
+  return p;
+}
+
+const Particle[2] SEEDS = {{vec3(9), 10, true}, {vec3(11), 12, false}};
+
+i64 main() {
+  i32 calls = 0;
+  soa Particle[3] filled = make(&calls);
+  print(calls);
+  print(filled[2].position.z);
+  print(filled[1].lifetime);
+  if (filled[0].active) { print(1); }
+  Particle[3] source = { {vec3(1), 2, false}, {vec3(3), 4, true}, {vec3(5), 6, false} };
+  soa Particle[3] converted = source;
+  source[1].lifetime = 99;
+  converted[0].lifetime = 88;
+  print(converted[1].lifetime);
+  print(source[0].lifetime);
+  print(converted[2].position.x);
+  soa Particle[1] single = {vec3(7), 8, true};
+  print(single[0].lifetime);
+  soa Particle[2] constants = SEEDS;
+  print(constants[1].lifetime);
+  print(constants[0].position.y);
+  return 0;
+}

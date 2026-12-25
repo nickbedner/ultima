@@ -1,0 +1,1 @@
+align(64) struct A alias A {i32 x;} i64 main(){soa A[4] a;return 0;}

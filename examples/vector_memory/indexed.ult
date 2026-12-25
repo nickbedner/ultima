@@ -1,0 +1,24 @@
+global i32 calls = 0;
+i32* address(i32* p) { calls = calls * 10 + 1; return p; }
+simd i32[4] indices() { calls = calls * 10 + 2; return ivec4(5,1,5,0); }
+simd i32[4] values() { calls = calls * 10 + 3; return ivec4(11,22,33,44); }
+i64 main() {
+  i32[6] a = {1,2,3,4,5,6};
+  simd i32[4] v = vector_gather(address(&a[0]),indices());
+  if(calls!=12||v[0]!=6||v[1]!=2||v[2]!=6||v[3]!=1)return 1;
+  calls=0;vector_scatter(address(&a[0]),indices(),values());
+  if(calls!=123||a[0]!=44||a[1]!=22||a[5]!=33||a[2]!=3)return 2;
+  simd u32[4] repeated={1,1,1,1};
+  simd i32[4] same=vector_gather(a,repeated);
+  if(reduce_add(same)!=88)return 3;
+  i32[1] single=7;vector_scatter(single,ivec4(0),ivec4(1,2,3,4));
+  if(single[0]!=4)return 4;
+  f64[3] floats={1.0,2.0,3.0};simd u64[3] order={2,0,1};
+  dvec3 d=vector_gather(floats,order);
+  vector_scatter(floats,order,d+1.0);
+  if(d[0]!=3.0||d[1]!=1.0||floats[0]!=2.0||floats[2]!=4.0)return 5;
+  u8[4] bytes={1,2,3,4};simd u8[4] byte_indices={3,0,2,1};
+  simd u8[4] b=vector_gather(bytes,byte_indices);
+  if(b[0]!=4||b[3]!=2)return 6;
+  print(42);return 0;
+}

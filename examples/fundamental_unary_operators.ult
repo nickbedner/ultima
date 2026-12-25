@@ -1,0 +1,50 @@
+alias bool Truth;
+struct Pair alias Pair {
+  i32 x, y;
+  Pair operator -() {
+    Pair r={-x,-y}; x=99; return r;
+  }
+  Pair operator -(Pair rhs) { Pair r={x-rhs.x,y-rhs.y}; return r; }
+  Pair operator +(Pair rhs) { Pair r={x+rhs.x,y+rhs.y}; return r; }
+  Truth operator !() @expression { x==0 && y==0; }
+  Pair operator ~() { Pair r={~x,~y}; return r; }
+}
+alias Pair P;
+struct Holder alias Holder { P value; }
+struct Counter alias Counter { i32 value; i32 operator -() @expression { -value; } }
+P make(i32 n) { P r={n,n+1}; return r; }
+i32 measure(P p) {return p.x+p.y;}
+i32 verify() {
+  P a={2,3}; P b=-a;
+  if (b.x!=-2 || b.y!=-3 || a.x!=2) return 1;
+  P c=a-b;
+  if (c.x!=4 || c.y!=6) return 2;
+  P d=-(-a);
+  if (d.x!=2 || d.y!=3) return 3;
+  P e=~a;
+  if (e.x!=~(i32)2 || e.y!=~(i32)3) return 4;
+  P zero={0,0};
+  if (!(!zero) || !a) return 5;
+  Holder h={{5,6}};
+  P[2] arr={{1,2},{3,4}};
+  if ((-h.value).x!=-5 || (-arr[1]).y!=-4) return 6;
+  if (measure(-make(3))!=-7 || (-(a+b)).x!=0 || ((-a)+a).y!=0) return 7;
+  Counter count={8};
+  if (-count!=-8 || -(-count)!=8) return 8;
+  i32 n=5; bool ok=true;
+  if (-n!=-5 || ~n!=~(i32)5 || !ok) return 9;
+  mask[4] active={true,false,true,false};
+  if (any((!active)&active) || !all((!active)|active)) return 10;
+  return 42;
+}
+const VERIFIED=verify();
+global i32 effects=0;
+P once() { effects++; return make(4); }
+i64 main(){
+  if(VERIFIED!=42 || verify()!=42)return 1;
+  P r=-once();
+  if(effects!=1 || r.x!=-4 || r.y!=-5)return 2;
+  if(false && !once())return 3;
+  if(effects!=1)return 4;
+  print(42);return 0;
+}

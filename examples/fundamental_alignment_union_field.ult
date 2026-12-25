@@ -1,0 +1,1 @@
+union A alias A {align(64) i32 x;} i64 main(){return 0;}

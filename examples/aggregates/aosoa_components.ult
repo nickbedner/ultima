@@ -1,0 +1,37 @@
+struct Body alias Body {
+  vec3 position;
+  vec3 velocity;
+  f32 lifetime;
+}
+
+void advance(f32[4] positions, f32[4] velocities) {
+  simd f32[4] p = vector_load_unaligned(positions, 4);
+  simd f32[4] v = vector_load_unaligned(velocities, 4);
+  vector_store_unaligned(positions, p + v);
+}
+
+i64 main() {
+  aosoa_components(4) Body[5] bodies;
+  aosoa(4) Body[5] ordinary;
+  // The component representation removes the vec3 element padding.
+  if (size(bodies) != 224 || size(ordinary) != 288) return 1;
+  if (size(bodies.blocks[0].position.x) != 16) return 2;
+  for (i32 i = 0; i < 4; i++) {
+    bodies.blocks[0].position.x[i] = (f32)i;
+    bodies.blocks[0].velocity.x[i] = 2.0;
+  }
+  advance(bodies.blocks[0].position.x, bodies.blocks[0].velocity.x);
+  bodies.blocks[1].position.y[0] = 7.0;
+  bodies.blocks[1].lifetime[0] += 1.0;
+  aosoa_components(4) Body[5] copy = bodies;
+  copy.blocks[1].position.y[0] += 1.0;
+  if (bodies.blocks[0].position.x[3] != 5.0) return 3;
+  if (bodies.blocks[1].position.y[0] != 7.0) return 4;
+  if (copy.blocks[1].position.y[0] != 8.0) return 5;
+  if (copy.blocks[1].position.y[1] != 0.0) return 6;
+  if (copy.blocks[1].lifetime[0] != 1.0) return 7;
+  copy = bodies;
+  if (copy.blocks[1].position.y[0] != 7.0) return 8;
+  print(42);
+  return 0;
+}

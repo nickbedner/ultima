@@ -1,0 +1,43 @@
+i32 escape(i32 x) { return x + 1; }
+
+i32 search() {
+  i32 count = 0;
+  i32 x = 0;
+  i32 y = 0;
+  outer: for (x = 0; x < 4; x++) {
+    inner: for (y = 0; y < 4; y++) {
+      switch (y) {
+        case 0: continue;
+        case 1: count += 1; break;
+        case 2:
+          if (x == 2) escape outer;
+          escape inner;
+        default: count += 100;
+      }
+      count += 2;
+    }
+    count += 10;
+  }
+  // x=2, y=2: neither increment nor the enclosing loop's suffix runs.
+  if (x != 2 || y != 2 || count != 29) return -1;
+  again: while (true) {
+    while (true) { escape again; }
+    count += 1000;
+  }
+  again: @nounroll for (i32 i = 0; i < 4; i++) {
+    if (i == 1) escape again;
+    count += 12;
+  }
+  i32 outer = 0;
+  outer: while (true) {
+    outer = escape(outer);
+    escape outer;
+  }
+  return count + outer;
+}
+const VERIFIED = search();
+i64 main() {
+  if (VERIFIED != 42 || search() != 42) return 1;
+  print(42);
+  return 0;
+}

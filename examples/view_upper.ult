@@ -1,0 +1,1 @@
+i64 main(){i32[4] storage=0;view i32[] values={storage,2};i32 i=2;return values[i];}

@@ -1,0 +1,48 @@
+align(64) struct Body alias Body {
+  u8 kind;
+  i32 id;
+}
+struct WorkerState alias WorkerState {
+  align(64) u64 completed;
+  align(64) u64 pending;
+  u32 flags;
+  const INITIAL = {2, 3, 4};
+  u64 total() @expression { completed + pending; }
+}
+struct Nested alias Nested { u8 tag; Body body; u8 suffix; }
+struct Weak alias Weak { align(1) u64 value; u8 tag; }
+struct Multiple alias Multiple { align(32) u32 a, b; u8 tail; }
+struct ArrayField alias ArrayField { u8 tag; align(32) i32[4] samples; u8 tail; }
+alias Body AlignedBody;
+global WorkerState state = WorkerState.INITIAL;
+global Body[2] globals = {{1, 2}, {3, 4}};
+Body advance(Body b) { b.id += 10; return b; }
+u64 calculate() { WorkerState s = WorkerState.INITIAL; s.pending += 5; return s.completed + s.pending; }
+const RESULT = calculate();
+i64 main() {
+  if (RESULT != 10) return 1;
+  if (alignment(Body) != 64 || size(Body) != 64 || offset(Body, id) != 4) return 2;
+  if (alignment(WorkerState) != 64 || size(WorkerState) != 128 || offset(WorkerState, completed) != 0 || offset(WorkerState, pending) != 64 || offset(WorkerState, flags) != 72) return 3;
+  if (alignment(Nested) != 64 || offset(Nested, body) != 64 || offset(Nested, suffix) != 128 || size(Nested) != 192) return 4;
+  if (alignment(Weak) != alignment(u64) || offset(Weak, tag) != 8) return 5;
+  if (offset(Multiple, a) != 0 || offset(Multiple, b) != 32 || offset(Multiple, tail) != 36 || size(Multiple) != 64) return 6;
+  if (offset(ArrayField, samples) != 32 || offset(ArrayField, tail) != 48 || size(ArrayField) != 64) return 7;
+  Body initial = {1, 9};
+  AlignedBody[3] rows = initial;
+  Nested n = {7, {2, 5}, 3};
+  rows[1] = advance(n.body);
+  Body* p = &rows[0];
+  p++;
+  if (p->id != 15 || ((usize)&rows[0] % 64) != 0 || (usize)&rows[1] - (usize)&rows[0] != 64) return 8;
+  if ((usize)&n.body % 64 != 0 || ((usize)&state.pending % 64) != 0 || state.total() != 5 || state.flags != 4) return 9;
+  if (((usize)&globals[0] % 64) != 0 || globals[1].id != 4) return 10;
+  ArrayField a = {1, {2,3,4,5}, 6};
+  if ((usize)&a.samples[0] % 32 != 0 || a.samples[3] != 5 || a.tail != 6) return 11;
+  view Body[] v;
+  if (layout_alignment(v) != 64 || layout_size(v,3) != 192) return 12;
+  if (!layout_bind(&v, rows, size(rows), 3)) return 13;
+  v[2].id = 19;
+  if (rows[2].id != 19) return 14;
+  print(42);
+  return 0;
+}

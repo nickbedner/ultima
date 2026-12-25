@@ -118,42 +118,59 @@ function parse_json_diagnostics(stdout, source) {
   return results;
 }
 
-function find_compiler(workspace_folders, extension_path, configured_path, document_path) {
-  const roots = [];
-  for (const folder of workspace_folders || []) {
-    if (folder && folder.uri && folder.uri.fsPath)
-      roots.push(folder.uri.fsPath);
-  }
+function is_file(candidate, executable = false) {
+  try {
+    if (!fs.statSync(candidate).isFile()) return false;
+    if (executable && process.platform !== 'win32') fs.accessSync(candidate, fs.constants.X_OK);
+    return true;
+  } catch { return false; }
+}
 
-  const owning_workspace = (workspace_folders || []).find(folder =>
-    folder && folder.uri && document_path &&
-    (document_path === folder.uri.fsPath ||
-      document_path.startsWith(folder.uri.fsPath + path.sep))
-  );
-  const primary = owning_workspace ? owning_workspace.uri.fsPath : roots[0];
+function within(root, file) {
+  const relative = path.relative(root, file);
+  return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep));
+}
 
+// A configured path is authoritative: a typo must not silently select a
+// different compiler. Search only the owning workspace, never a sibling.
+function find_compiler(workspace_folders, extension_path, configured_path, document_path, environment = process.env, managed_path) {
+  const roots = (workspace_folders || []).map(folder => folder?.uri?.fsPath).filter(Boolean);
+  const owner = document_path && roots.filter(root => within(root, document_path))
+    .sort((a, b) => b.length - a.length)[0];
+  const primary = owner || (document_path ? path.dirname(document_path) : roots[0]);
   if (configured_path) {
-    const expanded = configured_path.replace(/\$\{workspaceFolder\}/g, primary || '');
-    const candidate = path.isAbsolute(expanded)
-      ? expanded : path.resolve(primary || extension_path, expanded);
-    return fs.existsSync(candidate) ? candidate : null;
+    if (configured_path.includes('${workspaceFolder}') && !owner && (document_path || !roots.length)) return null;
+    const expanded = configured_path.replace(/\$\{workspaceFolder\}/g, owner || roots[0] || '');
+    const candidate = path.isAbsolute(expanded) ? expanded : path.resolve(primary || extension_path, expanded);
+    return is_file(candidate) ? candidate : null;
   }
 
-  // The extension lives in <repository>/editors/vscode, even when launched
-  // with F5 from that folder rather than from the Ultima repository root.
-  roots.push(path.resolve(extension_path, '../..'));
-  const executable = process.platform === 'win32' ? 'Ultima.exe' : 'Ultima';
+  const names = process.platform === 'win32' ? ['Ultima.exe'] : ['Ultima', 'ultima'];
   const builds = ['build-release-tests', 'build', 'build-release', 'build-relwithdebinfo'];
-
-  for (const root of roots) {
+  const search = primary ? [primary] : [];
+  // Only treat the extension as a compiler checkout when it really lives in
+  // <repo>/editors/vscode. Installed extensions must not search arbitrary parents.
+  if (path.basename(extension_path) === 'vscode' && path.basename(path.dirname(extension_path)) === 'editors')
+    search.push(path.resolve(extension_path, '../..'));
+  for (const root of new Set(search)) {
     for (const folder of builds) {
-      const candidate = path.join(root, folder, executable);
-      if (fs.existsSync(candidate))
-        return candidate;
+      for (const name of names) {
+        const candidate = path.join(root, folder, name);
+        if (is_file(candidate)) return candidate;
+      }
     }
   }
-
-  return null;
+  const system_path = Object.entries(environment).find(([key]) => key.toLowerCase() === 'path')?.[1] || '';
+  for (const entry of system_path.split(path.delimiter)) {
+    // Ignore empty and relative entries: never implicitly search cwd.
+    const directory = entry.replace(/^"(.*)"$/, '$1');
+    if (!path.isAbsolute(directory)) continue;
+    for (const name of names) {
+      const candidate = path.join(directory, name);
+      if (is_file(candidate, true)) return candidate;
+    }
+  }
+  return managed_path && is_file(managed_path, true) ? managed_path : null;
 }
 
 module.exports = { utf8_byte_to_utf16, parse_diagnostics, parse_json_diagnostics, find_compiler };

@@ -1,0 +1,22 @@
+extern usize memory_page_size();
+extern void* memory_reserve(usize size);
+extern i32 memory_commit(void* address,usize size);
+extern i32 memory_release(void* address,usize size);
+struct Particle alias Particle {vec3 position; i32 life;}
+i64 main(){
+  usize page=memory_page_size();
+  if(page==0)return 1;
+  void* base=memory_reserve(page*2);
+  if(base==null)return 2;
+  if(memory_commit(base,page)==0){memory_release(base,page*2);return 3;}
+  view Particle[] particles;
+  if(!layout_bind(&particles,base,page,page/size(Particle)) || particles.length==0){memory_release(base,page*2);return 4;}
+  Particle seed={vec3(1,2,3),42};particles[0]=seed;
+  if(memory_commit((void*)((u8*)base+page),page)==0){memory_release(base,page*2);return 5;}
+  if(!layout_bind(&particles,base,page*2,page*2/size(Particle))){memory_release(base,page*2);return 7;}
+  particles[particles.length-1]=particles[0];
+  i32 result=particles[particles.length-1].life;
+  if(!layout_bind(&particles,null,0,0)){memory_release(base,page*2);return 8;}
+  if(memory_release(base,page*2)==0)return 6;
+  print(result);return 0;
+}

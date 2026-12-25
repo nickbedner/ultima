@@ -1,0 +1,1 @@
+i64 main(){i32[2] a=0;usize n=vector_compress_store(a,ivec4(1),tail_mask(4,3));return (i64)n;}

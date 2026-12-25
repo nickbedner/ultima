@@ -1,0 +1,42 @@
+struct Holder alias Holder { mat3 m; }
+global i32 calls = 0;
+i32 next_column() { calls += 1; return 1; }
+i32 next_row() { calls += 10; return 2; }
+f32 next_value() { calls += 100; return 4.0; }
+bool verify_matrix_indexing() {
+  mat3 a = mat3(1,2,3,4,5,6,7,8,9);
+  i32 c = 1;
+  i32 r = 2;
+  vec3 v = a[c];
+  if (!all(v == vec3(4,5,6)) || a[c][r] != 6.0) return false;
+  a[c] = a[0];
+  a[c] *= 2.0;
+  a[c][r] += 4.0;
+  a[c].xy = a[c].yx;
+  if (!all(a.c1 == vec3(4,2,10))) return false;
+  mat2 b = mat2(1);
+  mat4 d = mat4(2);
+  dmat2 e = dmat2(3);
+  dmat3 f = dmat3(4);
+  dmat4 g = dmat4(5);
+  simd u8[3] bytes = {255,1,2}; bytes[0]+=1; bytes[1]<<=2;
+  return bytes[0]==0 && bytes[1]==4 && b[1][1] == 1.0 && d[3][3] == 2.0 && e[0][0] == 3.0
+    && f[1][1] == 4.0 && g[3][3] == 5.0;
+}
+const VERIFIED = verify_matrix_indexing();
+const mat3 CONSTANT = mat3(1,2,3,4,5,6,7,8,9);
+const ELEMENT = CONSTANT[2][1];
+const vec3 COLUMN = CONSTANT[1];
+i64 main() {
+  if (!VERIFIED || !verify_matrix_indexing() || ELEMENT != 8.0 || COLUMN.z != 6.0) return 1;
+  Holder[2] arr = {{mat3(1)},{mat3(2)}};
+  arr[1].m[next_column()][next_row()] += next_value();
+  if (calls != 111 || arr[1].m.c1.z != 4.0 || arr[1].m.c2.z != 2.0) return 2;
+  mat3* ptr = &arr[1].m;
+  ptr[0][2] = vec3(1,2,3);
+  vec3* col = &ptr[0][2];
+  col[0].x = 8.0;
+  if (!all(arr[1].m[2] == vec3(8,2,3))) return 3;
+  print(42);
+  return 0;
+}

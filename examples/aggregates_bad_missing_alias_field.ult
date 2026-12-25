@@ -1,1 +1,1 @@
-struct vec3 { i32 x; }; struct Wrapper { vec3 v; }; i64 main(){ return 0; }
+struct PlainPoint { i32 x; }; struct Wrapper { PlainPoint v; }; i64 main(){ return 0; }

@@ -1,0 +1,1 @@
+struct P alias P{vec3 pos;f64 mass;} i64 main(){view aosoa_components(4) P[] p;align(16) u8[256] a=0;if(!layout_bind(&p,a,size(a),5))return 1;i32 i=-1;p.pos[i]=vec3(1);return 0;}

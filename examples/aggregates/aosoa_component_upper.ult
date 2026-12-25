@@ -1,0 +1,7 @@
+struct Body alias Body { vec3 position; }
+i64 main() {
+  aosoa_components(4) Body[5] bodies;
+  i32 lane = 4;
+  bodies.blocks[1].position.x[lane] = 2.0;
+  return 0;
+}

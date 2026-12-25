@@ -1,0 +1,3 @@
+struct P alias P {vec3 pos;}
+P get(i32 i){aosoa_components(4) P[5] p;return p[i];}
+i64 main(){P v=get(5);print(v.pos.x);return 0;}

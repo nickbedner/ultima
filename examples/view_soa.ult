@@ -1,0 +1,42 @@
+struct Particle alias Particle { u8 tag; vec3 position; f64 life; i32 id; }
+global i32 calls=0;
+usize extent(){calls+=1;return 5;}
+i32 index(){calls+=1;return 4;}
+i64 main(){
+  view soa Particle[] p;
+  align(32) u8[256] raw=0;
+  usize BYTES=layout_size(p,5);
+  usize ALIGN=layout_alignment(p);
+  soa Particle[5] fixed;
+  if(BYTES!=size(fixed) || ALIGN!=alignment(fixed) || layout_size(p,0)!=0)return 1;
+  if(layout_size(p,(usize)-1)!=0 || layout_size(p,extent())!=BYTES || calls!=1)return 2;
+  if(!layout_bind(&p,raw,size(raw),5))return 3;
+  p.tag[0]=7;
+  p.position[0]=vec3(1,2,3);
+  p.position[index()]+=vec3(4,5,6);
+  p.life[4]=12.5;
+  p.id[4]=42;
+  if(calls!=2 || p.position[4].z!=6.0 || p.id[4]!=42)return 4;
+  if((usize)(&p.tag[0])!=(usize)(&raw[0]))return 5;
+  if((usize)(&p.position[0])-(usize)(&raw[0])!=(usize)(&fixed.position[0])-(usize)(&fixed.tag[0]))return 6;
+  if((usize)(&p.life[0])-(usize)(&raw[0])!=(usize)(&fixed.life[0])-(usize)(&fixed.tag[0]))return 7;
+  if((usize)(&p.id[0])-(usize)(&raw[0])!=(usize)(&fixed.id[0])-(usize)(&fixed.tag[0]))return 8;
+  i32* saved=&p.id[0];
+  p.length=2;
+  if(&p.id[0]!=saved || p.position[0].y!=2.0)return 9;
+  p.length=5;
+  if(p.id[4]!=42 || p.life[4]!=12.5)return 10;
+  view soa Particle[] other=p;
+  other.position[0].y+=3.0;
+  other.length=1;
+  if(p.length!=5 || p.position[0].y!=5.0)return 11;
+  if(layout_bind(&p,raw,BYTES-1,5))return 12;
+  if(layout_bind(&p,raw,257,5))return 13;
+  if(layout_bind(&p,(void*)(&raw[1]),BYTES,5))return 14;
+  if(layout_bind(&p,raw,size(raw),(usize)-1))return 15;
+  if(layout_bind(&p,null,BYTES,5))return 16;
+  if(layout_bind(&p,(void*)((usize)-16),32,1))return 17;
+  if(p.length!=5 || p.id[4]!=42 || &p.id[0]!=saved)return 18;
+  if(!layout_bind(&p,null,0,0) || p.length!=0 || other.tag[0]!=7)return 19;
+  print(42);return 0;
+}

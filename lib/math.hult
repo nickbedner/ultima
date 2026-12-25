@@ -1,0 +1,96 @@
+// Source-level standard mathematics library. Included once per unit.
+// Orthographic projections use column vectors, positive camera distances,
+// and explicit handedness and normalized-device-coordinate depth ranges.
+// All functions have internal linkage; no external math object is required.
+
+internal mat4 ultima_math_ortho_f32(f32 left, f32 right, f32 bottom, f32 top,
+    f32 near_distance, f32 far_distance, f32 direction,
+    f32 near_depth, f32 far_depth) @nodiscard {
+  f32 width = right - left;
+  f32 height = top - bottom;
+  f32 depth = far_distance - near_distance;
+  f32 depth_scale = (far_depth - near_depth) / depth;
+  return mat4(
+    vec4(2.0 / width, 0, 0, 0),
+    vec4(0, 2.0 / height, 0, 0),
+    vec4(0, 0, direction * depth_scale, 0),
+    vec4(-(right + left) / width, -(top + bottom) / height,
+         near_depth - depth_scale * near_distance, 1)
+  );
+}
+
+internal mat4 ortho_rh_zo(f32 left, f32 right, f32 bottom, f32 top,
+    f32 near_distance, f32 far_distance) @nodiscard {
+  return ultima_math_ortho_f32(left, right, bottom, top, near_distance, far_distance, -1, 0, 1);
+}
+
+internal mat4 ortho_lh_zo(f32 left, f32 right, f32 bottom, f32 top,
+    f32 near_distance, f32 far_distance) @nodiscard {
+  return ultima_math_ortho_f32(left, right, bottom, top, near_distance, far_distance, 1, 0, 1);
+}
+
+internal mat4 ortho_rh_no(f32 left, f32 right, f32 bottom, f32 top,
+    f32 near_distance, f32 far_distance) @nodiscard {
+  return ultima_math_ortho_f32(left, right, bottom, top, near_distance, far_distance, -1, -1, 1);
+}
+
+internal mat4 ortho_lh_no(f32 left, f32 right, f32 bottom, f32 top,
+    f32 near_distance, f32 far_distance) @nodiscard {
+  return ultima_math_ortho_f32(left, right, bottom, top, near_distance, far_distance, 1, -1, 1);
+}
+
+internal mat4 ortho_rh_zo_reversed(f32 left, f32 right, f32 bottom, f32 top,
+    f32 near_distance, f32 far_distance) @nodiscard {
+  return ultima_math_ortho_f32(left, right, bottom, top, near_distance, far_distance, -1, 1, 0);
+}
+
+internal mat4 ortho_lh_zo_reversed(f32 left, f32 right, f32 bottom, f32 top,
+    f32 near_distance, f32 far_distance) @nodiscard {
+  return ultima_math_ortho_f32(left, right, bottom, top, near_distance, far_distance, 1, 1, 0);
+}
+
+internal dmat4 ultima_math_ortho_f64(f64 left, f64 right, f64 bottom, f64 top,
+    f64 near_distance, f64 far_distance, f64 direction,
+    f64 near_depth, f64 far_depth) @nodiscard {
+  f64 width = right - left;
+  f64 height = top - bottom;
+  f64 depth = far_distance - near_distance;
+  f64 depth_scale = (far_depth - near_depth) / depth;
+  return dmat4(
+    dvec4(2.0 / width, 0, 0, 0),
+    dvec4(0, 2.0 / height, 0, 0),
+    dvec4(0, 0, direction * depth_scale, 0),
+    dvec4(-(right + left) / width, -(top + bottom) / height,
+         near_depth - depth_scale * near_distance, 1)
+  );
+}
+
+internal dmat4 ortho_rh_zo_f64(f64 left, f64 right, f64 bottom, f64 top,
+    f64 near_distance, f64 far_distance) @nodiscard {
+  return ultima_math_ortho_f64(left, right, bottom, top, near_distance, far_distance, -1, 0, 1);
+}
+
+internal dmat4 ortho_lh_zo_f64(f64 left, f64 right, f64 bottom, f64 top,
+    f64 near_distance, f64 far_distance) @nodiscard {
+  return ultima_math_ortho_f64(left, right, bottom, top, near_distance, far_distance, 1, 0, 1);
+}
+
+internal dmat4 ortho_rh_no_f64(f64 left, f64 right, f64 bottom, f64 top,
+    f64 near_distance, f64 far_distance) @nodiscard {
+  return ultima_math_ortho_f64(left, right, bottom, top, near_distance, far_distance, -1, -1, 1);
+}
+
+internal dmat4 ortho_lh_no_f64(f64 left, f64 right, f64 bottom, f64 top,
+    f64 near_distance, f64 far_distance) @nodiscard {
+  return ultima_math_ortho_f64(left, right, bottom, top, near_distance, far_distance, 1, -1, 1);
+}
+
+internal dmat4 ortho_rh_zo_reversed_f64(f64 left, f64 right, f64 bottom, f64 top,
+    f64 near_distance, f64 far_distance) @nodiscard {
+  return ultima_math_ortho_f64(left, right, bottom, top, near_distance, far_distance, -1, 1, 0);
+}
+
+internal dmat4 ortho_lh_zo_reversed_f64(f64 left, f64 right, f64 bottom, f64 top,
+    f64 near_distance, f64 far_distance) @nodiscard {
+  return ultima_math_ortho_f64(left, right, bottom, top, near_distance, far_distance, 1, 1, 0);
+}

@@ -1,14 +1,31 @@
 {
   "name": "ultima-language",
-  "displayName": "Ultima Language Support",
-  "description": "Language support for Ultima",
-  "version": "0.0.4",
+  "displayName": "Ultima",
+  "description": "Ultima systems programming language: syntax highlighting, IntelliSense, build, run and native debugging.",
+  "version": "0.32.0",
   "main": "./extension.js",
   "activationEvents": [
     "onLanguage:ultima",
     "onCommand:ultima.checkCurrentFile",
     "onDebugResolve:ultima",
-    "onCommand:ultima.debugCurrentFile"
+    "onCommand:ultima.debugCurrentFile",
+    "onCommand:ultima.restartLanguageServer",
+    "onTaskType:ultima",
+    "onCommand:ultima.build",
+    "onCommand:ultima.run",
+    "onCommand:ultima.selectBuildConfiguration",
+    "onCommand:ultima.installCompiler",
+    "onCommand:ultima.checkCompilerUpdates",
+    "onCommand:ultima.compilerStatus",
+    "workspaceContains:**/*.ult",
+    "workspaceContains:**/*.hult",
+    "onCommand:ultima.selectBuildBackend",
+    "onCommand:ultima.configureCMake",
+    "onCommand:ultima.selectCMakeTarget",
+    "onCommand:ultima.selectCMakePreset",
+    "onCommand:ultima.debugCMake",
+    "onCommand:ultima.newProject",
+    "onCommand:ultima.openCompilerSettings"
   ],
   "engines": {
     "vscode": "^1.90.0"
@@ -46,6 +63,62 @@
       {
         "command": "ultima.debugCurrentFile",
         "title": "Ultima: Debug Current File"
+      },
+      {
+        "command": "ultima.restartLanguageServer",
+        "title": "Ultima: Restart Language Server"
+      },
+      {
+        "command": "ultima.build",
+        "title": "Ultima: Build"
+      },
+      {
+        "command": "ultima.run",
+        "title": "Ultima: Build and Run"
+      },
+      {
+        "command": "ultima.selectBuildConfiguration",
+        "title": "Ultima: Select Build Configuration"
+      },
+      {
+        "command": "ultima.installCompiler",
+        "title": "Ultima: Install Compiler"
+      },
+      {
+        "command": "ultima.checkCompilerUpdates",
+        "title": "Ultima: Check for Compiler Updates"
+      },
+      {
+        "command": "ultima.compilerStatus",
+        "title": "Ultima: Managed Compiler Status"
+      },
+      {
+        "command": "ultima.selectBuildBackend",
+        "title": "Ultima: Select Build Backend"
+      },
+      {
+        "command": "ultima.configureCMake",
+        "title": "Ultima: Configure CMake"
+      },
+      {
+        "command": "ultima.selectCMakeTarget",
+        "title": "Ultima: Select CMake Target"
+      },
+      {
+        "command": "ultima.selectCMakePreset",
+        "title": "Ultima: Select CMake Configure Preset"
+      },
+      {
+        "command": "ultima.debugCMake",
+        "title": "Ultima: Debug CMake Target"
+      },
+      {
+        "command": "ultima.newProject",
+        "title": "Ultima: New Project"
+      },
+      {
+        "command": "ultima.openCompilerSettings",
+        "title": "Ultima: Open Compiler Settings"
       }
     ],
     "configuration": {
@@ -59,7 +132,8 @@
         "ultima.diagnostics.compilerPath": {
           "type": "string",
           "default": "",
-          "description": "Optional absolute or workspace-relative path to Ultima.exe. Supports ${workspaceFolder}. If empty, searches the four standard Ultima build folders."
+          "description": "Optional absolute or workspace-relative compiler path. Supports ${workspaceFolder}. If empty, searches local build folders and PATH. Managed compiler is the final fallback.",
+          "scope": "resource"
         },
         "ultima.diagnostics.debounceMs": {
           "type": "number",
@@ -71,7 +145,163 @@
         "ultima.debug.builderPath": {
           "type": "string",
           "default": "",
-          "description": "Optional UltimaBuild executable path; defaults to the companion beside the configured compiler."
+          "description": "Optional UltimaBuild executable path for build, run and debugging; defaults to the companion beside the configured compiler.",
+          "scope": "resource"
+        },
+        "ultima.build.configuration": {
+          "type": "string",
+          "default": "Development",
+          "description": "Native executable build configuration. Debug emits debug information (Windows/Linux), Development uses Odev, Release uses O3.",
+          "scope": "resource",
+          "enum": [
+            "Development",
+            "Debug",
+            "Release"
+          ]
+        },
+        "ultima.build.sources": {
+          "type": "array",
+          "default": [],
+          "description": "Explicit .ult translation units for the project. Empty uses the active saved .ult file; no recursive source globbing.",
+          "scope": "resource",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ultima.build.program": {
+          "type": "string",
+          "default": "",
+          "description": "Output executable path, relative to the workspace or absolute. Parent directory must exist; empty selects a profile-specific name.",
+          "scope": "resource"
+        },
+        "ultima.build.jobs": {
+          "type": "integer",
+          "default": 8,
+          "description": "Maximum concurrent UltimaBuild workers.",
+          "scope": "resource",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "ultima.build.cwd": {
+          "type": "string",
+          "default": "",
+          "description": "Working directory of the launched program; empty uses the workspace folder.",
+          "scope": "resource"
+        },
+        "ultima.build.args": {
+          "type": "array",
+          "default": [],
+          "description": "Literal argument list for the executable, not a shell command.",
+          "scope": "resource",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ultima.build.buildArgs": {
+          "type": "array",
+          "default": [],
+          "description": "Additional supported UltimaBuild cache, CPU, persistent-worker, LTO and link options. Each option and value is a separate array item.",
+          "scope": "resource",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ultima.toolchain.checkForUpdates": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "Check for stable managed compiler updates when the extension activates. Downloads always require confirmation."
+        },
+        "ultima.build.backend": {
+          "type": "string",
+          "default": "native",
+          "description": "Select native UltimaBuild or an existing CMake project. CMake is opt-in to avoid building an unrelated root CMake project.",
+          "scope": "resource",
+          "enum": [
+            "native",
+            "cmake"
+          ]
+        },
+        "ultima.build.cmake.sourceDirectory": {
+          "type": "string",
+          "default": "",
+          "description": "CMake project root, relative to workspace or absolute; empty uses workspace root.",
+          "scope": "resource"
+        },
+        "ultima.build.cmake.buildDirectory": {
+          "type": "string",
+          "default": "",
+          "description": "Out-of-source CMake build directory; empty uses .ultima-build/cmake/<configuration>.",
+          "scope": "resource"
+        },
+        "ultima.build.cmake.cmakePath": {
+          "type": "string",
+          "default": "",
+          "description": "Absolute or workspace-relative CMake executable; empty uses cmake on PATH.",
+          "scope": "resource"
+        },
+        "ultima.build.cmake.generator": {
+          "type": "string",
+          "default": "",
+          "description": "Optional CMake generator; empty lets CMake select its default.",
+          "scope": "resource"
+        },
+        "ultima.build.cmake.configureArgs": {
+          "type": "array",
+          "default": [],
+          "description": "Individual -DNAME=value cache assignments (toolchain, project options). No preset, script or directory overrides.",
+          "scope": "resource",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ultima.build.cmake.target": {
+          "type": "string",
+          "default": "",
+          "description": "CMake target; empty builds default targets, or runs the sole executable target if unambiguous.",
+          "scope": "resource"
+        },
+        "ultima.build.cmake.preset": {
+          "type": "string",
+          "default": "",
+          "description": "Optional CMake configure preset. The extension overrides its binary directory and build type; build presets are not used.",
+          "scope": "resource"
+        },
+        "ultima.build.cmake.autoToolchain": {
+          "type": "boolean",
+          "default": false,
+          "description": "Opt in to injecting the discovered Ultima compiler and sibling runtime object into the CMake cache. Overrides configure preset values unless configureArgs explicitly sets ULTIMA_COMPILER.",
+          "scope": "resource"
+        },
+        "ultima.intellisense.compilerQueries": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Experimental: prefer native compiler hover, definitions, completion, signatures, highlighting, references, renaming, diagnostics, inlay hints call/type hierarchy and CodeLens when the compiler advertises Ultima IDE protocol v1. Requires a trusted local workspace; otherwise uses syntax analysis."
+        },
+        "ultima.intellisense.inlayHints.types": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Show inferred type annotations when experimental compiler queries are enabled and supported. Also respects VS Code editor.inlayHints.enabled."
+        },
+        "ultima.intellisense.inlayHints.parameters": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Show function argument parameter names when experimental compiler queries are enabled and supported. Also respects VS Code editor.inlayHints.enabled."
+        },
+        "ultima.intellisense.codeLens.references": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Show compiler-backed reference counts scoped to open source snapshots. Also respects editor.codeLens."
+        },
+        "ultima.intellisense.codeLens.callers": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Show compiler-backed distinct caller counts scoped to open source snapshots. Also respects editor.codeLens."
         }
       }
     },
@@ -160,6 +390,158 @@
           }
         ]
       }
+    ],
+    "snippets": [
+      {
+        "language": "ultima",
+        "path": "./snippets/ultima.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[ultima]": {
+        "editor.semanticHighlighting.enabled": true,
+        "editor.tabSize": 2,
+        "editor.insertSpaces": true,
+        "editor.formatOnType": true
+      }
+    },
+    "keybindings": [
+      {
+        "command": "ultima.build",
+        "key": "ctrl+alt+b",
+        "mac": "cmd+alt+b",
+        "when": "editorLangId == ultima && isWorkspaceTrusted"
+      },
+      {
+        "command": "ultima.run",
+        "key": "ctrl+alt+r",
+        "mac": "cmd+alt+r",
+        "when": "editorLangId == ultima && isWorkspaceTrusted"
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "ultima",
+        "required": [
+          "target"
+        ],
+        "when": "processExecutionSupported && isWorkspaceTrusted",
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": [
+              "build",
+              "run",
+              "configure"
+            ],
+            "description": "Build target. Run and configure are generated by commands only."
+          },
+          "source": {
+            "type": "string",
+            "description": "Workspace-relative translation unit; omit for configured project sources."
+          },
+          "backend": {
+            "type": "string",
+            "enum": [
+              "native",
+              "cmake"
+            ],
+            "description": "Optional backend for persisted build tasks; omit for native UltimaBuild."
+          }
+        }
+      }
+    ],
+    "problemMatchers": [
+      {
+        "name": "ultima-build",
+        "owner": "ultima-build",
+        "source": "UltimaBuild",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": {
+          "regexp": "^(.+):(\\d+):(\\d+):\\s*(error|warning):\\s*(.*)$",
+          "file": 1,
+          "line": 2,
+          "column": 3,
+          "severity": 4,
+          "message": 5
+        }
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "ultimaGettingStarted",
+        "title": "Get started with Ultima",
+        "description": "Create a project, configure the compiler, and build your first program.",
+        "steps": [
+          {
+            "id": "project",
+            "title": "Create or open a project",
+            "description": "Create a fresh folder, or open an existing Ultima project.\n[New Ultima Project](command:ultima.newProject)",
+            "media": {
+              "markdown": "media/getting-started.md"
+            }
+          },
+          {
+            "id": "compiler",
+            "title": "Set up the compiler",
+            "description": "Syntax assistance works without a compiler. For native builds, configure the compiler and its companion builder, or look for a compatible managed release.\n[Open Compiler Settings](command:ultima.openCompilerSettings)\n[Find a Compiler Release](command:ultima.installCompiler)",
+            "media": {
+              "markdown": "media/getting-started.md"
+            }
+          },
+          {
+            "id": "build",
+            "title": "Build and run",
+            "description": "Open the project folder in a trusted window, then build and execute the application.\n[Build and Run](command:ultima.run)",
+            "media": {
+              "markdown": "media/getting-started.md"
+            }
+          }
+        ]
+      }
     ]
+  },
+  "publisher": "zalrioth",
+  "license": "MIT",
+  "keywords": [
+    "ultima",
+    "simd",
+    "systems programming",
+    "native programming",
+    "language server"
+  ],
+  "scripts": {
+    "test": "node --test test/discovery.test.js test/manifest.test.js test/trust.test.js test/navigation.test.js test/assistance.test.js test/references.test.js test/lsp.test.js test/client.test.js test/semantic.test.js test/occurrences.test.js test/build-run.test.js test/toolchain.test.js test/workspace.test.js test/performance.test.js test/members.test.js test/cmake.test.js test/e2e-runner.test.js test/projects.test.js test/compiler-queries.test.js test/compiler-session.test.js test/compiler-diagnostics.test.js test/compiler-inlay.test.js test/compiler-hierarchy.test.js test/compiler-codelens.test.js test/structure.test.js test/editing.test.js",
+    "package": "python tools/release.py package",
+    "language-server": "node server/main.js",
+    "release:check": "python tools/release.py check",
+    "test:e2e": "node test/e2e/run.js"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Syntax highlighting, snippets, formatting, document navigation and current-file semantic highlighting, suggestions, hover and definitions work in Restricted Mode; included-header language assistance, native compiler checks and debug launches require trust. Build and run tasks also require trust. Managed compiler downloads require trust. Workspace symbol search is limited to open documents in Restricted Mode."
+    },
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "Native compiler checks, build, run and debugging require filesystem access."
+    }
+  },
+  "icon": "media/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nickbedner/ultima.git",
+    "directory": "editors/vscode"
+  },
+  "homepage": "https://github.com/nickbedner/ultima/tree/master/editors/vscode",
+  "bugs": {
+    "url": "https://github.com/nickbedner/ultima/issues"
+  },
+  "galleryBanner": {
+    "color": "#172238",
+    "theme": "dark"
   }
 }

@@ -1,0 +1,43 @@
+global i32 calls = 0;
+mat3 make_matrix() { calls = calls * 10 + 1; return mat3(1,2,3,4,5,6,7,8,9); }
+vec3 make_vector() { calls = calls * 10 + 2; return vec3(2,3,4); }
+struct Holder alias Holder { mat3 m; }
+vec3 transform(mat3 m, vec3 v) { return m*v; }
+bool verify_products() {
+  mat3 m = mat3(1,2,3,4,5,6,7,8,9);
+  vec3 v = vec3(2,3,4);
+  if (!all(m*v == vec3(42,51,60))) return false;
+  if (!all(v*m == vec3(20,47,74))) return false;
+  if (!all((m + m) * v == vec3(84,102,120))) return false;
+  if (!all(mat3(2) * (m*v) == vec3(84,102,120))) return false;
+  if ((m*v).z != 60.0) return false;
+  Holder h = {m};
+  mat3[2] a = {mat3(1),h.m};
+  if (!all(a[1]*v == vec3(42,51,60))) return false;
+  if (!all(vec2(2,3)*mat2(1,2,3,4) == vec2(8,18))) return false;
+  if (!all(mat2(1,2,3,4)*vec2(2,3) == vec2(11,16))) return false;
+  mat4 t = mat4(1,0,0,0, 0,1,0,0, 0,0,1,0, 10,20,30,1);
+  if (!all(t*vec4(1,2,3,1) == vec4(11,22,33,1))) return false;
+  if (!all(t*vec4(1,2,3,0) == vec4(1,2,3,0))) return false;
+  if (!all(dmat2(2)*dvec2(3,4) == dvec2(6,8))) return false;
+  if (!all(dvec3(1,2,3)*dmat3(2) == dvec3(2,4,6))) return false;
+  if (!all(dmat4(3)*dvec4(1,2,3,4) == dvec4(3,6,9,12))) return false;
+  simd f32[3] raw = v;
+  if (!all(transform(m,raw) == vec3(42,51,60))) return false;
+  mat4 cancellation = mat4(vec4(100000000000000000000.0),vec4(1),vec4(-100000000000000000000.0),vec4(1));
+  if (!all(cancellation*vec4(1) == vec4(0))) return false;
+  return true;
+}
+const VERIFIED = verify_products();
+const mat3 M = mat3(1,2,3,4,5,6,7,8,9);
+const PRODUCT = M * vec3(2,3,4);
+const vec3 REVERSE = vec3(2,3,4) * mat3(1,2,3,4,5,6,7,8,9);
+i64 main() {
+  if (!VERIFIED || !verify_products() || !all(PRODUCT == vec3(42,51,60)) || !all(REVERSE == vec3(20,47,74))) return 1;
+  vec3 v = make_matrix()*make_vector();
+  if (calls != 12 || !all(v == vec3(42,51,60))) return 2;
+  v = make_vector()*make_matrix();
+  if (calls != 1221 || !all(v == vec3(20,47,74))) return 3;
+  print(42);
+  return 0;
+}

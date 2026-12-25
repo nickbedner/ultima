@@ -1,0 +1,2 @@
+struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} 
+i64 main(){aosoa_components(4) Entity[5] x;i32 i=5;Motion m=x[i].motion;return 0;}

@@ -1,0 +1,6 @@
+struct Body alias Body { f32 value; }
+f32 get(i32 lane) {
+  aosoa(4) Body[5] bodies;
+  return bodies.blocks[0].value[lane];
+}
+i64 main() { print(get(4)); return 0; }

@@ -1,0 +1,43 @@
+struct Particle alias Particle {u8 tag; vec3 position; f64 life; i32 id;}
+global i32 calls=0;
+usize extent(){calls+=1;return 5;}
+i32 next(i32 i){calls+=1;return i;}
+i64 main(){
+  view aosoa(4) Particle[] p;
+  align(32) u8[1024] raw=0;
+  aosoa(4) Particle[5] fixed;
+  usize bytes=layout_size(p,5);
+  if(bytes!=size(fixed) || layout_alignment(p)!=alignment(fixed))return 1;
+  if(layout_size(p,0)!=0 || layout_size(p,(usize)-1)!=0 || layout_size(p,extent())!=bytes || calls!=1)return 2;
+  raw[bytes-1]=77;
+  if(!layout_bind(&p,raw,size(raw),5) || raw[bytes-1]!=77)return 3;
+  Particle initial={7,vec3(1,2,3),12.5,10};
+  p[next(0)]=initial;
+  p[next(4)]=p[next(0)];
+  if(calls!=4 || p[4].id!=10 || p.position[4].y!=2.0)return 4;
+  p[next(4)].position+=vec3(2);
+  p[4].position.xy=p[4].position.yx;
+  p.life[4]+=1.0;
+  if(calls!=5 || p[4].position.x!=4.0 || p[4].position.y!=3.0 || p[4].position.z!=5.0 || p[4].life!=13.5)return 5;
+  if((usize)&p.tag[0]!=(usize)&raw[0])return 6;
+  if((usize)&p.position[4]-(usize)&raw[0]!=(usize)&fixed.blocks[1].position[0]-(usize)&fixed.blocks[0].tag[0])return 7;
+  if((usize)&p.life[3]-(usize)&raw[0]!=(usize)&fixed.blocks[0].life[3]-(usize)&fixed.blocks[0].tag[0])return 8;
+  i32* saved=&p.id[0];
+  p.length=2;
+  if(&p.id[0]!=saved || p[0].position.y!=2.0)return 9;
+  p.length=5;
+  view aosoa(4) Particle[] alias_view=p;
+  alias_view[1]=p[4];alias_view.length=2;
+  if(p.length!=5 || p[1].life!=13.5)return 10;
+  if(layout_bind(&p,raw,bytes-1,5) || layout_bind(&p,raw,1025,5) || layout_bind(&p,(void*)(&raw[1]),bytes,5))return 11;
+  if(layout_bind(&p,raw,size(raw),(usize)-1) || layout_bind(&p,null,bytes,5))return 12;
+  if(p.length!=5 || &p.id[0]!=saved || p[4].id!=10)return 13;
+  if(!layout_bind(&p,raw,size(raw),9) || &p.id[0]!=saved || p[4].life!=13.5)return 14;
+  view aosoa(1) Particle[] one;
+  view aosoa(64) Particle[] wide;
+  aosoa(1) Particle[5] fixed_one;
+  aosoa(64) Particle[5] fixed_wide;
+  if(layout_size(one,5)!=size(fixed_one) || layout_size(wide,5)!=size(fixed_wide))return 15;
+  if(!layout_bind(&p,null,0,0) || p.length!=0 || alias_view[1].id!=10)return 16;
+  print(42);return 0;
+}

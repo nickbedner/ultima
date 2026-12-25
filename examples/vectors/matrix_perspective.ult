@@ -1,0 +1,157 @@
+global i32 calls = 0;
+f32 next_arg(i32 id, f32 value) { calls = calls * 10 + id; return value; }
+bool verify_perspective() {
+  {
+    mat4 p = perspective_rh_zo(radians((f32)90), 2.0, 1.0, 100.0);
+    vec4 a = p * vec4(2,1,-1,1);
+    vec4 b = p * vec4(0,0,-100,1);
+    if (!(abs(a.x/a.w-1)<0.00001 && abs(a.y/a.w-1)<0.00001 && abs(a.z/a.w-(0))<0.00001)) return false;
+    if (!(abs(b.z/b.w-(1))<0.00001 && b.w==100)) return false;
+    vec4 mid = p * vec4(0,0,-2,1);
+    if (!(abs(mid.z/mid.w-(0.5050505050505051))<0.00001)) return false;
+  }
+  {
+    mat4 p = perspective_lh_zo(radians((f32)90), 2.0, 1.0, 100.0);
+    vec4 a = p * vec4(2,1,1,1);
+    vec4 b = p * vec4(0,0,100,1);
+    if (!(abs(a.x/a.w-1)<0.00001 && abs(a.y/a.w-1)<0.00001 && abs(a.z/a.w-(0))<0.00001)) return false;
+    if (!(abs(b.z/b.w-(1))<0.00001 && b.w==100)) return false;
+    vec4 mid = p * vec4(0,0,2,1);
+    if (!(abs(mid.z/mid.w-(0.5050505050505051))<0.00001)) return false;
+  }
+  {
+    mat4 p = perspective_rh_no(radians((f32)90), 2.0, 1.0, 100.0);
+    vec4 a = p * vec4(2,1,-1,1);
+    vec4 b = p * vec4(0,0,-100,1);
+    if (!(abs(a.x/a.w-1)<0.00001 && abs(a.y/a.w-1)<0.00001 && abs(a.z/a.w-(-1))<0.00001)) return false;
+    if (!(abs(b.z/b.w-(1))<0.00001 && b.w==100)) return false;
+    vec4 mid = p * vec4(0,0,-2,1);
+    if (!(abs(mid.z/mid.w-(0.01010101010100994))<0.00001)) return false;
+  }
+  {
+    mat4 p = perspective_lh_no(radians((f32)90), 2.0, 1.0, 100.0);
+    vec4 a = p * vec4(2,1,1,1);
+    vec4 b = p * vec4(0,0,100,1);
+    if (!(abs(a.x/a.w-1)<0.00001 && abs(a.y/a.w-1)<0.00001 && abs(a.z/a.w-(-1))<0.00001)) return false;
+    if (!(abs(b.z/b.w-(1))<0.00001 && b.w==100)) return false;
+    vec4 mid = p * vec4(0,0,2,1);
+    if (!(abs(mid.z/mid.w-(0.01010101010100994))<0.00001)) return false;
+  }
+  {
+    mat4 p = perspective_rh_zo_reversed(radians((f32)90), 2.0, 1.0, 100.0);
+    vec4 a = p * vec4(2,1,-1,1);
+    vec4 b = p * vec4(0,0,-100,1);
+    if (!(abs(a.x/a.w-1)<0.00001 && abs(a.y/a.w-1)<0.00001 && abs(a.z/a.w-(1))<0.00001)) return false;
+    if (!(abs(b.z/b.w-(0))<0.00001 && b.w==100)) return false;
+    vec4 mid = p * vec4(0,0,-2,1);
+    if (!(abs(mid.z/mid.w-(0.494949494949495))<0.00001)) return false;
+  }
+  {
+    mat4 p = perspective_lh_zo_reversed(radians((f32)90), 2.0, 1.0, 100.0);
+    vec4 a = p * vec4(2,1,1,1);
+    vec4 b = p * vec4(0,0,100,1);
+    if (!(abs(a.x/a.w-1)<0.00001 && abs(a.y/a.w-1)<0.00001 && abs(a.z/a.w-(1))<0.00001)) return false;
+    if (!(abs(b.z/b.w-(0))<0.00001 && b.w==100)) return false;
+    vec4 mid = p * vec4(0,0,2,1);
+    if (!(abs(mid.z/mid.w-(0.494949494949495))<0.00001)) return false;
+  }
+  {
+    mat4 p = perspective_rh_zo_reversed_infinite(radians((f32)90), 2.0, 1.0);
+    vec4 a = p * vec4(2,1,-1,1);
+    vec4 b = p * vec4(0,0,-100,1);
+    if (!(abs(a.x/a.w-1)<0.00001 && abs(a.y/a.w-1)<0.00001 && abs(a.z/a.w-(1))<0.00001)) return false;
+    if (!(abs(b.z/b.w-(0.01))<0.00001 && b.w==100)) return false;
+    vec4 mid = p * vec4(0,0,-2,1);
+    if (!(abs(mid.z/mid.w-(0.5))<0.00001)) return false;
+  }
+  {
+    mat4 p = perspective_lh_zo_reversed_infinite(radians((f32)90), 2.0, 1.0);
+    vec4 a = p * vec4(2,1,1,1);
+    vec4 b = p * vec4(0,0,100,1);
+    if (!(abs(a.x/a.w-1)<0.00001 && abs(a.y/a.w-1)<0.00001 && abs(a.z/a.w-(1))<0.00001)) return false;
+    if (!(abs(b.z/b.w-(0.01))<0.00001 && b.w==100)) return false;
+    vec4 mid = p * vec4(0,0,2,1);
+    if (!(abs(mid.z/mid.w-(0.5))<0.00001)) return false;
+  }
+  {
+    dmat4 p = perspective_rh_zo(radians((f64)90), 2.0, 1.0, 100.0);
+    dvec4 a = p * dvec4(2,1,-1,1);
+    dvec4 b = p * dvec4(0,0,-100,1);
+    if (!(abs(a.x/a.w-1)<0.000000000001 && abs(a.y/a.w-1)<0.000000000001 && abs(a.z/a.w-(0))<0.000000000001)) return false;
+    if (!(abs(b.z/b.w-(1))<0.000000000001 && b.w==100)) return false;
+    dvec4 mid = p * dvec4(0,0,-2,1);
+    if (!(abs(mid.z/mid.w-(0.5050505050505051))<0.000000000001)) return false;
+  }
+  {
+    dmat4 p = perspective_lh_zo(radians((f64)90), 2.0, 1.0, 100.0);
+    dvec4 a = p * dvec4(2,1,1,1);
+    dvec4 b = p * dvec4(0,0,100,1);
+    if (!(abs(a.x/a.w-1)<0.000000000001 && abs(a.y/a.w-1)<0.000000000001 && abs(a.z/a.w-(0))<0.000000000001)) return false;
+    if (!(abs(b.z/b.w-(1))<0.000000000001 && b.w==100)) return false;
+    dvec4 mid = p * dvec4(0,0,2,1);
+    if (!(abs(mid.z/mid.w-(0.5050505050505051))<0.000000000001)) return false;
+  }
+  {
+    dmat4 p = perspective_rh_no(radians((f64)90), 2.0, 1.0, 100.0);
+    dvec4 a = p * dvec4(2,1,-1,1);
+    dvec4 b = p * dvec4(0,0,-100,1);
+    if (!(abs(a.x/a.w-1)<0.000000000001 && abs(a.y/a.w-1)<0.000000000001 && abs(a.z/a.w-(-1))<0.000000000001)) return false;
+    if (!(abs(b.z/b.w-(1))<0.000000000001 && b.w==100)) return false;
+    dvec4 mid = p * dvec4(0,0,-2,1);
+    if (!(abs(mid.z/mid.w-(0.01010101010100994))<0.000000000001)) return false;
+  }
+  {
+    dmat4 p = perspective_lh_no(radians((f64)90), 2.0, 1.0, 100.0);
+    dvec4 a = p * dvec4(2,1,1,1);
+    dvec4 b = p * dvec4(0,0,100,1);
+    if (!(abs(a.x/a.w-1)<0.000000000001 && abs(a.y/a.w-1)<0.000000000001 && abs(a.z/a.w-(-1))<0.000000000001)) return false;
+    if (!(abs(b.z/b.w-(1))<0.000000000001 && b.w==100)) return false;
+    dvec4 mid = p * dvec4(0,0,2,1);
+    if (!(abs(mid.z/mid.w-(0.01010101010100994))<0.000000000001)) return false;
+  }
+  {
+    dmat4 p = perspective_rh_zo_reversed(radians((f64)90), 2.0, 1.0, 100.0);
+    dvec4 a = p * dvec4(2,1,-1,1);
+    dvec4 b = p * dvec4(0,0,-100,1);
+    if (!(abs(a.x/a.w-1)<0.000000000001 && abs(a.y/a.w-1)<0.000000000001 && abs(a.z/a.w-(1))<0.000000000001)) return false;
+    if (!(abs(b.z/b.w-(0))<0.000000000001 && b.w==100)) return false;
+    dvec4 mid = p * dvec4(0,0,-2,1);
+    if (!(abs(mid.z/mid.w-(0.494949494949495))<0.000000000001)) return false;
+  }
+  {
+    dmat4 p = perspective_lh_zo_reversed(radians((f64)90), 2.0, 1.0, 100.0);
+    dvec4 a = p * dvec4(2,1,1,1);
+    dvec4 b = p * dvec4(0,0,100,1);
+    if (!(abs(a.x/a.w-1)<0.000000000001 && abs(a.y/a.w-1)<0.000000000001 && abs(a.z/a.w-(1))<0.000000000001)) return false;
+    if (!(abs(b.z/b.w-(0))<0.000000000001 && b.w==100)) return false;
+    dvec4 mid = p * dvec4(0,0,2,1);
+    if (!(abs(mid.z/mid.w-(0.494949494949495))<0.000000000001)) return false;
+  }
+  {
+    dmat4 p = perspective_rh_zo_reversed_infinite(radians((f64)90), 2.0, 1.0);
+    dvec4 a = p * dvec4(2,1,-1,1);
+    dvec4 b = p * dvec4(0,0,-100,1);
+    if (!(abs(a.x/a.w-1)<0.000000000001 && abs(a.y/a.w-1)<0.000000000001 && abs(a.z/a.w-(1))<0.000000000001)) return false;
+    if (!(abs(b.z/b.w-(0.01))<0.000000000001 && b.w==100)) return false;
+    dvec4 mid = p * dvec4(0,0,-2,1);
+    if (!(abs(mid.z/mid.w-(0.5))<0.000000000001)) return false;
+  }
+  {
+    dmat4 p = perspective_lh_zo_reversed_infinite(radians((f64)90), 2.0, 1.0);
+    dvec4 a = p * dvec4(2,1,1,1);
+    dvec4 b = p * dvec4(0,0,100,1);
+    if (!(abs(a.x/a.w-1)<0.000000000001 && abs(a.y/a.w-1)<0.000000000001 && abs(a.z/a.w-(1))<0.000000000001)) return false;
+    if (!(abs(b.z/b.w-(0.01))<0.000000000001 && b.w==100)) return false;
+    dvec4 mid = p * dvec4(0,0,2,1);
+    if (!(abs(mid.z/mid.w-(0.5))<0.000000000001)) return false;
+  }
+  return true;
+}
+const VERIFIED = verify_perspective();
+const mat4 CT_PROJECTION = perspective_rh_zo_reversed_infinite(radians((f32)90),2.0,1.0);
+i64 main() {
+  if (!VERIFIED || !verify_perspective() || CT_PROJECTION[3].z!=1) return 1;
+  mat4 p = perspective_rh_zo(next_arg(1,radians((f32)90)),next_arg(2,2),next_arg(3,1),next_arg(4,100));
+  if(calls!=1234 || p[2].w!=-1) return 2;
+  print(42); return 0;
+}

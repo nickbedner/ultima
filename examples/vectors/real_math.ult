@@ -1,0 +1,41 @@
+global i32 calls = 0;
+vec3 base() @noinline { calls = calls * 10 + 1; return vec3(2,3,4); }
+f32 exponent() @noinline { calls = calls * 10 + 2; return 2.0; }
+bool verify_real_math() {
+  f32 zero = 0.0;
+  f32 negzero = -0.0;
+  f32 one = 1.0;
+  f64 pi = 3.141592653589793;
+  vec3 v = vec3(0,0.5,1);
+  vec3 s = sin(v);
+  vec3 c = cos(v);
+  vec3 q = pow(vec3(2,3,4), 2.0);
+  simd f32[8] wide = exp2((simd f32[8])2.0);
+  dvec3 angles = degrees(atan2(dvec3(1,1,-1),dvec3(1,-1,-1)));
+  f32 bad = log((f32)-1.0);
+  return sin(zero) == 0.0 && cos(zero) == 1.0 && tan(zero) == 0.0
+    && asin(zero) == 0.0 && acos(one) == 0.0 && atan(zero) == 0.0
+    && abs(sin(pi / 2.0) - 1.0) < 0.000000000001
+    && abs(degrees(pi) - 180.0) < 0.000000000001
+    && abs(radians(180.0) - pi) < 0.000000000001
+    && abs(s.y - (f32)0.47942554) < 0.000001 && abs(c.z - (f32)0.5403023) < 0.000001
+    && all(q == vec3(4,9,16)) && all(pow((f32)2.0,vec3(1,2,3)) == vec3(2,4,8))
+    && all(abs(log2(q) - vec3(2,3.169925,4)) < 0.00001)
+    && exp(zero) == 1.0 && log(one) == 0.0 && exp2(one) == 2.0 && log2(one) == 0.0
+    && wide[7] == 4.0 && all(abs(angles - dvec3(45,135,-135)) < 0.000000000001)
+    && bad != bad && (1.0 / sin(negzero)) < 0.0 && (1.0 / radians(negzero)) < 0.0
+    && atan2(zero, (f32)-1.0) > 3.0 && atan2(negzero, (f32)-1.0) < -3.0;
+}
+const VERIFIED = verify_real_math();
+const vec3 POWERS = pow(vec3(2,3,4),2.0);
+const f32 NEGZERO = sin((f32)-0.0);
+i64 main() {
+  if (!VERIFIED || !verify_real_math() || POWERS.z != 16.0) return 1;
+  vec3 p = pow(base(), exponent());
+  if (calls != 12 || !all(p == vec3(4,9,16))) return 2;
+  calls = 0;
+  p = pow(exponent(), base());
+  if (calls != 21 || !all(p == vec3(4,8,16))) return 3;
+  print(42);
+  return 0;
+}

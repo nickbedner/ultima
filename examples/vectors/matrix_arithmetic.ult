@@ -1,0 +1,49 @@
+struct Holder alias Holder { mat3 m; }
+global i32 calls = 0;
+i32 next_index() { calls = calls * 10 + 1; return 1; }
+f32 next_scale() { calls = calls * 10 + 2; return 2.0; }
+mat3 make_matrix() { calls = calls * 10 + 3; return mat3(1,2,3,4,5,6,7,8,9); }
+mat3 add(mat3 a, mat3 b) { return a + b; }
+bool verify_arithmetic() {
+  mat3 a = mat3(1,2,3,4,5,6,7,8,9);
+  mat3 b = mat3(2.0);
+  mat3 c = (a + b) * 2.0 - b;
+  if (!all(c.c0 == vec3(4,4,6)) || !all(c.c1 == vec3(8,12,12)) || !all(c.c2 == vec3(14,16,20))) return false;
+  c = 2.0 * a / 2.0;
+  c += c;
+  c -= a;
+  c *= 2.0;
+  c /= 2.0;
+  if (!all(c.c0 == a.c0) || !all(c.c1 == a.c1) || !all(c.c2 == a.c2)) return false;
+  Holder[2] hs = {{mat3(1)},{mat3(2)}};
+  hs[1].m += a;
+  hs[1].m *= 2.0;
+  if (!all(hs[1].m.c2 == vec3(14,16,22))) return false;
+  mat3[2] ms = {a,b};
+  ms[0] += b;
+  ms[0] -= b;
+  if (!all(ms[0].c2 == a.c2)) return false;
+  mat2 m2 = mat2(1) + mat2(2);
+  mat4 m4 = mat4(2) - mat4(1);
+  dmat2 d2 = dmat2(2) * 2.0;
+  dmat3 d3 = 2.0 * dmat3(3);
+  dmat4 d4 = dmat4(8) / 2.0;
+  mat4 resized = mat4(a+b);
+  mat3 result = add(a,b);
+  return m2[0][0] == 3.0 && m4[3][3] == 1.0 && d2[1][1] == 4.0 && d3[2][2] == 6.0 && d4[3][3] == 4.0 && resized[3][3] == 1.0 && result[2][2] == 11.0;
+}
+const VERIFIED = verify_arithmetic();
+const mat3 C = mat3(1) + mat3(2) * 2.0;
+i64 main() {
+  if (!VERIFIED || !verify_arithmetic() || C[2][2] != 5.0) return 1;
+  mat3[2] arr = {mat3(1),mat3(2)};
+  arr[next_index()] *= next_scale();
+  if (calls != 12 || arr[1][2][2] != 4.0) return 2;
+  mat3 val = make_matrix() * next_scale();
+  if (calls != 1232 || val[2][2] != 18.0) return 3;
+  mat3* ptr = &arr[1];
+  ptr[0] += val;
+  if (!all(arr[1].c2 == vec3(14,16,22))) return 4;
+  print(42);
+  return 0;
+}

@@ -1,0 +1,9 @@
+struct P alias P { i32 n; }
+i64 main() {
+  view soa P[] v;
+  align(16) u8[128] bytes = 0;
+  if (!layout_bind(&v,bytes,size(bytes),4)) return 1;
+  v.length=5;
+  for (p : v) print(p.n);
+  return 0;
+}

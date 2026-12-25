@@ -1,0 +1,2 @@
+i32 multiply(i32 x) @symmetric {return x;}
+i64 main(){return 0;}

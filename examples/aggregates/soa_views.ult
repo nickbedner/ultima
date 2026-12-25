@@ -1,0 +1,44 @@
+struct Particle alias Particle {
+  vec3 position;
+  vec3 velocity;
+  f32 lifetime;
+}
+
+void integrate(vec3[4] positions, vec3[4] velocities, f32[4] lifetimes, f32 dt) {
+  for (i32 i = 0; i < 4; i++) {
+    positions[i] += velocities[i] * dt;
+    lifetimes[i] += dt;
+  }
+}
+
+void fill(f32[2] values) { values = 7.0; }
+void alias_update(f32[2] a, f32[2] b) { a[0] += 2.0; b[0] += 3.0; }
+
+internal i32 next(i32* counter) { *counter = *counter + 1; return 1; }
+void update_once(f32[4] values, i32* counter) { values[next(counter)] += 2.0; }
+
+i64 main() {
+  soa Particle[5] p;
+  p.position[4] = vec3(99);
+  p.lifetime[4] = 99.0;
+  for (i32 i = 0; i < 4; i++) { p.velocity[i] = vec3(2,4,6); }
+  integrate(p.position, p.velocity, p.lifetime, 0.5);
+  print(p.position[3].z);
+  print(p.lifetime[3]);
+  print(p.position[4].x);
+  print(p.lifetime[4]);
+  fill(p.lifetime);
+  alias_update(p.lifetime, p.lifetime);
+  i32 counter = 0;
+  update_once(p.lifetime, &counter);
+  print(counter);
+  print(p.lifetime[0]);
+  print(p.lifetime[1]);
+  print(p.lifetime[2]);
+  simd f32[4] ages = vector_load_unaligned(p.lifetime, 4);
+  vector_store_unaligned(p.lifetime, ages + 1.0);
+  print(p.lifetime[0]);
+  print(p.lifetime[3]);
+  print(p.lifetime[4]);
+  return 0;
+}

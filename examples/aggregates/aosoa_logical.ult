@@ -1,0 +1,24 @@
+struct Body alias Body { vec3 position; f32 life; bool active; i32 id; }
+internal i32 next(i32* calls) { *calls = *calls + 1; return 4; }
+i64 main() {
+  aosoa(4) Body[5] p;
+  for (i32 i=0; i<5; i++) {
+    p.position[i]=vec3(i);
+    p.life[i]=(f32)i;
+    p.id[i]=i;
+  }
+  i32 calls=0;
+  p.life[next(&calls)]+=2.0;
+  p.position[next(&calls)].y+=3.0;
+  p.position[next(&calls)].xy=p.position[4].yx;
+  bool* active=&p.active[next(&calls)];
+  *active=true;
+  f32* life=&p.life[4];
+  *life=9.0;
+  p.blocks[1].id[1]=99;
+  if(calls!=4 || p.position[4].x!=7.0 || p.position[4][1]!=4.0 ||
+     p.blocks[1].life[0]!=9.0 || !p.active[4] || p.id[3]!=3 ||
+     p.blocks[1].id[1]!=99 || p.blocks[1].life[1]!=0.0) return 1;
+  print(42);
+  return 0;
+}

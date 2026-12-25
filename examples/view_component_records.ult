@@ -1,0 +1,41 @@
+struct P alias P {u8 tag;vec3 pos;dvec2 d;ivec4 ids;bool active;i32 length;vec2 blocks;f32 mass;}
+global i32 calls=0;
+i32 next(){calls+=1;return 4;}
+P update(P a){a.pos+=vec3(1,2,3);a.mass=a.mass+2.0;return a;}
+i64 main(){
+  view aosoa_components(4) P[] p;
+  align(32) u8[2048] raw=0;
+  if(!layout_bind(&p,raw,size(raw),5))return 1;
+  P initial={7,vec3(1,2,3),dvec2(4,5),ivec4(6,7,8,9),true,11,vec2(12,13),14.0};
+  p[next()]=initial;
+  P a=p[next()];
+  p[next()]=update(p[next()]);
+  if(calls!=4||a.pos.y!=2.0||a.mass!=14.0||p[4].pos.y!=4.0||p[4].mass!=16.0)return 2;
+  p[next()].pos.xy=p[4].pos.yx;
+  p[next()].blocks.x+=3.0;
+  p[next()].length+=1;
+  f32* x=&p[next()].blocks.y;
+  if(calls!=8||x!=&p.blocks[1].blocks.y[0]||*x!=13.0)return 3;
+  *x=15.0;
+  if(p[4].pos.x!=4.0||p[4].pos.y!=2.0||p[4].pos.z!=6.0||p[4].blocks.x!=15.0||p[4].length!=12)return 4;
+  p.blocks[1].pos.x[1]=99.0;
+  view aosoa_components(4) P[] q=p;
+  q[0]=p[4];p[4]=q[4];
+  if(q[0].tag!=7||!q[0].active||q[0].d.y!=5.0||q[0].ids.w!=9||q[0].blocks.y!=15.0||p.blocks[1].pos.x[1]!=99.0)return 5;
+  P[2] ordinary=initial;
+  soa P[2] columns;
+  aosoa(2) P[2] blocked;
+  aosoa_components(2) P[2] fixed;
+  ordinary[1]=p[4];columns[0]=ordinary[1];blocked[0]=columns[0];fixed[1]=blocked[0];p[1]=fixed[1];
+  if(p[1].pos.z!=6.0||p[1].blocks.y!=15.0||p[1].mass!=16.0)return 6;
+  if(!layout_bind(&p,raw,size(raw),9)||x!=&p[4].blocks.y||p[5].pos.x!=99.0)return 7;
+  view aosoa_components(1) P[] one;
+  align(32) u8[256] small=0;
+  if(!layout_bind(&one,small,size(small),2))return 8;
+  one[1]=initial;if(one[1].ids.z!=8)return 9;
+  view aosoa_components(64) P[] wide;
+  align(32) u8[16384] big=0;
+  if(!layout_bind(&wide,big,size(big),65))return 10;
+  wide[64]=initial;if(wide[64].blocks.y!=13.0||wide.blocks[1].pos.z[0]!=3.0)return 11;
+  print(42);return 0;
+}

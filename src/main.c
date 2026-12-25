@@ -35,6 +35,11 @@
 #include "numeric.h"
 #include "parser.h"
 #include "semantic.h"
+#include "matrix_determinant.h"
+#include "matrix_inverse.h"
+#include "matrix_rotation.h"
+#include "matrix_camera.h"
+#include "matrix_perspective.h"
 #include "token.h"
 #include "target_options.h"
 #include "compiler_member_index.h"
@@ -224,6 +229,20 @@ struct CodegenDebugEnum {
   LLVMMetadataRef type;
 };
 
+struct CodegenDefer {
+  struct Ast* action;
+  int visible_count;
+  LLVMMetadataRef debug_scope;
+  struct CodegenDefer* previous;
+};
+
+struct CodegenEscapeScope {
+  const char* name;
+  LLVMBasicBlockRef end;
+  struct CodegenEscapeScope* previous;
+  struct CodegenDefer* cleanup_stop;
+};
+
 struct Codegen {
   struct CompilerArena* scratch;
   b8 optimizing, lto;
@@ -285,6 +304,11 @@ struct Codegen {
   size_t function_slots_capacity;
   LLVMBasicBlockRef loop_continue;
   LLVMBasicBlockRef loop_break;
+  struct CodegenEscapeScope* escape_scope;
+  struct CodegenDefer* defers;
+  struct CodegenDefer* break_cleanup_stop;
+  struct CodegenDefer* continue_cleanup_stop;
+  size_t cleanup_visible_plus_one;
 };
 
 // Indexes borrow names and record ordinals, never LLVM object ownership.
@@ -381,6 +405,11 @@ internal size_t locals_slot(struct Codegen* cg, const char* name) {
 }
 
 internal int locals_index(struct Codegen* cg, const char* name) {
+  if (cg->cleanup_visible_plus_one) {
+    for (int i = (int)(cg->cleanup_visible_plus_one - 1) - 1; i >= 0; i--)
+      if (compiler_member_equal(locals_at(cg, i)->name, name)) return i;
+    return -1;
+  }
   if (cg->local_slots && cg->locals_count >= COMPILER_MEMBER_INDEX_THRESHOLD)
     return (int)cg->local_slots[locals_slot(cg, name)] - 1;
   for (int i = cg->locals_count - 1; i >= 0; i--)
@@ -501,6 +530,19 @@ internal LLVMTypeRef codegen_declared_type(struct Codegen* cg,
   return def->llvm_type;
 }
 
+internal LLVMTypeRef codegen_shaped_array(LLVMTypeRef element, i64 shape) {
+  if (shape_is_multi_array(shape)) element = codegen_shaped_array(element, shape_deref(shape));
+  return LLVMArrayType2(element, (u64)shape_array_count(shape));
+}
+
+internal LLVMTypeRef codegen_pointer_element(struct Codegen* cg, enum TypeKind type,
+    const char* name, i64 shape) {
+  if (shape_is_array_pointer(shape))
+    return codegen_shaped_array(codegen_declared_type(cg, type, name, TRUE), shape_deref(shape));
+  return shape < ARRAY_RAW_POINTER ? LLVMPointerTypeInContext(cg->context, 0)
+    : codegen_declared_type(cg, type, name, TRUE);
+}
+
 struct PlaceType {
   enum TypeKind type;
   const char* struct_name;
@@ -518,7 +560,8 @@ internal struct PlaceType codegen_pointer_type(struct Codegen* cg, struct Ast* e
   if (expr->kind == AST_BINARY) return codegen_pointer_type(cg, expr->binary.left);
   if (expr->kind == AST_UNARY && expr->unary.op == UN_ADDRESS_OF) {
     struct PlaceType result = codegen_place_type(cg, expr->unary.operand);
-    result.array_length = shape_is_pointer(result.array_length) ? result.array_length - 1 : ARRAY_RAW_POINTER;
+    result.array_length = result.array_length > 0 ? shape_array_pointer(result.array_length)
+      : shape_is_pointer(result.array_length) ? result.array_length - 1 : ARRAY_RAW_POINTER;
     return result;
   }
   if (expr->kind == AST_CALL) {
@@ -531,6 +574,24 @@ internal struct PlaceType codegen_pointer_type(struct Codegen* cg, struct Ast* e
   return codegen_place_type(cg, expr);
 }
 
+internal struct CodegenStruct* codegen_matrix_place(struct Codegen* cg, struct PlaceType place) {
+  if (place.array_length || place.type != TYPE_STRUCT) return NULL;
+  struct CodegenStruct* def = structs_find(cg, place.struct_name);
+  return def && struct_is_native_matrix(def->definition) ? def : NULL;
+}
+
+internal struct CodegenStruct* codegen_view_blocks_owner(struct Codegen* cg, struct Ast* base) {
+  if (base->kind != AST_FIELD || base->field.aosoa_column ||
+      strcmp(base->field.field, "blocks") != 0 ||
+      (base->field.base->kind != AST_IDENT &&
+       !(base->field.base->kind == AST_FIELD && base->field.base->field.view_owner)))
+    return NULL;
+  struct PlaceType root = codegen_place_type(cg, base->field.base);
+  struct CodegenStruct* view = root.type == TYPE_STRUCT && !root.array_length
+    ? structs_find(cg, root.struct_name) : NULL;
+  return view && struct_is_aosoa_view(view->definition) ? view : NULL;
+}
+
 // Resolve a field/index chain without emitting code, so type inference is pure.
 internal struct PlaceType codegen_place_type(struct Codegen* cg, struct Ast* expr) {
   if (expr->kind == AST_IDENT) {
@@ -539,7 +600,55 @@ internal struct PlaceType codegen_place_type(struct Codegen* cg, struct Ast* exp
     return (struct PlaceType){local->type, local->struct_name, local->array_length};
   }
   if (expr->kind == AST_INDEX) {
+    if (expr->index.matrix_source) {
+      struct CodegenStruct* matrix = structs_find(cg, expr->index.matrix_source);
+      return (struct PlaceType){matrix->definition->fields[0].type, NULL, 0};
+    }
+    if (expr->index.value_source)
+      return (struct PlaceType){type_vector_element(expr->index.value_source), NULL, 0};
+    if (ast_is_aosoa_column(expr->index.base)) {
+      struct Ast* column = expr->index.base;
+      if (ast_is_split_vector(expr)) return (struct PlaceType){column->field.split_vector, NULL, 0};
+      struct PlaceType owner = codegen_place_type(cg, ast_aosoa_column_owner(column));
+      struct CodegenStruct* wrapper = structs_find(cg, owner.struct_name);
+      if (struct_is_split_view(wrapper->definition) && !struct_is_component_view(wrapper->definition)) {
+        struct CodegenStruct* record = structs_find(cg, split_view_record_tag(wrapper->definition));
+        return (struct PlaceType){record->definition->fields[column->field.ordinal - 1].type, NULL, 0};
+      }
+      struct CodegenStruct* block = structs_find(cg, struct_is_component_view(wrapper->definition)
+        ? wrapper->definition->view_block_tag : wrapper->definition->fields[0].struct_name);
+      struct Ast* path[AOSOA_COLUMN_PATH_MAX];
+      unsigned count = ast_aosoa_column_path(column, path);
+      struct CodegenStruct* group = block;
+      struct StructField* field = NULL;
+      for (unsigned n = count; n > 0; n--) {
+        field = &group->definition->fields[path[n - 1]->field.ordinal - 1];
+        if (n > 1) group = structs_find(cg, field->struct_name);
+      }
+      const char* nested = field->type == TYPE_STRUCT
+        ? recursive_group_record_tag(structs_find(cg, field->struct_name)->definition) : NULL;
+      return (struct PlaceType){field->type, nested, 0};
+    }
+    struct CodegenStruct* blocks = codegen_view_blocks_owner(cg, expr->index.base);
+    if (blocks) return (struct PlaceType){TYPE_STRUCT, blocks->definition->view_block_tag, 0};
     struct PlaceType base = codegen_pointer_type(cg, expr->index.base);
+    struct CodegenStruct* matrix = codegen_matrix_place(cg, base);
+    if (matrix) return (struct PlaceType){matrix->definition->fields[0].type, NULL, 0};
+    if (!base.array_length && base.type == TYPE_STRUCT) {
+      struct CodegenStruct* storage = structs_find(cg, base.struct_name);
+      if (storage && struct_is_native_view(storage->definition)) {
+        struct StructField* element = &storage->definition->fields[0];
+        return (struct PlaceType){element->type, element->struct_name, 0};
+      }
+      if (storage && struct_is_split_view(storage->definition))
+        return (struct PlaceType){TYPE_STRUCT, split_view_record_tag(storage->definition), 0};
+      if (storage && struct_is_native_soa(storage->definition))
+        return (struct PlaceType){TYPE_STRUCT, soa_record_tag(storage->definition), 0};
+      if (storage && struct_is_native_aosoa(storage->definition))
+        return (struct PlaceType){TYPE_STRUCT, aosoa_record_tag(storage->definition), 0};
+      if (storage && struct_is_component_aosoa(storage->definition))
+        return (struct PlaceType){TYPE_STRUCT, component_aosoa_record_tag(storage->definition), 0};
+    }
     if (!base.array_length && type_is_vector(base.type)) {
       base.type = type_vector_element(base.type);
       return base;
@@ -549,7 +658,19 @@ internal struct PlaceType codegen_place_type(struct Codegen* cg, struct Ast* exp
     return base;
   }
   if (expr->kind == AST_FIELD) {
-    struct PlaceType base = codegen_place_type(cg, expr->field.base);
+    struct PlaceType base = expr->field.value_source
+      ? (struct PlaceType){expr->field.value_source, NULL, 0}
+      : expr->field.aggregate_source ? (struct PlaceType){TYPE_STRUCT, expr->field.aggregate_source, 0}
+      : codegen_place_type(cg, expr->field.base);
+    if (!base.array_length && type_is_vector(base.type)) {
+      enum TypeKind element = type_vector_element(base.type);
+      if (type_vector_component(base.type, expr->field.field) >= 0)
+        return (struct PlaceType){element, NULL, 0};
+      unsigned indices[4];
+      unsigned count = type_vector_swizzle(base.type, expr->field.field, indices);
+      if (!count) { fprintf(stderr, "invalid named vector component or swizzle\n"); exit(1); }
+      return (struct PlaceType){type_vector(element, count), NULL, 0};
+    }
     if (base.array_length || base.type != TYPE_STRUCT) {
       fprintf(stderr, "field access requires a struct\n"); exit(1);
     }
@@ -617,6 +738,16 @@ internal LLVMValueRef codegen_shift(struct Codegen* cg, LLVMValueRef value,
 internal LLVMValueRef codegen_pointer_expr(struct Codegen* cg, struct Ast* expr);
 internal LLVMValueRef codegen_index_address(struct Codegen* cg,
     struct Ast* base, struct Ast* offset);
+// Explicit alignment inserts zero-sized ABI anchors before requested fields.
+// Source ordinals never include these private LLVM-only elements.
+internal unsigned codegen_field_index(struct StructDef* def, unsigned field) {
+  return field + def->fields[field].alignment_prefix;
+}
+
+internal LLVMValueRef codegen_struct_expr(struct Codegen* cg, struct Ast* expr, const char* struct_name);
+internal LLVMValueRef codegen_switch(struct Codegen* cg, struct Ast* stmt, LLVMTypeRef result_type, const char* result_name);
+internal LLVMValueRef codegen_alloca(struct Codegen* cg, LLVMTypeRef type, const char* name);
+
 internal LLVMValueRef codegen_place_address(struct Codegen* cg, struct Ast* expr) {
   if (expr->kind == AST_IDENT) {
     struct Local* local = locals_find(cg, expr->name);
@@ -626,7 +757,17 @@ internal LLVMValueRef codegen_place_address(struct Codegen* cg, struct Ast* expr
   if (expr->kind == AST_INDEX)
     return codegen_index_address(cg, expr->index.base, expr->index.offset);
   if (expr->kind == AST_FIELD) {
-    struct PlaceType base = codegen_place_type(cg, expr->field.base);
+    struct PlaceType base = expr->field.aggregate_source
+      ? (struct PlaceType){TYPE_STRUCT, expr->field.aggregate_source, 0}
+      : codegen_place_type(cg, expr->field.base);
+    if (!base.array_length && type_is_vector(base.type)) {
+      int lane = type_vector_component(base.type, expr->field.field);
+      if (lane < 0) { fprintf(stderr, "invalid named vector component\n"); exit(1); }
+      LLVMValueRef address = codegen_place_address(cg, expr->field.base);
+      LLVMValueRef index = LLVMConstInt(cg->i64, (unsigned)lane, false);
+      return LLVMBuildGEP2(cg->builder, codegen_type(cg, type_vector_element(base.type)),
+        address, &index, 1, "vector.component");
+    }
     if (base.type != TYPE_STRUCT || base.array_length) {
       fprintf(stderr, "field access requires a struct\n"); exit(1);
     }
@@ -635,13 +776,33 @@ internal LLVMValueRef codegen_place_address(struct Codegen* cg, struct Ast* expr
       compiler_member_find(def->definition->field_index, def->definition->fields,
         sizeof(*def->definition->fields), (unsigned)def->definition->field_count, expr->field.field);
     if (i >= 0 && i < def->definition->field_count) {
-      LLVMValueRef address = codegen_place_address(cg, expr->field.base);
+      LLVMValueRef address;
+      if (expr->field.aggregate_source) {
+        LLVMValueRef whole = codegen_struct_expr(cg, expr->field.base, base.struct_name);
+        address = codegen_alloca(cg, def->llvm_type, "aggregate.temporary");
+        LLVMBuildStore(cg->builder, whole, address);
+      } else address = codegen_place_address(cg, expr->field.base);
       if (def->definition->is_union) return address;
-      return LLVMBuildStructGEP2(cg->builder, def->llvm_type, address, (unsigned)i, "struct.field");
+      return LLVMBuildStructGEP2(cg->builder, def->llvm_type, address,
+        codegen_field_index(def->definition, (unsigned)i), "struct.field");
     }
     fprintf(stderr, "unknown struct field\n"); exit(1);
   }
   fprintf(stderr, "not an addressable expression\n"); exit(1);
+}
+
+// A zero-element array retains its element ABI alignment without consuming
+// storage. Verify the carrier on the actual target rather than assuming that
+// all targets support the same vector alignment.
+internal LLVMTypeRef codegen_alignment_anchor(struct Codegen* cg, unsigned requested, unsigned natural) {
+  LLVMTypeRef byte = codegen_type(cg, TYPE_U8);
+  if (natural >= requested) return LLVMArrayType2(byte, 0);
+  LLVMTypeRef carrier = LLVMVectorType(byte, requested);
+  if (LLVMABIAlignmentOfType(cg->target_data, carrier) != requested) {
+    fprintf(stderr, "target ABI cannot represent requested aggregate alignment %u\n", requested);
+    exit(1);
+  }
+  return LLVMArrayType2(carrier, 0);
 }
 
 internal void define_struct_layout(struct Codegen* cg, struct CodegenStruct* item) {
@@ -653,11 +814,11 @@ internal void define_struct_layout(struct Codegen* cg, struct CodegenStruct* ite
     backend_alloc(cg->scratch, (size_t)def->field_count, sizeof(*fields), FALSE);
   for (int i = 0; i < def->field_count; i++) {
     struct StructField* field = &def->fields[i];
-    if (!field->is_pointer && field->type == TYPE_STRUCT)
+    if (!field->is_pointer && !shape_is_pointer_array(field->array_length) && field->type == TYPE_STRUCT)
       define_struct_layout(cg, structs_resolve(cg, field->struct_name, field->struct_tagged));
-    fields[i] = field->is_pointer ? LLVMPointerTypeInContext(cg->context, 0) :
+    fields[i] = (field->is_pointer || shape_is_pointer_array(field->array_length)) ? LLVMPointerTypeInContext(cg->context, 0) :
       codegen_declared_type(cg, field->type, field->struct_name, field->struct_tagged);
-    if (field->array_length > 0) fields[i] = LLVMArrayType2(fields[i], (u64)field->array_length);
+    if (field->array_length > 0) fields[i] = codegen_shaped_array(fields[i], field->array_length);
   }
   if (def->is_union) {
     unsigned max_align = 0;
@@ -682,10 +843,29 @@ internal void define_struct_layout(struct Codegen* cg, struct CodegenStruct* ite
     LLVMTypeRef storage[3] = {item->union_anchor, first, item->union_tail};
     LLVMStructSetBody(item->llvm_type, storage, 3, false);
   } else {
-    LLVMStructSetBody(item->llvm_type, fields, (unsigned)def->field_count, false);
+    unsigned count = (unsigned)def->field_count;
+    unsigned extra = def->explicit_alignment ? 1 : 0;
+    for (unsigned i = 0; i < count; i++) if (def->fields[i].explicit_alignment) extra++;
+    if (!extra) LLVMStructSetBody(item->llvm_type, fields, count, false);
+    else {
+      if (count > UINT_MAX - extra) { fprintf(stderr, "aligned struct field count overflow\n"); exit(1); }
+      LLVMTypeRef* body = backend_alloc(cg->scratch, count + extra, sizeof(*body), FALSE);
+      unsigned n = 0, max_align = 1;
+      for (unsigned i = 0; i < count; i++) {
+        unsigned natural = LLVMABIAlignmentOfType(cg->target_data, fields[i]);
+        unsigned requested = def->fields[i].explicit_alignment;
+        if (requested) body[n++] = codegen_alignment_anchor(cg, requested, natural);
+        body[n++] = fields[i];
+        if (natural > max_align) max_align = natural;
+        if (requested > max_align) max_align = requested;
+      }
+      if (def->explicit_alignment)
+        body[n++] = codegen_alignment_anchor(cg, def->explicit_alignment, max_align);
+      LLVMStructSetBody(item->llvm_type, body, n, false);
+    }
   }
   item->layout_ready = TRUE;
-  if (fields != small_fields) compiler_arena_rewind(cg->scratch, mark);
+  compiler_arena_rewind(cg->scratch, mark);
 }
 
 internal void declare_structs(struct Codegen* cg, struct StructDef* first) {
@@ -851,12 +1031,14 @@ internal void codegen_debug_composites(struct Codegen* cg, struct AstProgram* pr
       LLVMMetadataRef type = codegen_debug_type(cg, field->type, field->struct_name,
         field->struct_tagged, shape, FALSE);
       if (!type) continue;
-      LLVMTypeRef storage = field->is_pointer ? LLVMPointerTypeInContext(cg->context, 0) :
+      LLVMTypeRef storage = (field->is_pointer || shape_is_pointer_array(field->array_length)) ? LLVMPointerTypeInContext(cg->context, 0) :
         codegen_declared_type(cg, field->type, field->struct_name, field->struct_tagged);
-      if (field->array_length > 0) storage = LLVMArrayType2(storage, (u64)field->array_length);
+      if (field->array_length > 0) storage = codegen_shaped_array(storage, field->array_length);
       u64 bytes = LLVMABISizeOfType(cg->target_data, storage);
       unsigned align = LLVMABIAlignmentOfType(cg->target_data, storage);
-      u64 offset = def->is_union ? 0 : LLVMOffsetOfElement(cg->target_data, item->llvm_type, (unsigned)j);
+      if (field->explicit_alignment > align) align = field->explicit_alignment;
+      u64 offset = def->is_union ? 0 : LLVMOffsetOfElement(cg->target_data, item->llvm_type,
+        codegen_field_index(def, (unsigned)j));
       if (bytes > UINT64_MAX / 8 || offset > UINT64_MAX / 8 || align > UINT32_MAX / 8) continue;
       members[count++] = compiler_debug_member(&cg->debug, item->debug_forward, field->name,
         field->span, type, bytes * 8, align * 8, offset * 8);
@@ -877,16 +1059,17 @@ internal void codegen_debug_composites(struct Codegen* cg, struct AstProgram* pr
 }
 
 internal u64 native_layout_amount(struct Codegen* cg, struct Ast* expr) {
-  LLVMTypeRef queried = shape_is_pointer(expr->type_expr.shape)
+  LLVMTypeRef queried = (shape_is_pointer(expr->type_expr.shape) || shape_is_pointer_array(expr->type_expr.shape))
     ? LLVMPointerTypeInContext(cg->context, 0)
     : codegen_declared_type(cg, expr->type_expr.type, expr->type_expr.struct_name,
                             expr->type_expr.tagged);
   if (expr->kind == AST_OFFSET) {
-    if (structs_resolve(cg, expr->type_expr.struct_name, expr->type_expr.tagged)->definition->is_union) return 0;
-    return LLVMOffsetOfElement(cg->target_data, queried, expr->type_expr.offset_index);
+    struct StructDef* def = structs_resolve(cg, expr->type_expr.struct_name, expr->type_expr.tagged)->definition;
+    if (def->is_union) return 0;
+    return LLVMOffsetOfElement(cg->target_data, queried, codegen_field_index(def, expr->type_expr.offset_index));
   }
   if (expr->type_expr.shape > 0)
-    queried = LLVMArrayType2(queried, (u64)expr->type_expr.shape);
+    queried = codegen_shaped_array(queried, expr->type_expr.shape);
   return expr->kind == AST_SIZE
     ? LLVMABISizeOfType(cg->target_data, queried)
     : LLVMABIAlignmentOfType(cg->target_data, queried);
@@ -964,9 +1147,11 @@ internal b8 codegen_is_pointer_comparison(struct Codegen* cg, struct Ast* expr) 
 internal enum TypeKind infer_expr_type(struct Codegen* cg, struct Ast* expr) {
   switch (expr->kind) {
     case AST_STRUCT_LITERAL: return expr->struct_literal.vector_type;
+    case AST_SWITCH_EXPR: return expr->switch_stmt.result_type;
     case AST_COMPTIME_VALUE: return expr->comptime.type;
     case AST_FUNCTION_REF: return expr->function_ref.type;
     case AST_CALLBACK_EQUAL: return TYPE_BOOL;
+    case AST_LAYOUT_SIZE: case AST_LAYOUT_ALIGNMENT: return TYPE_USIZE;
     case AST_SIZE:
     case AST_OFFSET:
     case AST_ALIGNMENT: return TYPE_U64;
@@ -1031,13 +1216,17 @@ internal enum TypeKind infer_expr_type(struct Codegen* cg, struct Ast* expr) {
     }
 
     case AST_BINARY: {
+      if (expr->binary.matrix_product_name)
+        return structs_find(cg, expr->binary.matrix_product_name)->definition->fields[0].type;
       if (codegen_is_pointer_difference(cg, expr)) return TYPE_ISIZE;
       if (codegen_is_pointer_comparison(cg, expr)) return TYPE_BOOL;
       enum TypeKind left = infer_expr_type(cg, expr->binary.left);
       enum TypeKind right = infer_expr_type(cg, expr->binary.right);
-      if (type_is_vector(left) && left == right)
-        return is_comparison(expr->binary.op) && !type_is_mask(left)
-          ? type_mask(type_vector_lanes(left)) : left;
+      if (type_is_vector(left) || type_is_vector(right)) {
+        enum TypeKind vector = type_is_vector(left) ? left : right;
+        return is_comparison(expr->binary.op) && !type_is_mask(vector)
+          ? type_mask(type_vector_lanes(vector)) : vector;
+      }
 
       if (expr->binary.op == BIN_LOGICAL_AND ||
           expr->binary.op == BIN_LOGICAL_OR) {
@@ -1292,50 +1481,540 @@ internal LLVMValueRef codegen_pointer_expr(struct Codegen* cg, struct Ast* expr)
     LLVMValueRef offset = codegen_integer_offset(cg, expr->binary.right);
     if (expr->binary.op == BIN_SUB)
       offset = LLVMBuildNeg(cg->builder, offset, "pointer.negate");
-    return LLVMBuildGEP2(cg->builder, type.array_length < ARRAY_RAW_POINTER
-      ? LLVMPointerTypeInContext(cg->context, 0)
-      : codegen_declared_type(cg, type.type, type.struct_name, TRUE), base, &offset, 1, "pointer.offset");
+    return LLVMBuildGEP2(cg->builder, codegen_pointer_element(cg, type.type, type.struct_name, type.array_length), base, &offset, 1, "pointer.offset");
   }
   if (expr->kind == AST_IDENT)
     return codegen_array_base(cg, locals_find(cg, expr->name));
-  if (expr->kind == AST_FIELD && codegen_place_type(cg, expr).array_length > 0)
+  if ((expr->kind == AST_FIELD || expr->kind == AST_INDEX) && codegen_place_type(cg, expr).array_length > 0)
     return codegen_place_address(cg, expr);
   return LLVMBuildLoad2(cg->builder, LLVMPointerTypeInContext(cg->context, 0),
     codegen_place_address(cg, expr), "pointer.field");
 }
 
+internal void codegen_index_guard_value(struct Codegen* cg, LLVMValueRef index, LLVMValueRef bound) {
+  LLVMValueRef invalid = LLVMBuildICmp(cg->builder, LLVMIntUGE, index,
+    bound, "array.out_of_bounds");
+  LLVMValueRef fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(cg->builder));
+  LLVMBasicBlockRef fail = LLVMAppendBasicBlockInContext(cg->context, fn, "array.fail");
+  LLVMBasicBlockRef safe = LLVMAppendBasicBlockInContext(cg->context, fn, "array.safe");
+  LLVMBuildCondBr(cg->builder, invalid, fail, safe);
+  LLVMPositionBuilderAtEnd(cg->builder, fail);
+  LLVMValueRef args[2] = {index, bound};
+  LLVMBuildCall2(cg->builder, cg->bounds_error_type, cg->bounds_error_fn, args, 2, "");
+  LLVMBuildUnreachable(cg->builder);
+  LLVMPositionBuilderAtEnd(cg->builder, safe);
+}
+
+internal void codegen_index_guard(struct Codegen* cg, LLVMValueRef index, u64 length) {
+  codegen_index_guard_value(cg, index, LLVMConstInt(cg->i64, length, false));
+}
+
+// Select the physical block and lane after the caller checks logical bounds.
+internal LLVMValueRef codegen_aosoa_block(struct Codegen* cg,
+    struct CodegenStruct* wrapper, struct CodegenStruct* block,
+    LLVMValueRef base, LLVMValueRef index, LLVMValueRef* lane) {
+  struct StructField* first = &block->definition->fields[0];
+  while (first->type == TYPE_STRUCT) {
+    struct CodegenStruct* group = structs_find(cg, first->struct_name);
+    first = &group->definition->fields[0];
+  }
+  u64 width = (u64)first->array_length;
+  unsigned shift = 0;
+  for (u64 n = width; n > 1; n >>= 1) shift++;
+  LLVMValueRef block_index = LLVMBuildLShr(cg->builder, index,
+    LLVMConstInt(cg->i64, shift, false), "aosoa.block.index");
+  *lane = LLVMBuildAnd(cg->builder, index,
+    LLVMConstInt(cg->i64, width - 1, false), "aosoa.lane");
+  LLVMValueRef blocks = LLVMBuildStructGEP2(cg->builder, wrapper->llvm_type, base, 0, "aosoa.blocks");
+  return LLVMBuildGEP2(cg->builder, block->llvm_type, blocks, &block_index, 1, "aosoa.block");
+}
+
+// Runtime SoA layout is the ABI-aligned sequence of equally long columns.
+// Unsigned arithmetic may wrap on invalid inputs; the sticky validity bit
+// prevents using any invalid result for binding or addressing.
+internal u64 codegen_soa_view_alignment(struct Codegen* cg, struct CodegenStruct* record) {
+  u64 alignment = 1;
+  for (int i = 0; i < record->definition->field_count; i++) {
+    u64 a = LLVMABIAlignmentOfType(cg->target_data, codegen_type(cg, record->definition->fields[i].type));
+    if (a > alignment) alignment = a;
+  }
+  return alignment;
+}
+internal u64 codegen_split_view_alignment(struct Codegen* cg, struct CodegenStruct* view,
+    struct CodegenStruct* record) {
+  if (struct_is_component_view(view->definition)) {
+    struct CodegenStruct* block = structs_find(cg, view->definition->view_block_tag);
+    return LLVMABIAlignmentOfType(cg->target_data, block->llvm_type);
+  }
+  return codegen_soa_view_alignment(cg, record);
+}
+internal LLVMValueRef codegen_soa_view_size(struct Codegen* cg, struct CodegenStruct* record,
+    LLVMValueRef extent, int selected, LLVMValueRef* column, LLVMValueRef* valid) {
+  LLVMTypeRef t = LLVMTypeOf(extent);
+  LLVMValueRef cap = LLVMConstInt(t, PTRDIFF_MAX, false);
+  LLVMValueRef bytes = LLVMConstNull(t);
+  *valid = LLVMConstInt(cg->i1, 1, false);
+  u64 max_align = codegen_soa_view_alignment(cg, record);
+  for (int i = 0; i < record->definition->field_count; i++) {
+    LLVMTypeRef element = codegen_type(cg, record->definition->fields[i].type);
+    u64 a = LLVMABIAlignmentOfType(cg->target_data, element);
+    u64 stride = LLVMABISizeOfType(cg->target_data, element);
+    bytes = LLVMBuildAnd(cg->builder, LLVMBuildAdd(cg->builder, bytes, LLVMConstInt(t, a-1, false), "soa.align.add"),
+      LLVMConstInt(t, ~(a-1), false), "soa.column.start");
+    // A negative selection with a nonnull output requests every offset.
+    if (column) {
+      if (selected < 0) column[i] = bytes;
+      else if (i == selected) *column = bytes;
+    }
+    LLVMValueRef fits = LLVMBuildICmp(cg->builder, LLVMIntULE, extent,
+      LLVMConstInt(t, stride ? (u64)PTRDIFF_MAX / stride : 0, false), "soa.extent.fits");
+    *valid = LLVMBuildAnd(cg->builder, *valid, fits, "soa.extent.valid");
+    *valid = LLVMBuildAnd(cg->builder, *valid, LLVMBuildICmp(cg->builder, LLVMIntULE, bytes, cap, "soa.start.fits"), "soa.start.valid");
+    LLVMValueRef size = LLVMBuildMul(cg->builder, extent, LLVMConstInt(t, stride, false), "soa.column.bytes");
+    LLVMValueRef remaining = LLVMBuildSub(cg->builder, cap, bytes, "soa.remaining");
+    *valid = LLVMBuildAnd(cg->builder, *valid, LLVMBuildICmp(cg->builder, LLVMIntULE, size, remaining, "soa.column.fits"), "soa.column.valid");
+    bytes = LLVMBuildAdd(cg->builder, bytes, size, "soa.column.end");
+  }
+  bytes = LLVMBuildAnd(cg->builder, LLVMBuildAdd(cg->builder, bytes, LLVMConstInt(t, max_align-1, false), "soa.tail.add"),
+    LLVMConstInt(t, ~(max_align-1), false), "soa.layout.bytes");
+  *valid = LLVMBuildAnd(cg->builder, *valid, LLVMBuildICmp(cg->builder, LLVMIntULE, bytes, cap, "soa.layout.fits"), "soa.layout.valid");
+  return bytes;
+}
+
+// AoSoA consists of full-width, ABI-aligned SoA blocks. Compute rounded
+// block count without an overflowing add and check total byte size.
+internal LLVMValueRef codegen_split_view_size(struct Codegen* cg, struct CodegenStruct* view,
+    struct CodegenStruct* record, LLVMValueRef extent, int selected, LLVMValueRef* columns,
+    LLVMValueRef* valid, LLVMValueRef* block_stride) {
+  unsigned width = view->definition->view_block_width;
+  if (!width) return codegen_soa_view_size(cg, record, extent, selected, columns, valid);
+  LLVMTypeRef t = LLVMTypeOf(extent);
+  LLVMValueRef w = LLVMConstInt(t, width, false);
+  LLVMValueRef stride;
+  if (struct_is_component_view(view->definition)) {
+    // Component views use exactly the same block ABI as
+    // fixed-size component storage; original vector stride is irrelevant.
+    struct CodegenStruct* block = structs_find(cg, view->definition->view_block_tag);
+    u64 bytes = LLVMABISizeOfType(cg->target_data, block->llvm_type);
+    stride = LLVMConstInt(t, bytes, false);
+    *valid = LLVMConstInt(cg->i1, bytes && bytes <= (u64)PTRDIFF_MAX, false);
+  } else stride = codegen_soa_view_size(cg, record, w, selected, columns, valid);
+  if (block_stride) *block_stride = stride;
+  LLVMValueRef blocks = LLVMBuildUDiv(cg->builder, extent, w, "aosoa.view.blocks");
+  LLVMValueRef remainder = LLVMBuildAnd(cg->builder, extent, LLVMConstInt(t, width - 1, false), "aosoa.view.remainder");
+  LLVMValueRef partial = LLVMBuildICmp(cg->builder, LLVMIntNE, remainder, LLVMConstNull(t), "aosoa.view.partial");
+  blocks = LLVMBuildAdd(cg->builder, blocks, LLVMBuildZExt(cg->builder, partial, t, "aosoa.view.partial.count"), "aosoa.view.rounded.blocks");
+  // The stride is a constant for a given target and view type. Avoid a
+  // division by zero even for an invalid target layout.
+  LLVMValueRef nonzero = LLVMBuildICmp(cg->builder, LLVMIntNE, stride, LLVMConstNull(t), "aosoa.view.stride.nonzero");
+  LLVMValueRef divisor = LLVMBuildSelect(cg->builder, nonzero, stride, LLVMConstInt(t, 1, false), "aosoa.view.divisor");
+  LLVMValueRef max_blocks = LLVMBuildUDiv(cg->builder, LLVMConstInt(t, PTRDIFF_MAX, false), divisor, "aosoa.view.max.blocks");
+  *valid = LLVMBuildAnd(cg->builder, *valid, nonzero, "aosoa.view.stride.valid");
+  *valid = LLVMBuildAnd(cg->builder, *valid, LLVMBuildICmp(cg->builder, LLVMIntULE, blocks, max_blocks, "aosoa.view.blocks.fit"), "aosoa.view.size.valid");
+  return LLVMBuildMul(cg->builder, blocks, stride, "aosoa.view.bytes");
+}
+
+// Snapshot the descriptor after evaluating the index, and validate it once.
+// Offsets and addresses remain based on this snapshot even if a later RHS
+// call changes an alias of the descriptor. No backing memory is touched here.
+internal LLVMValueRef codegen_soa_view_select(struct Codegen* cg, struct CodegenStruct* view,
+    struct Ast* root, struct Ast* offset, int selected, LLVMValueRef* columns,
+    LLVMValueRef* checked_index, b8 physical) {
+  struct CodegenStruct* record = structs_find(cg, split_view_record_tag(view->definition));
+  LLVMValueRef descriptor = codegen_place_address(cg, root);
+  LLVMTypeRef t = codegen_type(cg, TYPE_USIZE);
+  LLVMValueRef index = codegen_integer_offset(cg, offset);
+  LLVMValueRef data = LLVMBuildLoad2(cg->builder, LLVMPointerTypeInContext(cg->context, 0),
+    LLVMBuildStructGEP2(cg->builder, view->llvm_type, descriptor, 0, "soa.view.data.slot"), "soa.view.data");
+  LLVMValueRef length = LLVMBuildLoad2(cg->builder, t,
+    LLVMBuildStructGEP2(cg->builder, view->llvm_type, descriptor, 1, "soa.view.length.slot"), "soa.view.length");
+  LLVMValueRef extent = LLVMBuildLoad2(cg->builder, t,
+    LLVMBuildStructGEP2(cg->builder, view->llvm_type, descriptor, 2, "soa.view.extent.slot"), "soa.view.extent");
+  LLVMValueRef valid, block_stride = NULL;
+  LLVMValueRef bytes = codegen_split_view_size(cg, view, record, extent, selected, columns, &valid, &block_stride);
+  LLVMValueRef zero = LLVMConstNull(t);
+  LLVMValueRef address = LLVMBuildPtrToInt(cg->builder, data, t, "soa.view.address");
+  u64 alignment = codegen_split_view_alignment(cg, view, record);
+  valid = LLVMBuildAnd(cg->builder, valid, LLVMBuildICmp(cg->builder, LLVMIntNE, address, zero, "soa.view.nonnull"), "soa.view.pointer.valid");
+  valid = LLVMBuildAnd(cg->builder, valid, LLVMBuildICmp(cg->builder, LLVMIntEQ,
+    LLVMBuildAnd(cg->builder, address, LLVMConstInt(t, alignment-1, false), "soa.view.alignment.bits"), zero, "soa.view.aligned"), "soa.view.alignment.valid");
+  valid = LLVMBuildAnd(cg->builder, valid, LLVMBuildICmp(cg->builder, LLVMIntULE, length, extent, "soa.view.length.fits"), "soa.view.length.valid");
+  LLVMValueRef remaining = LLVMBuildSub(cg->builder, LLVMConstInt(t, UINTPTR_MAX, false), address, "soa.view.remaining");
+  valid = LLVMBuildAnd(cg->builder, valid, LLVMBuildICmp(cg->builder, LLVMIntULE, bytes, remaining, "soa.view.range.fits"), "soa.view.range.valid");
+  // Physical access exposes full blocks intersecting the accessible length,
+  // including unused lanes of the last block, but never later blocks.
+  LLVMValueRef accessible = length;
+  if (physical) {
+    unsigned width = view->definition->view_block_width;
+    LLVMValueRef w = LLVMConstInt(t, width, false);
+    LLVMValueRef full = LLVMBuildUDiv(cg->builder, length, w, "aosoa.view.accessible.full");
+    LLVMValueRef rem = LLVMBuildAnd(cg->builder, length, LLVMConstInt(t, width-1, false), "aosoa.view.accessible.rem");
+    LLVMValueRef partial = LLVMBuildICmp(cg->builder, LLVMIntNE, rem, zero, "aosoa.view.accessible.partial");
+    accessible = LLVMBuildAdd(cg->builder, full, LLVMBuildZExt(cg->builder, partial, t, "aosoa.view.accessible.extra"), "aosoa.view.accessible.blocks");
+  }
+  LLVMValueRef bound = LLVMBuildSelect(cg->builder, valid, accessible, zero, "soa.view.bound");
+  if (type_width(TYPE_USIZE) < 64) bound = LLVMBuildZExt(cg->builder, bound, cg->i64, "soa.view.bound.wide");
+  codegen_index_guard_value(cg, index, bound);
+  if (block_stride) {
+    unsigned width = view->definition->view_block_width;
+    LLVMTypeRef it = LLVMTypeOf(index);
+    LLVMValueRef block = physical ? index : LLVMBuildUDiv(cg->builder, index, LLVMConstInt(it, width, false), "aosoa.view.block");
+    if (LLVMTypeOf(block) != t) block = LLVMBuildTrunc(cg->builder, block, t, "aosoa.view.block.native");
+    LLVMValueRef offset_bytes = LLVMBuildMul(cg->builder, block, block_stride, "aosoa.view.block.offset");
+    data = LLVMBuildGEP2(cg->builder, codegen_type(cg, TYPE_U8), data, &offset_bytes, 1, "aosoa.view.block.address");
+    if (!physical) index = LLVMBuildAnd(cg->builder, index, LLVMConstInt(it, width - 1, false), "aosoa.view.lane");
+  }
+  *checked_index = index;
+  return data;
+}
+
+internal LLVMValueRef codegen_soa_view_element(struct Codegen* cg, enum TypeKind type,
+    LLVMValueRef data, LLVMValueRef column, LLVMValueRef index) {
+  LLVMValueRef base = LLVMBuildGEP2(cg->builder, codegen_type(cg, TYPE_U8), data, &column, 1, "soa.view.column");
+  return LLVMBuildGEP2(cg->builder, codegen_type(cg, type), base, &index, 1, "soa.view.element");
+}
+
+internal LLVMValueRef codegen_soa_view_index(struct Codegen* cg, struct CodegenStruct* view,
+    struct Ast* root, struct Ast* member, struct Ast* offset) {
+  if (struct_is_component_view(view->definition)) {
+    // Validate the descriptor and select a single block/lane once, then
+    // follow the physical field path. No contiguous logical column exists.
+    LLVMValueRef lane;
+    LLVMValueRef column = codegen_soa_view_select(cg, view, root, offset, -1, NULL, &lane, FALSE);
+    struct CodegenStruct* group = structs_find(cg, view->definition->view_block_tag);
+    struct Ast* path[AOSOA_COLUMN_PATH_MAX];
+    unsigned count = ast_aosoa_column_path(member, path);
+    struct StructField* field = NULL;
+    for (unsigned n = count; n > 0; n--) {
+      unsigned ordinal = path[n - 1]->field.ordinal - 1;
+      column = LLVMBuildStructGEP2(cg->builder, group->llvm_type, column, ordinal, "component.view.column");
+      field = &group->definition->fields[ordinal];
+      if (n > 1) group = structs_find(cg, field->struct_name);
+    }
+    return LLVMBuildGEP2(cg->builder, codegen_type(cg, field->type), column, &lane, 1, "component.view.element");
+  }
+  struct CodegenStruct* record = structs_find(cg, split_view_record_tag(view->definition));
+  int selected = (int)member->field.ordinal - 1;
+  LLVMValueRef column, index;
+  LLVMValueRef data = codegen_soa_view_select(cg, view, root, offset, selected, &column, &index, FALSE);
+  return codegen_soa_view_element(cg, record->definition->fields[selected].type, data, column, index);
+}
+
 internal LLVMValueRef codegen_index_address(struct Codegen* cg,
     struct Ast* base_expr, struct Ast* offset) {
-  struct PlaceType place = codegen_pointer_type(cg, base_expr);
-  b8 vector_lane = !place.array_length && type_is_vector(place.type);
-  LLVMValueRef base = vector_lane ? codegen_place_address(cg, base_expr) : codegen_pointer_expr(cg, base_expr);
-  LLVMValueRef index = codegen_integer_offset(cg, offset);
-  if (vector_lane) place.array_length = (i64)type_vector_lanes(place.type);
-  if (place.array_length > 0) {
-    LLVMValueRef bound = LLVMConstInt(cg->i64, (u64)place.array_length, false);
-    LLVMValueRef invalid = LLVMBuildICmp(cg->builder, LLVMIntUGE, index,
-      bound, "array.out_of_bounds");
-    LLVMValueRef fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(cg->builder));
-    LLVMBasicBlockRef fail = LLVMAppendBasicBlockInContext(cg->context, fn, "array.fail");
-    LLVMBasicBlockRef safe = LLVMAppendBasicBlockInContext(cg->context, fn, "array.safe");
-    LLVMBuildCondBr(cg->builder, invalid, fail, safe);
-    LLVMPositionBuilderAtEnd(cg->builder, fail);
-    LLVMValueRef args[2] = {index, bound};
-    LLVMBuildCall2(cg->builder, cg->bounds_error_type, cg->bounds_error_fn, args, 2, "");
-    LLVMBuildUnreachable(cg->builder);
-    LLVMPositionBuilderAtEnd(cg->builder, safe);
+  if (ast_is_aosoa_column(base_expr)) {
+    if (base_expr->field.split_vector) { fprintf(stderr, "split vector has no contiguous address\n"); exit(1); }
+    struct Ast* root = ast_aosoa_column_owner(base_expr);
+    struct PlaceType owner = codegen_place_type(cg, root);
+    struct CodegenStruct* wrapper = structs_find(cg, owner.struct_name);
+    if (struct_is_split_view(wrapper->definition))
+      return codegen_soa_view_index(cg, wrapper, root, base_expr, offset);
+    struct CodegenStruct* block = structs_find(cg, wrapper->definition->fields[0].struct_name);
+    LLVMValueRef base = codegen_place_address(cg, root);
+    LLVMValueRef index = codegen_integer_offset(cg, offset);
+    codegen_index_guard(cg, index, (u64)wrapper->definition->aosoa_count);
+    LLVMValueRef lane;
+    LLVMValueRef selected = codegen_aosoa_block(cg, wrapper, block, base, index, &lane);
+    struct Ast* path[AOSOA_COLUMN_PATH_MAX];
+    unsigned count = ast_aosoa_column_path(base_expr, path);
+    struct CodegenStruct* group = block;
+    struct StructField* field = NULL;
+    LLVMValueRef column = selected;
+    for (unsigned n = count; n > 0; n--) {
+      unsigned ordinal = path[n - 1]->field.ordinal - 1;
+      column = LLVMBuildStructGEP2(cg->builder, group->llvm_type, column, ordinal, "aosoa.column");
+      field = &group->definition->fields[ordinal];
+      if (n > 1) group = structs_find(cg, field->struct_name);
+    }
+    return LLVMBuildGEP2(cg->builder, codegen_type(cg, field->type), column, &lane, 1, "aosoa.element");
   }
+  struct CodegenStruct* blocks = codegen_view_blocks_owner(cg, base_expr);
+  if (blocks) {
+    LLVMValueRef index;
+    return codegen_soa_view_select(cg, blocks, base_expr->field.base, offset,
+      -1, NULL, &index, TRUE);
+  }
+  struct PlaceType place = codegen_pointer_type(cg, base_expr);
+  struct CodegenStruct* view = !place.array_length && place.type == TYPE_STRUCT
+    ? structs_find(cg, place.struct_name) : NULL;
+  if (view && struct_is_native_view(view->definition)) {
+    LLVMValueRef descriptor = codegen_place_address(cg, base_expr);
+    LLVMValueRef data_slot = LLVMBuildStructGEP2(cg->builder, view->llvm_type, descriptor, 0, "view.data.slot");
+    LLVMValueRef length_slot = LLVMBuildStructGEP2(cg->builder, view->llvm_type, descriptor, 1, "view.length.slot");
+    LLVMTypeRef pointer_type = LLVMPointerTypeInContext(cg->context, 0);
+    LLVMValueRef data = LLVMBuildLoad2(cg->builder, pointer_type, data_slot, "view.data");
+    LLVMValueRef length = LLVMBuildLoad2(cg->builder, codegen_type(cg, TYPE_USIZE), length_slot, "view.length");
+    if (type_width(TYPE_USIZE) < 64) length = LLVMBuildZExt(cg->builder, length, cg->i64, "view.length.wide");
+    LLVMValueRef index = codegen_integer_offset(cg, offset);
+    struct StructField* field = &view->definition->fields[0];
+    LLVMTypeRef element = codegen_declared_type(cg, field->type, field->struct_name, TRUE);
+    u64 stride = LLVMABISizeOfType(cg->target_data, element);
+    u64 alignment = LLVMABIAlignmentOfType(cg->target_data, element);
+    // Reject malformed descriptor extents, null and misaligned data before
+    // generating an element address. Mapping lifetime is the user's duty.
+    LLVMValueRef address = LLVMBuildPtrToInt(cg->builder, data, cg->i64, "view.address");
+    LLVMValueRef zero = LLVMConstInt(cg->i64, 0, false);
+    LLVMValueRef valid = LLVMBuildICmp(cg->builder, LLVMIntNE, address, zero, "view.nonnull");
+    LLVMValueRef aligned = LLVMBuildICmp(cg->builder, LLVMIntEQ,
+      LLVMBuildAnd(cg->builder, address, LLVMConstInt(cg->i64, alignment - 1, false), "view.alignment.bits"), zero, "view.aligned");
+    valid = LLVMBuildAnd(cg->builder, valid, aligned, "view.pointer.valid");
+    LLVMValueRef fits = LLVMBuildICmp(cg->builder, LLVMIntULE, length,
+      LLVMConstInt(cg->i64, (u64)PTRDIFF_MAX / (stride ? stride : 1), false), "view.extent.fits");
+    valid = LLVMBuildAnd(cg->builder, valid, fits, "view.extent.valid");
+    LLVMValueRef bytes = LLVMBuildMul(cg->builder, length, LLVMConstInt(cg->i64, stride, false), "view.bytes");
+    LLVMValueRef remaining = LLVMBuildSub(cg->builder, LLVMConstInt(cg->i64, UINTPTR_MAX, false), address, "view.address.remaining");
+    LLVMValueRef range = LLVMBuildICmp(cg->builder, LLVMIntULE, bytes, remaining, "view.range.fits");
+    valid = LLVMBuildAnd(cg->builder, valid, range, "view.valid");
+    LLVMValueRef bound = LLVMBuildSelect(cg->builder, valid, length, zero, "view.checked.length");
+    codegen_index_guard_value(cg, index, bound);
+    return LLVMBuildGEP2(cg->builder, element, data, &index, 1, "view.element");
+  }
+  b8 vector_lane = !place.array_length && type_is_vector(place.type);
+  struct CodegenStruct* matrix = codegen_matrix_place(cg, place);
+  LLVMValueRef base = (vector_lane || matrix) ? codegen_place_address(cg, base_expr) : codegen_pointer_expr(cg, base_expr);
+  LLVMValueRef index = codegen_integer_offset(cg, offset);
+  if (matrix) {
+    codegen_index_guard(cg, index, (u64)matrix->definition->field_count);
+    // Homogeneous native SIMD fields have identical alignment and stride,
+    // including three-lane padding. GEP by column allocation size, not by
+    // scalar lane count. The struct's first field starts at offset zero.
+    LLVMValueRef first = LLVMBuildStructGEP2(cg->builder, matrix->llvm_type, base, 0, "matrix.first");
+    return LLVMBuildGEP2(cg->builder, codegen_type(cg, matrix->definition->fields[0].type),
+      first, &index, 1, "matrix.column.address");
+  }
+  if (vector_lane) place.array_length = (i64)type_vector_lanes(place.type);
+  if (place.array_length > 0) codegen_index_guard(cg, index, (u64)shape_array_count(place.array_length));
   if (vector_lane)
     return LLVMBuildGEP2(cg->builder, codegen_type(cg, type_is_mask(place.type) ? TYPE_U8 : type_vector_element(place.type)),
       base, &index, 1, "vector.lane");
-  LLVMTypeRef element_type = place.array_length < ARRAY_RAW_POINTER
+  LLVMTypeRef element_type = (place.array_length < ARRAY_RAW_POINTER || shape_is_pointer_array(place.array_length))
     ? LLVMPointerTypeInContext(cg->context, 0)
     : codegen_declared_type(cg, place.type, place.struct_name, TRUE);
+  if (shape_is_array_pointer(place.array_length))
+    element_type = codegen_pointer_element(cg, place.type, place.struct_name, place.array_length);
+  else if (shape_is_multi_array(place.array_length))
+    element_type = codegen_shaped_array(element_type, shape_deref(place.array_length));
   return LLVMBuildGEP2(cg->builder, element_type, base, &index, 1, "array.element");
 }
 
+// Gather/scatter use scalar addresses from one logical block/lane selection.
+internal void codegen_split_vector_addresses(struct Codegen* cg, struct Ast* expr, LLVMValueRef addresses[4]) {
+  struct Ast* member = expr->index.base;
+  struct Ast* root = ast_aosoa_column_owner(member);
+  struct PlaceType owner = codegen_place_type(cg, root);
+  struct CodegenStruct* wrapper = structs_find(cg, owner.struct_name);
+  b8 view = struct_is_component_view(wrapper->definition);
+  struct CodegenStruct* block = structs_find(cg, view
+    ? wrapper->definition->view_block_tag : wrapper->definition->fields[0].struct_name);
+  struct Ast* path[AOSOA_COLUMN_PATH_MAX];
+  unsigned count = ast_aosoa_column_path(member, path);
+  LLVMValueRef lane, selected;
+  if (view) {
+    // Snapshot and validate the runtime descriptor once per selection.
+    selected = codegen_soa_view_select(cg, wrapper, root, expr->index.offset,
+      -1, NULL, &lane, FALSE);
+  } else {
+    LLVMValueRef base = codegen_place_address(cg, root);
+    LLVMValueRef index = codegen_integer_offset(cg, expr->index.offset);
+    codegen_index_guard(cg, index, (u64)wrapper->definition->aosoa_count);
+    selected = codegen_aosoa_block(cg, wrapper, block, base, index, &lane);
+  }
+  struct CodegenStruct* components = block;
+  LLVMValueRef columns = selected;
+  for (unsigned n = count; n > 0; n--) {
+    unsigned ordinal = path[n - 1]->field.ordinal - 1;
+    columns = LLVMBuildStructGEP2(cg->builder, components->llvm_type, columns, ordinal, "split.columns");
+    components = structs_find(cg, components->definition->fields[ordinal].struct_name);
+  }
+  LLVMTypeRef element = codegen_type(cg, components->definition->fields[0].type);
+  for (unsigned i = 0; i < (unsigned)components->definition->field_count; i++) {
+    LLVMValueRef column = LLVMBuildStructGEP2(cg->builder, components->llvm_type, columns, i, "split.column");
+    addresses[i] = LLVMBuildGEP2(cg->builder, element, column, &lane, 1, "split.element");
+  }
+}
+
+internal LLVMValueRef codegen_split_vector_gather(struct Codegen* cg, enum TypeKind type, LLVMValueRef addresses[4]) {
+  LLVMValueRef value = LLVMGetUndef(codegen_type(cg, type));
+  LLVMTypeRef element = codegen_type(cg, type_vector_element(type));
+  for (unsigned i = 0; i < type_vector_lanes(type); i++) {
+    LLVMValueRef lane = LLVMBuildLoad2(cg->builder, element, addresses[i], "split.load");
+    value = LLVMBuildInsertElement(cg->builder, value, lane, LLVMConstInt(cg->i32, i, false), "split.gather");
+  }
+  return value;
+}
+
+internal struct CodegenStruct* codegen_soa_selection(struct Codegen* cg, struct Ast* expr) {
+  if (expr->kind != AST_INDEX) return NULL;
+  struct Ast* column = expr->index.base;
+  if (codegen_view_blocks_owner(cg, column)) return NULL;
+  b8 nested = ast_is_aosoa_column(column);
+  if (nested && codegen_place_type(cg, expr).type != TYPE_STRUCT) return NULL;
+  struct PlaceType base = codegen_pointer_type(cg, nested ? ast_aosoa_column_owner(column) : column);
+  if (base.array_length || base.type != TYPE_STRUCT) return NULL;
+  struct CodegenStruct* def = structs_find(cg, base.struct_name);
+  return def && (struct_is_native_soa(def->definition) || struct_is_native_aosoa(def->definition) ||
+    struct_is_component_aosoa(def->definition) || struct_is_split_view(def->definition)) ? def : NULL;
+}
+
+// For AoSoA, return the selected block and its lane so the existing SoA
+// field gather/scatter loop can operate on it without recomputing the index.
+internal LLVMValueRef codegen_soa_index(struct Codegen* cg, struct Ast* expr,
+    struct CodegenStruct** storage, LLVMValueRef* base) {
+  struct CodegenStruct* def = *storage;
+  struct Ast* column = expr->index.base;
+  b8 nested = ast_is_aosoa_column(column);
+  *base = codegen_place_address(cg, nested ? ast_aosoa_column_owner(column) : column);
+  LLVMValueRef index = codegen_integer_offset(cg, expr->index.offset);
+  if (struct_is_native_aosoa(def->definition) || struct_is_component_aosoa(def->definition)) {
+    codegen_index_guard(cg, index, (u64)def->definition->aosoa_count);
+    struct CodegenStruct* block = structs_find(cg, def->definition->fields[0].struct_name);
+    LLVMValueRef lane;
+    *base = codegen_aosoa_block(cg, def, block, *base, index, &lane);
+    *storage = block;
+    if (nested) {
+      struct Ast* path[AOSOA_COLUMN_PATH_MAX];
+      unsigned count = ast_aosoa_column_path(column, path);
+      for (unsigned n = count; n > 0; n--) {
+        unsigned ordinal = path[n - 1]->field.ordinal - 1;
+        *base = LLVMBuildStructGEP2(cg->builder, (*storage)->llvm_type, *base, ordinal, "record.nested");
+        *storage = structs_find(cg, (*storage)->definition->fields[ordinal].struct_name);
+      }
+    }
+    return lane;
+  }
+  codegen_index_guard(cg, index, (u64)def->definition->fields[0].array_length);
+  return index;
+}
+
+internal LLVMValueRef codegen_soa_element(struct Codegen* cg, struct CodegenStruct* def,
+    LLVMValueRef base, LLVMValueRef index, unsigned field) {
+  LLVMValueRef column = LLVMBuildStructGEP2(cg->builder, def->llvm_type, base, field, "soa.column");
+  return LLVMBuildGEP2(cg->builder, codegen_type(cg, def->definition->fields[field].type),
+    column, &index, 1, "soa.element");
+}
+
+// Address the scalar arrays of one split vector in an already selected block.
+internal void codegen_record_component_addresses(struct Codegen* cg,
+    struct CodegenStruct* block, LLVMValueRef base, LLVMValueRef lane,
+    unsigned field, LLVMValueRef addresses[4]) {
+  struct CodegenStruct* components = structs_find(cg, block->definition->fields[field].struct_name);
+  LLVMValueRef columns = LLVMBuildStructGEP2(cg->builder, block->llvm_type, base, field, "record.components");
+  LLVMTypeRef element = codegen_type(cg, components->definition->fields[0].type);
+  for (unsigned i = 0; i < (unsigned)components->definition->field_count; i++) {
+    LLVMValueRef column = LLVMBuildStructGEP2(cg->builder, components->llvm_type, columns, i, "record.component");
+    addresses[i] = LLVMBuildGEP2(cg->builder, element, column, &lane, 1, "record.component.element");
+  }
+}
+
+internal LLVMValueRef codegen_record_gather(struct Codegen* cg,
+    struct CodegenStruct* storage, struct CodegenStruct* record,
+    LLVMValueRef base, LLVMValueRef index) {
+  LLVMValueRef value = LLVMGetUndef(record->llvm_type);
+  for (unsigned i = 0; i < (unsigned)storage->definition->field_count; i++) {
+    enum TypeKind type = record->definition->fields[i].type;
+    LLVMValueRef member;
+    if (type == TYPE_STRUCT) {
+      struct StructField* field = &record->definition->fields[i];
+      struct CodegenStruct* nested = structs_resolve(cg, field->struct_name, field->struct_tagged);
+      struct CodegenStruct* group = structs_find(cg, storage->definition->fields[i].struct_name);
+      LLVMValueRef column = LLVMBuildStructGEP2(cg->builder, storage->llvm_type, base, i, "record.nested");
+      member = codegen_record_gather(cg, group, nested, column, index);
+    } else if (storage->definition->fields[i].type == TYPE_STRUCT) {
+      LLVMValueRef addresses[4];
+      codegen_record_component_addresses(cg, storage, base, index, i, addresses);
+      member = codegen_split_vector_gather(cg, type, addresses);
+    } else {
+      LLVMValueRef address = codegen_soa_element(cg, storage, base, index, i);
+      member = LLVMBuildLoad2(cg->builder, codegen_type(cg, type), address, "soa.gather");
+    }
+    value = LLVMBuildInsertValue(cg->builder, value, member, i, "soa.record");
+  }
+  return value;
+}
+
+internal void codegen_record_scatter(struct Codegen* cg,
+    struct CodegenStruct* storage, struct CodegenStruct* record,
+    LLVMValueRef base, LLVMValueRef index, LLVMValueRef value) {
+  for (unsigned i = 0; i < (unsigned)storage->definition->field_count; i++) {
+    LLVMValueRef member = LLVMBuildExtractValue(cg->builder, value, i, "soa.scatter");
+    if (record->definition->fields[i].type == TYPE_STRUCT) {
+      struct StructField* field = &record->definition->fields[i];
+      struct CodegenStruct* nested = structs_resolve(cg, field->struct_name, field->struct_tagged);
+      struct CodegenStruct* group = structs_find(cg, storage->definition->fields[i].struct_name);
+      LLVMValueRef column = LLVMBuildStructGEP2(cg->builder, storage->llvm_type, base, i, "record.nested");
+      codegen_record_scatter(cg, group, nested, column, index, member);
+    } else if (storage->definition->fields[i].type == TYPE_STRUCT) {
+      LLVMValueRef addresses[4];
+      codegen_record_component_addresses(cg, storage, base, index, i, addresses);
+      enum TypeKind type = record->definition->fields[i].type;
+      for (unsigned c = 0; c < type_vector_lanes(type); c++) {
+        LLVMValueRef component = LLVMBuildExtractElement(cg->builder, member,
+          LLVMConstInt(cg->i32, c, false), "record.scatter.component");
+        LLVMBuildStore(cg->builder, component, addresses[c]);
+      }
+    } else LLVMBuildStore(cg->builder, member, codegen_soa_element(cg, storage, base, index, i));
+  }
+}
+
+// Gather or scatter a runtime-sized SoA record. The offsets are compiler
+// scratch values, not runtime allocations. Validate the destination and
+// capture its selection before evaluating the full RHS; store only after
+// the RHS has been evaluated (including self-assignment and aliased views).
+internal LLVMValueRef codegen_soa_view_record(struct Codegen* cg, struct CodegenStruct* view,
+    struct Ast* selection, struct Ast* rhs) {
+  struct CodegenStruct* record = structs_find(cg, split_view_record_tag(view->definition));
+  if (struct_is_component_view(view->definition)) {
+    // The component view uses the fixed-size physical block ABI. Select
+    // once and reuse the record transfer helpers for that block and lane.
+    struct CodegenStruct* block = structs_find(cg, view->definition->view_block_tag);
+    LLVMValueRef lane;
+    struct Ast* column = selection->index.base;
+    b8 nested = ast_is_aosoa_column(column);
+    LLVMValueRef base = codegen_soa_view_select(cg, view,
+      nested ? ast_aosoa_column_owner(column) : column,
+      selection->index.offset, -1, NULL, &lane, FALSE);
+    if (nested) {
+      struct Ast* path[AOSOA_COLUMN_PATH_MAX];
+      unsigned count = ast_aosoa_column_path(column, path);
+      for (unsigned n = count; n > 0; n--) {
+        unsigned ordinal = path[n - 1]->field.ordinal - 1;
+        base = LLVMBuildStructGEP2(cg->builder, block->llvm_type, base, ordinal, "view.record.nested");
+        block = structs_find(cg, block->definition->fields[ordinal].struct_name);
+      }
+      record = structs_find(cg, recursive_group_record_tag(block->definition));
+    }
+    if (!rhs) return codegen_record_gather(cg, block, record, base, lane);
+    LLVMValueRef value = codegen_struct_expr(cg, rhs, record->name);
+    codegen_record_scatter(cg, block, record, base, lane, value);
+    return value;
+  }
+  unsigned count = (unsigned)record->definition->field_count;
+  LLVMValueRef small[64];
+  struct CompilerArenaMark mark = compiler_arena_mark(cg->scratch);
+  LLVMValueRef* columns = count <= 64 ? small :
+    backend_alloc(cg->scratch, count, sizeof(*columns), FALSE);
+  LLVMValueRef index;
+  LLVMValueRef data = codegen_soa_view_select(cg, view, selection->index.base,
+    selection->index.offset, -1, columns, &index, FALSE);
+  LLVMValueRef value = rhs ? codegen_struct_expr(cg, rhs, record->name) : LLVMGetUndef(record->llvm_type);
+  for (unsigned i = 0; i < count; i++) {
+    enum TypeKind type = record->definition->fields[i].type;
+    LLVMValueRef address = codegen_soa_view_element(cg, type, data, columns[i], index);
+    if (rhs) {
+      LLVMValueRef member = LLVMBuildExtractValue(cg->builder, value, i, "soa.view.scatter");
+      LLVMBuildStore(cg->builder, member, address);
+    } else {
+      LLVMValueRef member = LLVMBuildLoad2(cg->builder, codegen_type(cg, type), address, "soa.view.gather");
+      value = LLVMBuildInsertValue(cg->builder, value, member, i, "soa.view.record");
+    }
+  }
+  compiler_arena_rewind(cg->scratch, mark);
+  return value;
+}
+
 internal b8 codegen_mask_lane(struct Codegen* cg, struct Ast* expr) {
-  if (expr->kind != AST_INDEX) return FALSE;
+  if (expr->kind != AST_INDEX || ast_is_aosoa_column(expr->index.base) ||
+      codegen_view_blocks_owner(cg, expr->index.base)) return FALSE;
   struct PlaceType base = codegen_pointer_type(cg, expr->index.base);
   return !base.array_length && type_is_mask(base.type);
 }
@@ -1381,10 +2060,194 @@ internal LLVMValueRef codegen_vector_shift(struct Codegen* cg, LLVMValueRef valu
     : LLVMBuildLShr(cg->builder, value, amount, "vector.shift.unsigned");
 }
 
+// Semantics has already checked the scalar against the vector element type.
+// Evaluate once, then replicate the value into all lanes without a memory spill.
+internal LLVMValueRef codegen_vector_operand(struct Codegen* cg, struct Ast* expr,
+                                           enum TypeKind vector) {
+  if (type_is_vector(infer_expr_type(cg, expr))) return codegen_expr(cg, expr, vector);
+  LLVMValueRef scalar = codegen_expr(cg, expr, type_vector_element(vector));
+  LLVMTypeRef type = codegen_type(cg, vector);
+  LLVMValueRef seed = LLVMBuildInsertElement(cg->builder, LLVMGetUndef(type), scalar,
+    LLVMConstInt(cg->i32, 0, false), "broadcast.seed");
+  return LLVMBuildShuffleVector(cg->builder, seed, LLVMGetUndef(type),
+    LLVMConstNull(LLVMVectorType(cg->i32, type_vector_lanes(vector))), "broadcast");
+}
+
+internal LLVMValueRef codegen_vector_binary(struct Codegen* cg, enum TypeKind type,
+    enum BinaryOp op, LLVMValueRef a, LLVMValueRef b) {
+  b8 real = type_is_float(type_vector_element(type));
+  switch (op) {
+    case BIN_ADD: return real ? LLVMBuildFAdd(cg->builder, a, b, "vector.add") : LLVMBuildAdd(cg->builder, a, b, "vector.add");
+    case BIN_SUB: return real ? LLVMBuildFSub(cg->builder, a, b, "vector.sub") : LLVMBuildSub(cg->builder, a, b, "vector.sub");
+    case BIN_MUL: return real ? LLVMBuildFMul(cg->builder, a, b, "vector.mul") : LLVMBuildMul(cg->builder, a, b, "vector.mul");
+    case BIN_DIV: return LLVMBuildFDiv(cg->builder, a, b, "vector.div");
+    case BIN_BIT_AND: return LLVMBuildAnd(cg->builder, a, b, "vector.and");
+    case BIN_BIT_OR: return LLVMBuildOr(cg->builder, a, b, "vector.or");
+    case BIN_BIT_XOR: return LLVMBuildXor(cg->builder, a, b, "vector.xor");
+    default: fprintf(stderr, "unsupported vector operator\n"); exit(1);
+  }
+}
+
+// A swizzle is a value selection, never a pointer into contiguous storage.
+internal LLVMValueRef codegen_swizzle_value(struct Codegen* cg, LLVMValueRef value,
+    const unsigned indices[4], unsigned count) {
+  LLVMValueRef mask[4];
+  for (unsigned i = 0; i < count; i++) mask[i] = LLVMConstInt(cg->i32, indices[i], false);
+  return LLVMBuildShuffleVector(cg->builder, value, LLVMGetUndef(LLVMTypeOf(value)),
+    LLVMConstVector(mask, count), "swizzle");
+}
+
+internal void codegen_swizzle_update(struct Codegen* cg, struct Ast* target,
+    enum TypeKind selected_type, enum AssignOp op, struct Ast* rhs) {
+  struct PlaceType base = codegen_place_type(cg, target->field.base);
+  unsigned indices[4];
+  unsigned count = type_vector_swizzle(base.type, target->field.field, indices);
+  if (!count) { fprintf(stderr, "invalid swizzle destination\n"); exit(1); }
+  LLVMValueRef address = NULL, split[4];
+  b8 scattered = ast_is_split_vector(target->field.base);
+  if (scattered) codegen_split_vector_addresses(cg, target->field.base, split);
+  else address = codegen_place_address(cg, target->field.base);
+  LLVMValueRef result;
+  if (op == ASSIGN_SET) result = codegen_expr(cg, rhs, selected_type);
+  else {
+    enum BinaryOp binary;
+    if (!assign_binary_op(op, &binary)) { fprintf(stderr, "unsupported swizzle compound operator\n"); exit(1); }
+    LLVMValueRef whole = scattered ? codegen_split_vector_gather(cg, base.type, split)
+      : LLVMBuildLoad2(cg->builder, codegen_type(cg, base.type), address, "swizzle.old");
+    LLVMValueRef old = codegen_swizzle_value(cg, whole, indices, count);
+    if (binary_is_shift(binary))
+      result = codegen_vector_shift(cg, old, rhs, selected_type, binary == BIN_SHIFT_RIGHT);
+    else {
+      LLVMValueRef amount = codegen_vector_operand(cg, rhs, selected_type);
+      result = codegen_vector_binary(cg, selected_type, binary, old, amount);
+    }
+  }
+  // Finish evaluating the RHS before any writes. Only store selected lanes:
+  // unselected lanes may have been changed by a call on the RHS.
+  LLVMTypeRef element = codegen_type(cg, type_vector_element(base.type));
+  for (unsigned i = 0; i < count; i++) {
+    LLVMValueRef index = LLVMConstInt(cg->i64, indices[i], false);
+    LLVMValueRef lane = LLVMBuildExtractElement(cg->builder, result, LLVMConstInt(cg->i32, i, false), "swizzle.lane");
+    LLVMValueRef dest = scattered ? split[indices[i]]
+      : LLVMBuildGEP2(cg->builder, element, address, &index, 1, "swizzle.dest");
+    LLVMBuildStore(cg->builder, lane, dest);
+  }
+}
+
+internal void codegen_vector_update(struct Codegen* cg, LLVMValueRef address,
+    enum TypeKind type, enum AssignOp op, struct Ast* rhs) {
+  enum BinaryOp binary;
+  if (!assign_binary_op(op, &binary)) {
+    fprintf(stderr, "unsupported vector compound operator\n"); exit(1);
+  }
+  LLVMValueRef old = LLVMBuildLoad2(cg->builder, codegen_type(cg, type), address, "vector.old");
+  LLVMValueRef result;
+  if (binary_is_shift(binary))
+    result = codegen_vector_shift(cg, old, rhs, type, binary == BIN_SHIFT_RIGHT);
+  else {
+    LLVMValueRef amount = codegen_vector_operand(cg, rhs, type);
+    result = codegen_vector_binary(cg, type, binary, old, amount);
+  }
+  LLVMBuildStore(cg->builder, result, address);
+}
+
+// A pointer-valued place is a slot containing an address, not its pointee.
+internal void codegen_pointer_update(struct Codegen* cg, LLVMValueRef address,
+    enum TypeKind type, const char* name, i64 shape, enum AssignOp op, struct Ast* rhs) {
+  LLVMTypeRef pointer = LLVMPointerTypeInContext(cg->context, 0);
+  LLVMValueRef base = LLVMBuildLoad2(cg->builder, pointer, address, "pointer.old");
+  LLVMValueRef offset = rhs ? codegen_integer_offset(cg, rhs) : LLVMConstInt(cg->i64, 1, false);
+  if (op == ASSIGN_SUB || op == ASSIGN_DEC)
+    offset = LLVMBuildNeg(cg->builder, offset, "pointer.negate");
+  LLVMTypeRef element = codegen_pointer_element(cg, type, name, shape);
+  LLVMValueRef result = LLVMBuildGEP2(cg->builder, element, base, &offset, 1, "pointer.update");
+  LLVMBuildStore(cg->builder, result, address);
+}
+
+// Evaluate a numeric scalar place's address and old value once.
+internal void codegen_component_update(struct Codegen* cg, LLVMValueRef address,
+    enum TypeKind type, enum AssignOp op, struct Ast* rhs) {
+  LLVMValueRef old = LLVMBuildLoad2(cg->builder, codegen_type(cg, type), address, "component.old");
+  LLVMValueRef result;
+  if (assign_is_shift(op))
+    result = codegen_shift(cg, old, rhs, type, op == ASSIGN_SHIFT_RIGHT);
+  else {
+    LLVMTypeRef scalar = codegen_type(cg, type);
+    LLVMValueRef amount = rhs ? codegen_expr(cg, rhs, type) : type_is_float(type)
+      ? LLVMConstReal(scalar, 1.0) : LLVMConstInt(scalar, 1, false);
+    switch (op) {
+      case ASSIGN_INC: case ASSIGN_ADD: result = type_is_float(type) ? LLVMBuildFAdd(cg->builder, old, amount, "component.add") : LLVMBuildAdd(cg->builder, old, amount, "component.add"); break;
+      case ASSIGN_DEC: case ASSIGN_SUB: result = type_is_float(type) ? LLVMBuildFSub(cg->builder, old, amount, "component.sub") : LLVMBuildSub(cg->builder, old, amount, "component.sub"); break;
+      case ASSIGN_MUL: result = type_is_float(type) ? LLVMBuildFMul(cg->builder, old, amount, "component.mul") : LLVMBuildMul(cg->builder, old, amount, "component.mul"); break;
+      case ASSIGN_DIV: result = type_is_float(type) ? LLVMBuildFDiv(cg->builder, old, amount, "component.div") : codegen_divrem(cg, old, amount, type, FALSE); break;
+      case ASSIGN_MOD: result = codegen_divrem(cg, old, amount, type, TRUE); break;
+      case ASSIGN_BIT_AND: result = LLVMBuildAnd(cg->builder, old, amount, "component.and"); break;
+      case ASSIGN_BIT_OR: result = LLVMBuildOr(cg->builder, old, amount, "component.or"); break;
+      case ASSIGN_BIT_XOR: result = LLVMBuildXor(cg->builder, old, amount, "component.xor"); break;
+      default: fprintf(stderr, "unsupported component compound operator\n"); exit(1);
+    }
+  }
+  LLVMBuildStore(cg->builder, result, address);
+}
+
+internal LLVMValueRef codegen_reduce_value(struct Codegen* cg, LLVMValueRef value,
+    enum TypeKind element, unsigned lanes, enum VectorReduction op);
+
+internal LLVMValueRef codegen_matrix_vector_values(struct Codegen* cg,
+    enum TypeKind column, LLVMValueRef matrix, LLVMValueRef vector, b8 right) {
+  unsigned lanes = type_vector_lanes(column);
+  LLVMTypeRef vt = codegen_type(cg, column);
+  LLVMValueRef result = LLVMGetUndef(vt);
+  LLVMValueRef products[4];
+  for (unsigned c = 0; c < lanes; c++) {
+    LLVMValueRef col = LLVMBuildExtractValue(cg->builder, matrix, c, "matrix.column");
+    if (right) {
+      LLVMValueRef product = LLVMBuildFMul(cg->builder, vector, col, "matrix.dot.products");
+      LLVMValueRef dot = codegen_reduce_value(cg, product,
+        type_vector_element(column), lanes, VECTOR_REDUCE_ADD);
+      result = LLVMBuildInsertElement(cg->builder, result, dot,
+        LLVMConstInt(cg->i32, c, false), "matrix.row.result");
+    } else {
+      LLVMValueRef indices[4];
+      for (unsigned j = 0; j < lanes; j++) indices[j] = LLVMConstInt(cg->i32, c, false);
+      LLVMValueRef splat = LLVMBuildShuffleVector(cg->builder, vector,
+        LLVMGetUndef(vt), LLVMConstVector(indices, lanes), "matrix.weight");
+      products[c] = LLVMBuildFMul(cg->builder, col, splat, "matrix.weighted.column");
+    }
+  }
+  if (right) return result;
+  for (unsigned n = lanes; n > 1; n = (n+1)/2) {
+    for (unsigned j = 0; j < n/2; j++)
+      products[j] = LLVMBuildFAdd(cg->builder, products[2*j], products[2*j+1], "matrix.sum");
+    if (n & 1) products[n/2] = products[n-1];
+  }
+  return products[0];
+}
+
+internal LLVMValueRef codegen_matrix_vector_product(struct Codegen* cg,
+    struct Ast* expr, enum TypeKind column) {
+  const char* name = expr->binary.matrix_product_name;
+  b8 right = expr->binary.matrix_product_right;
+  LLVMValueRef matrix, vector;
+  if (right) {
+    vector = codegen_expr(cg, expr->binary.left, column);
+    matrix = codegen_struct_expr(cg, expr->binary.right, name);
+  } else {
+    matrix = codegen_struct_expr(cg, expr->binary.left, name);
+    vector = codegen_expr(cg, expr->binary.right, column);
+  }
+  return codegen_matrix_vector_values(cg, column, matrix, vector, right);
+}
+
 // Compile an expression using the destination's integer width when applicable.
 internal LLVMValueRef codegen_expr(struct Codegen* cg, struct Ast* expr,
                                    enum TypeKind expected) {
   LLVMTypeRef type = codegen_type(cg, expected);
+  if (expr->kind == AST_SWITCH_EXPR) {
+    enum TypeKind actual = expr->switch_stmt.result_type;
+    LLVMValueRef value = codegen_switch(cg, expr, codegen_type(cg, actual), NULL);
+    return actual == expected ? value : codegen_widen(cg, value, actual, expected);
+  }
   if (type_is_vector(expected)) {
     if (type_is_mask(expected) && expr->kind == AST_UNARY && expr->unary.op == UN_LOGICAL_NOT) {
       LLVMValueRef operand = codegen_expr(cg, expr->unary.operand, expected);
@@ -1402,11 +2265,14 @@ internal LLVMValueRef codegen_expr(struct Codegen* cg, struct Ast* expr,
       return value;
     }
     if (expr->kind == AST_BINARY) {
+      if (expr->binary.matrix_product_name)
+        return codegen_matrix_vector_product(cg, expr, expected);
       if (type_is_mask(expected) && is_comparison(expr->binary.op)) {
         enum TypeKind operands = infer_expr_type(cg, expr->binary.left);
+        if (!type_is_vector(operands)) operands = infer_expr_type(cg, expr->binary.right);
         enum TypeKind element = type_vector_element(operands);
-        LLVMValueRef left = codegen_expr(cg, expr->binary.left, operands);
-        LLVMValueRef right = codegen_expr(cg, expr->binary.right, operands);
+        LLVMValueRef left = codegen_vector_operand(cg, expr->binary.left, operands);
+        LLVMValueRef right = codegen_vector_operand(cg, expr->binary.right, operands);
         LLVMValueRef bits;
         if (type_is_float(element)) {
           LLVMRealPredicate pred;
@@ -1436,22 +2302,12 @@ internal LLVMValueRef codegen_expr(struct Codegen* cg, struct Ast* expr,
         }
         return LLVMBuildZExt(cg->builder, bits, type, "mask.bytes");
       }
-      LLVMValueRef a = codegen_expr(cg, expr->binary.left, expected);
+      LLVMValueRef a = codegen_vector_operand(cg, expr->binary.left, expected);
       if (binary_is_shift(expr->binary.op))
         return codegen_vector_shift(cg, a, expr->binary.right, expected,
           expr->binary.op == BIN_SHIFT_RIGHT);
-      LLVMValueRef b = codegen_expr(cg, expr->binary.right, expected);
-      b8 real = type_is_float(type_vector_element(expected));
-      switch (expr->binary.op) {
-        case BIN_ADD: return real ? LLVMBuildFAdd(cg->builder, a, b, "vector.add") : LLVMBuildAdd(cg->builder, a, b, "vector.add");
-        case BIN_SUB: return real ? LLVMBuildFSub(cg->builder, a, b, "vector.sub") : LLVMBuildSub(cg->builder, a, b, "vector.sub");
-        case BIN_MUL: return real ? LLVMBuildFMul(cg->builder, a, b, "vector.mul") : LLVMBuildMul(cg->builder, a, b, "vector.mul");
-        case BIN_DIV: return LLVMBuildFDiv(cg->builder, a, b, "vector.div");
-        case BIN_BIT_AND: return LLVMBuildAnd(cg->builder, a, b, "vector.and");
-        case BIN_BIT_OR: return LLVMBuildOr(cg->builder, a, b, "vector.or");
-        case BIN_BIT_XOR: return LLVMBuildXor(cg->builder, a, b, "vector.xor");
-        default: fprintf(stderr, "unsupported vector operator\n"); exit(1);
-      }
+      LLVMValueRef b = codegen_vector_operand(cg, expr->binary.right, expected);
+      return codegen_vector_binary(cg, expected, expr->binary.op, a, b);
     }
   }
 
@@ -1476,6 +2332,37 @@ internal LLVMValueRef codegen_expr(struct Codegen* cg, struct Ast* expr,
       LLVMValueRef right = codegen_expr(cg, expr->binary.right, expr->binary.callback_type);
       return LLVMBuildICmp(cg->builder, expr->binary.op == BIN_EQUAL ? LLVMIntEQ : LLVMIntNE,
         left, right, "callback.compare");
+    }
+    case AST_LAYOUT_SIZE: case AST_LAYOUT_ALIGNMENT: {
+      struct Ast query = *expr;
+      query.kind = expr->kind == AST_LAYOUT_SIZE ? AST_SIZE : AST_ALIGNMENT;
+      query.type_expr.operand = NULL;
+      query.type_expr.length_expr = NULL;
+      LLVMTypeRef usize_type = codegen_type(cg, TYPE_USIZE);
+      struct CodegenStruct* view = query.type_expr.type == TYPE_STRUCT
+        ? structs_find(cg, query.type_expr.struct_name) : NULL;
+      if (view && struct_is_split_view(view->definition)) {
+        struct CodegenStruct* record = structs_find(cg, split_view_record_tag(view->definition));
+        LLVMValueRef value;
+        if (expr->kind == AST_LAYOUT_ALIGNMENT)
+          value = LLVMConstInt(usize_type, codegen_split_view_alignment(cg, view, record), false);
+        else {
+          LLVMValueRef length = codegen_expr(cg, expr->type_expr.length_expr, TYPE_USIZE), valid;
+          LLVMValueRef bytes = codegen_split_view_size(cg, view, record, length, -1, NULL, &valid, NULL);
+          value = LLVMBuildSelect(cg->builder, valid, bytes, LLVMConstNull(usize_type), "soa.layout.checked.bytes");
+        }
+        return codegen_widen(cg, value, TYPE_USIZE, expected);
+      }
+      u64 amount = native_layout_amount(cg, &query);
+      LLVMValueRef value = LLVMConstInt(usize_type, amount, false);
+      if (expr->kind == AST_LAYOUT_SIZE) {
+        LLVMValueRef length = codegen_expr(cg, expr->type_expr.length_expr, TYPE_USIZE);
+        LLVMValueRef fits = LLVMBuildICmp(cg->builder, LLVMIntULE, length,
+          LLVMConstInt(usize_type, amount ? (u64)PTRDIFF_MAX / amount : 0, false), "layout.fits");
+        LLVMValueRef bytes = LLVMBuildMul(cg->builder, length, value, "layout.bytes");
+        value = LLVMBuildSelect(cg->builder, fits, bytes, LLVMConstNull(usize_type), "layout.checked.bytes");
+      }
+      return codegen_widen(cg, value, TYPE_USIZE, expected);
     }
     case AST_OFFSET: case AST_SIZE: case AST_ALIGNMENT: {
       u64 amount = native_layout_amount(cg, expr);
@@ -1602,6 +2489,52 @@ internal LLVMValueRef codegen_expr(struct Codegen* cg, struct Ast* expr,
       if (place.type == TYPE_STRUCT) {
         fprintf(stderr, "struct cannot be used as a whole value\n"); exit(1);
       }
+      if (expr->kind == AST_INDEX && expr->index.matrix_source) {
+        const char* name = expr->index.matrix_source;
+        struct CodegenStruct* matrix = structs_find(cg, name);
+        LLVMValueRef whole = codegen_struct_expr(cg, expr->index.base, name);
+        LLVMValueRef index = codegen_integer_offset(cg, expr->index.offset);
+        unsigned n = (unsigned)matrix->definition->field_count;
+        codegen_index_guard(cg, index, n);
+        // The matrix is an SSA aggregate, not an addressable place. Extract
+        // the columns and select the requested value without stack storage.
+        LLVMValueRef value = LLVMBuildExtractValue(cg->builder, whole, 0, "matrix.column");
+        for (unsigned c = 1; c < n; c++) {
+          LLVMValueRef column = LLVMBuildExtractValue(cg->builder, whole, c, "matrix.column");
+          LLVMValueRef match = LLVMBuildICmp(cg->builder, LLVMIntEQ, index,
+            LLVMConstInt(cg->i64, c, false), "matrix.column.match");
+          value = LLVMBuildSelect(cg->builder, match, column, value, "matrix.column.select");
+        }
+        return value;
+      }
+      enum TypeKind source = expr->kind == AST_FIELD ? expr->field.value_source : expr->index.value_source;
+      if (source) {
+        struct Ast* base = expr->kind == AST_FIELD ? expr->field.base : expr->index.base;
+        LLVMValueRef whole = codegen_expr(cg, base, source);
+        LLVMValueRef value;
+        if (expr->kind == AST_FIELD && expr->field.ordinal == AST_FIELD_SWIZZLE_ORDINAL) {
+          unsigned indices[4];
+          unsigned count = type_vector_swizzle(source, expr->field.field, indices);
+          value = codegen_swizzle_value(cg, whole, indices, count);
+        } else {
+          LLVMValueRef index;
+          if (expr->kind == AST_FIELD) {
+            index = LLVMConstInt(cg->i32, (unsigned)type_vector_component(source, expr->field.field), false);
+          } else {
+            index = codegen_integer_offset(cg, expr->index.offset);
+            codegen_index_guard(cg, index, type_vector_lanes(source));
+            index = LLVMBuildTrunc(cg->builder, index, cg->i32, "vector.index");
+          }
+          value = LLVMBuildExtractElement(cg->builder, whole, index, "vector.select");
+          if (type_is_mask(source)) value = LLVMBuildTrunc(cg->builder, value, cg->i1, "mask.lane");
+        }
+        return place.type == expected ? value : codegen_widen(cg, value, place.type, expected);
+      }
+      if (ast_is_split_vector(expr)) {
+        LLVMValueRef addresses[4];
+        codegen_split_vector_addresses(cg, expr, addresses);
+        return codegen_split_vector_gather(cg, place.type, addresses);
+      }
       LLVMValueRef address = codegen_place_address(cg, expr);
       b8 mask_lane = codegen_mask_lane(cg, expr);
       LLVMValueRef value = LLVMBuildLoad2(cg->builder,
@@ -1698,9 +2631,7 @@ internal LLVMValueRef codegen_expr(struct Codegen* cg, struct Ast* expr,
 
       if (codegen_is_pointer_difference(cg, expr)) {
         struct PlaceType place = codegen_pointer_type(cg, expr->binary.left);
-        LLVMTypeRef element = place.array_length < ARRAY_RAW_POINTER
-          ? LLVMPointerTypeInContext(cg->context, 0)
-          : codegen_declared_type(cg, place.type, place.struct_name, TRUE);
+        LLVMTypeRef element = codegen_pointer_element(cg, place.type, place.struct_name, place.array_length);
         LLVMTypeRef native = codegen_type(cg, TYPE_ISIZE);
         LLVMValueRef left = codegen_pointer_expr(cg, expr->binary.left);
         LLVMValueRef right = codegen_pointer_expr(cg, expr->binary.right);
@@ -1859,10 +2790,98 @@ internal LLVMValueRef codegen_union_first(struct Codegen* cg, struct StructField
   return value;
 }
 
+internal LLVMValueRef codegen_matrix_columns(struct Codegen* cg, struct CodegenStruct* def,
+    enum BinaryOp op, LLVMValueRef a, LLVMValueRef b, unsigned scalar_side) {
+  enum TypeKind column = def->definition->fields[0].type;
+  LLVMValueRef result = LLVMGetUndef(def->llvm_type);
+  for (unsigned c = 0; c < (unsigned)def->definition->field_count; c++) {
+    LLVMValueRef x = scalar_side == 1 || (op == BIN_MUL && !scalar_side) ? a
+      : LLVMBuildExtractValue(cg->builder, a, c, "matrix.left");
+    LLVMValueRef y = scalar_side == 2 ? b : LLVMBuildExtractValue(cg->builder, b, c, "matrix.right");
+    LLVMValueRef v = op == BIN_MUL && !scalar_side
+      ? codegen_matrix_vector_values(cg, column, a, y, FALSE)
+      : codegen_vector_binary(cg, column, op, x, y);
+    result = LLVMBuildInsertValue(cg->builder, result, v, c, "matrix.result");
+  }
+  return result;
+}
+
+internal void codegen_matrix_update(struct Codegen* cg, LLVMValueRef address,
+    const char* name, enum AssignOp op, struct Ast* rhs) {
+  struct CodegenStruct* def = structs_find(cg, name);
+  enum BinaryOp binary;
+  if (!assign_binary_op(op, &binary)) { fprintf(stderr, "unsupported matrix update\n"); exit(1); }
+  LLVMValueRef old = LLVMBuildLoad2(cg->builder, def->llvm_type, address, "matrix.old");
+  b8 scalar = (op == ASSIGN_MUL && !rhs->matrix_update_operand) || op == ASSIGN_DIV;
+  LLVMValueRef amount = scalar ? codegen_vector_operand(cg, rhs, def->definition->fields[0].type)
+    : codegen_struct_expr(cg, rhs, name);
+  LLVMValueRef result = codegen_matrix_columns(cg, def, binary, old, amount, scalar ? 2 : 0);
+  LLVMBuildStore(cg->builder, result, address);
+}
+
+internal void codegen_struct_update(struct Codegen* cg, LLVMValueRef address,
+    const char* name, enum AssignOp op, struct Ast* rhs, struct Ast* sig) {
+  if (!sig) { codegen_matrix_update(cg, address, name, op, rhs); return; }
+  struct CodegenStruct* def = structs_find(cg, name);
+  LLVMValueRef args[2];
+  args[0] = LLVMBuildLoad2(cg->builder, def->llvm_type, address, "custom.update.old");
+  struct Parameter* p = &sig->function.parameters[1];
+  args[1] = p->type == TYPE_STRUCT
+    ? codegen_struct_expr(cg, rhs, structs_resolve(cg, p->struct_name, p->struct_tagged)->name)
+    : codegen_expr(cg, rhs, p->type);
+  struct Function* fn = functions_find(cg, sig->function_link_name ? sig->function_link_name : sig->function.name);
+  LLVMValueRef result = LLVMBuildCall2(cg->builder, fn->llvm_type, fn->llvm_fn, args, 2, "custom.update");
+  LLVMBuildStore(cg->builder, result, address);
+}
+
+internal LLVMValueRef codegen_alloca(struct Codegen* cg, LLVMTypeRef type, const char* name);
+internal void codegen_array_value(struct Codegen* cg, LLVMValueRef dest,
+    enum TypeKind type, const char* struct_name, i64 length, struct Ast* expr);
+
+internal LLVMValueRef codegen_inline_array(struct Codegen* cg, enum TypeKind type,
+    const char* name, i64 length, struct Ast* expr) {
+  b8 pointers = shape_is_pointer_array(length);
+  LLVMTypeRef element = pointers ? LLVMPointerTypeInContext(cg->context, 0)
+    : codegen_declared_type(cg, type, name, TRUE);
+  LLVMTypeRef array = codegen_shaped_array(element, length);
+  if (expr->kind == AST_ARRAY_LITERAL) {
+    LLVMValueRef value = LLVMGetUndef(array);
+    for (int i = 0; i < expr->struct_literal.count; i++) {
+      struct Ast* item = expr->struct_literal.values[i];
+      LLVMValueRef member = shape_is_multi_array(length) ? codegen_inline_array(cg, type, name, shape_deref(length), item)
+        : pointers ? codegen_pointer_expr(cg, item)
+        : type == TYPE_STRUCT ? codegen_struct_expr(cg, item, name)
+                                               : codegen_expr(cg, item, type);
+      value = LLVMBuildInsertValue(cg->builder, value, member, (unsigned)i, "inline.array.init");
+    }
+    return value;
+  }
+  if (expr->kind == AST_IDENT || expr->kind == AST_FIELD || expr->kind == AST_INDEX) {
+    struct PlaceType source = codegen_place_type(cg, expr);
+    if (source.array_length > 0 && (!pointers || shape_is_pointer_array(source.array_length)))
+      return LLVMBuildLoad2(cg->builder, array, codegen_pointer_expr(cg, expr), "inline.array.copy");
+  }
+  if (expr->kind == AST_CALL && expr->call.signature->function.return_shape > 0)
+    return codegen_call(cg, expr);
+  LLVMValueRef slot = codegen_alloca(cg, array, "inline.array.fill");
+  codegen_array_value(cg, slot, type, name, length, expr);
+  return LLVMBuildLoad2(cg->builder, array, slot, "inline.array.value");
+}
+
 internal LLVMValueRef codegen_struct_expr(struct Codegen* cg, struct Ast* expr,
                                           const char* struct_name) {
   struct CodegenStruct* expected = structs_find(cg, struct_name);
   if (!expected) { fprintf(stderr, "unknown struct type\n"); exit(1); }
+  if (expr->kind == AST_SWITCH_EXPR) return codegen_switch(cg, expr, expected->llvm_type, struct_name);
+  if (expr->kind == AST_BINARY && struct_is_native_matrix(expected->definition)) {
+    unsigned side = expr->binary.matrix_scalar_side;
+    enum TypeKind column = expected->definition->fields[0].type;
+    LLVMValueRef a = side == 1 ? codegen_vector_operand(cg, expr->binary.left, column)
+      : codegen_struct_expr(cg, expr->binary.left, struct_name);
+    LLVMValueRef b = side == 2 ? codegen_vector_operand(cg, expr->binary.right, column)
+      : codegen_struct_expr(cg, expr->binary.right, struct_name);
+    return codegen_matrix_columns(cg, expected, expr->binary.op, a, b, side);
+  }
   if (expr->kind == AST_STRUCT_LITERAL) {
     struct StructDef* def = expected->definition;
     int count = def->is_union ? 1 : def->field_count;
@@ -1875,6 +2894,11 @@ internal LLVMValueRef codegen_struct_expr(struct Codegen* cg, struct Ast* expr,
       LLVMValueRef member;
       if (field->is_pointer) {
         member = codegen_pointer_expr(cg, expr->struct_literal.values[i]);
+      } else if (field->array_length > 0) {
+        struct CodegenStruct* nested = field->type == TYPE_STRUCT
+          ? structs_resolve(cg, field->struct_name, field->struct_tagged) : NULL;
+        member = codegen_inline_array(cg, field->type, nested ? nested->name : NULL,
+          field->array_length, expr->struct_literal.values[i]);
       } else if (field->type == TYPE_STRUCT) {
         struct CodegenStruct* nested = structs_resolve(cg,
           field->struct_name, field->struct_tagged);
@@ -1884,7 +2908,7 @@ internal LLVMValueRef codegen_struct_expr(struct Codegen* cg, struct Ast* expr,
       }
       if (def->is_union) member = codegen_union_first(cg, field, member);
       value = LLVMBuildInsertValue(cg->builder, value, member,
-        def->is_union ? 1U : (unsigned)i, "struct.init.value");
+        def->is_union ? 1U : codegen_field_index(def, (unsigned)i), "struct.init.value");
     }
     return value;
   }
@@ -1897,7 +2921,14 @@ internal LLVMValueRef codegen_struct_expr(struct Codegen* cg, struct Ast* expr,
     }
     actual_name = place.struct_name;
     struct CodegenStruct* def = structs_find(cg, actual_name);
-    value = LLVMBuildLoad2(cg->builder, def->llvm_type,
+    struct CodegenStruct* storage = codegen_soa_selection(cg, expr);
+    if (storage && struct_is_split_view(storage->definition)) {
+      value = codegen_soa_view_record(cg, storage, expr, NULL);
+    } else if (storage) {
+      LLVMValueRef base;
+      LLVMValueRef index = codegen_soa_index(cg, expr, &storage, &base);
+      value = codegen_record_gather(cg, storage, def, base, index);
+    } else value = LLVMBuildLoad2(cg->builder, def->llvm_type,
       codegen_place_address(cg, expr), "struct.copy");
   } else if (expr->kind == AST_CALL) {
     struct Ast* fn = expr->call.signature;
@@ -1994,19 +3025,9 @@ internal LLVMValueRef codegen_atomic(struct Codegen* cg, struct Ast* call) {
 }
 
 // Pairwise adjacent lanes, without reassociation or fused multiply-add.
-internal LLVMValueRef codegen_vector_reduction(struct Codegen* cg, struct Ast* call) {
-  enum VectorReduction op = call->call.vector_reduction;
-  enum TypeKind source = infer_expr_type(cg, call->call.args[0]);
-  enum TypeKind element = type_vector_element(source);
-  unsigned lanes = type_vector_lanes(source);
+internal LLVMValueRef codegen_reduce_value(struct Codegen* cg, LLVMValueRef value,
+    enum TypeKind element, unsigned lanes, enum VectorReduction op) {
   b8 real = type_is_float(element);
-  LLVMValueRef value = codegen_expr(cg, call->call.args[0], source);
-  if (op == VECTOR_REDUCE_DOT) {
-    LLVMValueRef right = codegen_expr(cg, call->call.args[1], source);
-    value = real ? LLVMBuildFMul(cg->builder, value, right, "dot.mul")
-                 : LLVMBuildMul(cg->builder, value, right, "dot.mul");
-    op = VECTOR_REDUCE_ADD;
-  }
   while (lanes > 1) {
     unsigned half = lanes / 2;
     unsigned tail = lanes & 1;
@@ -2079,9 +3100,194 @@ internal LLVMValueRef codegen_unary_math(struct Codegen* cg, const char* name,
   return LLVMBuildCall2(cg->builder, fn_type, fn, &value, 1, "math.result");
 }
 
+internal LLVMValueRef codegen_geometry_splat(struct Codegen* cg, LLVMTypeRef type,
+    unsigned lanes, LLVMValueRef scalar) {
+  LLVMValueRef seed = LLVMBuildInsertElement(cg->builder, LLVMGetUndef(type), scalar,
+    LLVMConstInt(cg->i32, 0, false), "geometry.seed");
+  return LLVMBuildShuffleVector(cg->builder, seed, LLVMGetUndef(type),
+    LLVMConstNull(LLVMVectorType(cg->i32, lanes)), "geometry.splat");
+}
+
+internal LLVMValueRef codegen_surface_math(struct Codegen* cg, struct Ast* call,
+    enum TypeKind source, LLVMValueRef a, LLVMValueRef b) {
+  enum VectorReduction op = call->call.vector_reduction;
+  enum TypeKind e = type_vector_element(source);
+  unsigned lanes = type_vector_lanes(source);
+  LLVMTypeRef vt = LLVMTypeOf(a), et = codegen_type(cg, e);
+  if (op == VECTOR_LERP) {
+    LLVMValueRef t = codegen_vector_operand(cg, call->call.args[2], source);
+    LLVMValueRef delta = LLVMBuildFSub(cg->builder, b, a, "lerp.delta");
+    LLVMValueRef weighted = LLVMBuildFMul(cg->builder, delta, t, "lerp.weighted");
+    return LLVMBuildFAdd(cg->builder, a, weighted, "lerp.result");
+  }
+  LLVMValueRef eta = op == VECTOR_REFRACT ? codegen_expr(cg, call->call.args[2], e) : NULL;
+  LLVMValueRef product = LLVMBuildFMul(cg->builder, a, b, "surface.product");
+  LLVMValueRef d = codegen_reduce_value(cg, product, e, lanes, VECTOR_REDUCE_ADD);
+  if (op == VECTOR_REFLECT) {
+    LLVMValueRef scale = LLVMBuildFMul(cg->builder, LLVMConstReal(et, 2.0), d, "reflect.scale");
+    LLVMValueRef weighted = LLVMBuildFMul(cg->builder, codegen_geometry_splat(cg, vt, lanes, scale), b, "reflect.normal");
+    return LLVMBuildFSub(cg->builder, a, weighted, "reflect.result");
+  }
+  LLVMValueRef one = LLVMConstReal(et, 1.0), zero = LLVMConstNull(et);
+  LLVMValueRef eta2 = LLVMBuildFMul(cg->builder, eta, eta, "refract.eta2");
+  LLVMValueRef d2 = LLVMBuildFMul(cg->builder, d, d, "refract.dot2");
+  LLVMValueRef remainder = LLVMBuildFSub(cg->builder, one, d2, "refract.remainder");
+  LLVMValueRef weighted = LLVMBuildFMul(cg->builder, eta2, remainder, "refract.weighted");
+  LLVMValueRef k = LLVMBuildFSub(cg->builder, one, weighted, "refract.k");
+  // Ordered comparison preserves NaN propagation. Avoid sqrt of negative k.
+  LLVMValueRef tir = LLVMBuildFCmp(cg->builder, LLVMRealOLT, k, zero, "refract.tir");
+  LLVMValueRef safe_k = LLVMBuildSelect(cg->builder, tir, zero, k, "refract.safe_k");
+  LLVMValueRef root = codegen_unary_math(cg, "llvm.sqrt", et, safe_k, TRUE);
+  LLVMValueRef ed = LLVMBuildFMul(cg->builder, eta, d, "refract.eta_dot");
+  LLVMValueRef scale = LLVMBuildFAdd(cg->builder, ed, root, "refract.scale");
+  LLVMValueRef left = LLVMBuildFMul(cg->builder, codegen_geometry_splat(cg, vt, lanes, eta), a, "refract.incident");
+  LLVMValueRef right = LLVMBuildFMul(cg->builder, codegen_geometry_splat(cg, vt, lanes, scale), b, "refract.normal");
+  LLVMValueRef result = LLVMBuildFSub(cg->builder, left, right, "refract.result");
+  return LLVMBuildSelect(cg->builder, tir, LLVMConstNull(vt), result, "refract.select");
+}
+
+internal LLVMValueRef codegen_vector_reduction(struct Codegen* cg, struct Ast* call) {
+  enum VectorReduction op = call->call.vector_reduction;
+  enum TypeKind source = infer_expr_type(cg, call->call.args[0]);
+  enum TypeKind element = type_vector_element(source);
+  unsigned lanes = type_vector_lanes(source);
+  LLVMValueRef a = codegen_expr(cg, call->call.args[0], source), b = NULL;
+  if (op == VECTOR_REDUCE_DOT || op == VECTOR_DISTANCE || op >= VECTOR_CROSS)
+    b = codegen_expr(cg, call->call.args[1], source);
+  if (op >= VECTOR_REFLECT) return codegen_surface_math(cg, call, source, a, b);
+  if (op == VECTOR_CROSS) {
+    LLVMValueRef j[3], k[3];
+    for (unsigned i = 0; i < 3; i++) {
+      j[i] = LLVMConstInt(cg->i32, (i + 1) % 3, false);
+      k[i] = LLVMConstInt(cg->i32, (i + 2) % 3, false);
+    }
+    LLVMValueRef jm = LLVMConstVector(j, 3), km = LLVMConstVector(k, 3);
+    LLVMValueRef undef = LLVMGetUndef(LLVMTypeOf(a));
+    LLVMValueRef aj = LLVMBuildShuffleVector(cg->builder, a, undef, jm, "cross.aj");
+    LLVMValueRef ak = LLVMBuildShuffleVector(cg->builder, a, undef, km, "cross.ak");
+    LLVMValueRef bj = LLVMBuildShuffleVector(cg->builder, b, undef, jm, "cross.bj");
+    LLVMValueRef bk = LLVMBuildShuffleVector(cg->builder, b, undef, km, "cross.bk");
+    LLVMValueRef left = LLVMBuildFMul(cg->builder, aj, bk, "cross.left");
+    LLVMValueRef right = LLVMBuildFMul(cg->builder, ak, bj, "cross.right");
+    return LLVMBuildFSub(cg->builder, left, right, "cross.result");
+  }
+  if (op == VECTOR_REDUCE_DOT) {
+    LLVMValueRef product = type_is_float(element) ? LLVMBuildFMul(cg->builder, a, b, "dot.mul")
+      : LLVMBuildMul(cg->builder, a, b, "dot.mul");
+    return codegen_reduce_value(cg, product, element, lanes, VECTOR_REDUCE_ADD);
+  }
+  if (op >= VECTOR_LENGTH_SQUARED) {
+    LLVMValueRef v = op == VECTOR_DISTANCE ? LLVMBuildFSub(cg->builder, a, b, "distance.delta") : a;
+    LLVMValueRef squares = LLVMBuildFMul(cg->builder, v, v, "length.squares");
+    LLVMValueRef sum = codegen_reduce_value(cg, squares, element, lanes, VECTOR_REDUCE_ADD);
+    if (op == VECTOR_LENGTH_SQUARED) return sum;
+    LLVMValueRef length = codegen_unary_math(cg, "llvm.sqrt", codegen_type(cg, element), sum, TRUE);
+    if (op != VECTOR_NORMALIZE) return length;
+    LLVMValueRef splat = LLVMBuildInsertElement(cg->builder, LLVMGetUndef(LLVMTypeOf(a)), length,
+      LLVMConstInt(cg->i32, 0, false), "normalize.length");
+    splat = LLVMBuildShuffleVector(cg->builder, splat, LLVMGetUndef(LLVMTypeOf(a)),
+      LLVMConstNull(LLVMVectorType(cg->i32, lanes)), "normalize.splat");
+    return LLVMBuildFDiv(cg->builder, a, splat, "normalize.result");
+  }
+  return codegen_reduce_value(cg, a, element, lanes, op);
+}
+
+// Match the reduction extrema contract, including NaNs and signed zeros.
+internal LLVMValueRef codegen_limit_pair(struct Codegen* cg, enum TypeKind e,
+    unsigned lanes, b8 min, LLVMValueRef a, LLVMValueRef b) {
+  if (!type_is_float(e)) {
+    LLVMIntPredicate pred = type_is_unsigned(e) ? (min ? LLVMIntULT : LLVMIntUGT)
+      : (min ? LLVMIntSLT : LLVMIntSGT);
+    return LLVMBuildSelect(cg->builder, LLVMBuildICmp(cg->builder, pred, a, b, "limit.compare"), a, b, "limit.extreme");
+  }
+  LLVMValueRef choose = LLVMBuildFCmp(cg->builder, min ? LLVMRealOLT : LLVMRealOGT, a, b, "limit.compare");
+  LLVMValueRef value = LLVMBuildSelect(cg->builder, choose, a, b, "limit.extreme");
+  LLVMTypeRef bits = codegen_type(cg, e == TYPE_R32 ? TYPE_U32 : TYPE_U64);
+  if (lanes) bits = LLVMVectorType(bits, lanes);
+  LLVMValueRef ai = LLVMBuildBitCast(cg->builder, a, bits, "limit.bits");
+  LLVMValueRef bi = LLVMBuildBitCast(cg->builder, b, bits, "limit.bits");
+  LLVMValueRef tie = min ? LLVMBuildOr(cg->builder, ai, bi, "limit.tie")
+    : LLVMBuildAnd(cg->builder, ai, bi, "limit.tie");
+  tie = LLVMBuildBitCast(cg->builder, tie, LLVMTypeOf(a), "limit.equal");
+  value = LLVMBuildSelect(cg->builder, LLVMBuildFCmp(cg->builder, LLVMRealOEQ, a, b, "limit.equal.test"), tie, value, "limit.signed.zero");
+  return LLVMBuildSelect(cg->builder, LLVMBuildFCmp(cg->builder, LLVMRealUNE, a, a, "limit.nan"), a, value, "limit.propagate.nan");
+}
+
+internal LLVMValueRef codegen_limits(struct Codegen* cg, struct Ast* call, enum TypeKind type) {
+  enum MathIntrinsic op = call->call.math_intrinsic;
+  unsigned lanes = type_is_vector(type) ? type_vector_lanes(type) : 0;
+  enum TypeKind e = lanes ? type_vector_element(type) : type;
+  LLVMValueRef args[3];
+  for (int i = 0; i < call->call.arg_count; i++)
+    args[i] = lanes ? codegen_vector_operand(cg, call->call.args[i], type)
+                    : codegen_expr(cg, call->call.args[i], type);
+  if (op == MATH_MIN || op == MATH_MAX)
+    return codegen_limit_pair(cg, e, lanes, op == MATH_MIN, args[0], args[1]);
+  if (op == MATH_SATURATE) {
+    LLVMTypeRef et = codegen_type(cg, e);
+    args[1] = LLVMConstNull(codegen_type(cg, type));
+    args[2] = type_is_float(e) ? LLVMConstReal(et, 1.0) : LLVMConstInt(et, 1, false);
+    if (lanes) args[2] = codegen_geometry_splat(cg, codegen_type(cg, type), lanes, args[2]);
+  }
+  LLVMValueRef lower = codegen_limit_pair(cg, e, lanes, FALSE, args[0], args[1]);
+  return codegen_limit_pair(cg, e, lanes, TRUE, lower, args[2]);
+}
+
+// Use the baseline runtime C ABI for libm operations, even on targets where
+// LLVM has no vector transcendental intrinsic. Arguments are evaluated once.
+internal LLVMValueRef codegen_real_math(struct Codegen* cg, struct Ast* call, enum TypeKind type) {
+  enum MathIntrinsic op = call->call.math_intrinsic;
+  unsigned lanes = type_is_vector(type) ? type_vector_lanes(type) : 0;
+  enum TypeKind e = lanes ? type_vector_element(type) : type;
+  LLVMTypeRef et = codegen_type(cg, e), vt = codegen_type(cg, type);
+  LLVMValueRef args[2];
+  int count = call->call.arg_count;
+  for (int i = 0; i < count; i++)
+    args[i] = lanes ? codegen_vector_operand(cg, call->call.args[i], type)
+                    : codegen_expr(cg, call->call.args[i], type);
+  if (op == MATH_RADIANS || op == MATH_DEGREES) {
+    LLVMValueRef factor = LLVMConstReal(et, op == MATH_RADIANS
+      ? 0.017453292519943295769236907684886 : 57.295779513082320876798154814105);
+    if (lanes) factor = codegen_geometry_splat(cg, vt, lanes, factor);
+    return LLVMBuildFMul(cg->builder, args[0], factor, "angle.convert");
+  }
+  const char* name = NULL;
+  switch (op) {
+    case MATH_SIN: name = e == TYPE_R32 ? "rt_math_sin_f32" : "rt_math_sin_f64"; break;
+    case MATH_COS: name = e == TYPE_R32 ? "rt_math_cos_f32" : "rt_math_cos_f64"; break;
+    case MATH_TAN: name = e == TYPE_R32 ? "rt_math_tan_f32" : "rt_math_tan_f64"; break;
+    case MATH_ASIN: name = e == TYPE_R32 ? "rt_math_asin_f32" : "rt_math_asin_f64"; break;
+    case MATH_ACOS: name = e == TYPE_R32 ? "rt_math_acos_f32" : "rt_math_acos_f64"; break;
+    case MATH_ATAN: name = e == TYPE_R32 ? "rt_math_atan_f32" : "rt_math_atan_f64"; break;
+    case MATH_EXP: name = e == TYPE_R32 ? "rt_math_exp_f32" : "rt_math_exp_f64"; break;
+    case MATH_EXP2: name = e == TYPE_R32 ? "rt_math_exp2_f32" : "rt_math_exp2_f64"; break;
+    case MATH_LOG: name = e == TYPE_R32 ? "rt_math_log_f32" : "rt_math_log_f64"; break;
+    case MATH_LOG2: name = e == TYPE_R32 ? "rt_math_log2_f32" : "rt_math_log2_f64"; break;
+    case MATH_ATAN2: name = e == TYPE_R32 ? "rt_math_atan2_f32" : "rt_math_atan2_f64"; break;
+    case MATH_POW: name = e == TYPE_R32 ? "rt_math_pow_f32" : "rt_math_pow_f64"; break;
+    default: fprintf(stderr, "unsupported real math intrinsic\n"); exit(1);
+  }
+  LLVMTypeRef params[] = {et, et};
+  LLVMTypeRef fn_type = LLVMFunctionType(et, params, count, false);
+  LLVMValueRef fn = LLVMGetNamedFunction(cg->mod, name);
+  if (!fn) fn = LLVMAddFunction(cg->mod, name, fn_type);
+  if (!lanes) return LLVMBuildCall2(cg->builder, fn_type, fn, args, count, "real.math");
+  LLVMValueRef result = LLVMGetUndef(vt);
+  for (unsigned i = 0; i < lanes; i++) {
+    LLVMValueRef index = LLVMConstInt(cg->i32, i, false), scalar[2];
+    for (int j = 0; j < count; j++)
+      scalar[j] = LLVMBuildExtractElement(cg->builder, args[j], index, "math.lane");
+    LLVMValueRef value = LLVMBuildCall2(cg->builder, fn_type, fn, scalar, count, "real.math");
+    result = LLVMBuildInsertElement(cg->builder, result, value, index, "math.result");
+  }
+  return result;
+}
+
 internal LLVMValueRef codegen_math(struct Codegen* cg, struct Ast* call) {
   enum MathIntrinsic op = call->call.math_intrinsic;
   enum TypeKind type = call->call.signature->function.return_type;
+  if (op >= MATH_MIN && op <= MATH_SATURATE) return codegen_limits(cg, call, type);
+  if (op >= MATH_SIN && op <= MATH_POW) return codegen_real_math(cg, call, type);
   enum TypeKind element = type_is_vector(type) ? type_vector_element(type) : type;
   LLVMTypeRef llvm_type = codegen_type(cg, type);
   LLVMValueRef value = codegen_expr(cg, call->call.args[0], type);
@@ -2208,7 +3414,620 @@ internal LLVMValueRef codegen_asm_unpack(struct Codegen* cg, LLVMValueRef value,
   return LLVMBuildZExt(cg->builder, bits, codegen_type(cg, type), "asm.mask.bytes");
 }
 
+// The semantic pass has checked the flattened lane count. Use SSA values,
+// not temporary storage, and evaluate arguments once in source order.
+internal LLVMValueRef codegen_vector_constructor(struct Codegen* cg, struct Ast* call) {
+  enum TypeKind target = call->call.signature->function.return_type;
+  enum TypeKind element = type_vector_element(target);
+  unsigned lanes = type_vector_lanes(target), at = 0;
+  LLVMTypeRef llvm_type = codegen_type(cg, target);
+  LLVMValueRef result = LLVMGetUndef(llvm_type);
+  for (int i = 0; i < call->call.arg_count; i++) {
+    struct Ast* arg = call->call.args[i];
+    enum TypeKind source = infer_expr_type(cg, arg);
+    LLVMValueRef value = codegen_expr(cg, arg, source);
+    if (type_is_vector(source)) {
+      unsigned width = type_vector_lanes(source);
+      // Full-width conversion can use the native vector cast directly.
+      if (call->call.arg_count == 1 && width == lanes)
+        return codegen_numeric_cast(cg, value, type_vector_element(source), element, lanes);
+      for (unsigned j = 0; j < width && at < lanes; j++, at++) {
+        LLVMValueRef lane = LLVMBuildExtractElement(cg->builder, value,
+          LLVMConstInt(cg->i32, j, false), "constructor.extract");
+        lane = codegen_numeric_cast(cg, lane, type_vector_element(source), element, 0);
+        result = LLVMBuildInsertElement(cg->builder, result, lane,
+          LLVMConstInt(cg->i32, at, false), "constructor.insert");
+      }
+    } else {
+      value = codegen_numeric_cast(cg, value, source, element, 0);
+      result = LLVMBuildInsertElement(cg->builder, result, value,
+        LLVMConstInt(cg->i32, at++, false), "constructor.insert");
+      if (call->call.arg_count == 1)
+        return LLVMBuildShuffleVector(cg->builder, result, LLVMGetUndef(llvm_type),
+          LLVMConstNull(LLVMVectorType(cg->i32, lanes)), "constructor.splat");
+    }
+  }
+  return result;
+}
+
+// Reuse the precision-specific runtime wrappers used by sin() and cos().
+internal LLVMValueRef codegen_rotation_trig(struct Codegen* cg, enum TypeKind element,
+    LLVMValueRef angle, b8 sine) {
+  const char* name = element == TYPE_R32 ? (sine ? "rt_math_sin_f32" : "rt_math_cos_f32") :
+    (sine ? "rt_math_sin_f64" : "rt_math_cos_f64");
+  LLVMTypeRef type = codegen_type(cg, element);
+  LLVMTypeRef fn_type = LLVMFunctionType(type, &type, 1, false);
+  LLVMValueRef fn = LLVMGetNamedFunction(cg->mod, name);
+  if (!fn) fn = LLVMAddFunction(cg->mod, name, fn_type);
+  return LLVMBuildCall2(cg->builder, fn_type, fn, &angle, 1, "rotation.trig");
+}
+
+internal void codegen_matrix_rotation(struct Codegen* cg, struct Ast* call,
+    enum TypeKind element, LLVMValueRef* out) {
+  enum MatrixConstruction kind = call->call.matrix_constructor;
+  LLVMValueRef axis = NULL;
+  if (kind == MATRIX_CONSTRUCT_ROTATE)
+    axis = codegen_expr(cg, call->call.args[0], type_vector(element, 3));
+  LLVMValueRef angle = codegen_expr(cg, call->call.args[kind == MATRIX_CONSTRUCT_ROTATE ? 1 : 0], element);
+  LLVMValueRef si = codegen_rotation_trig(cg, element, angle, TRUE);
+  LLVMValueRef co = codegen_rotation_trig(cg, element, angle, FALSE);
+  LLVMTypeRef scalar = codegen_type(cg, element);
+  LLVMValueRef one = LLVMConstReal(scalar, 1.0);
+  for (unsigned c = 0; c < 4; c++) for (unsigned r = 0; r < 4; r++)
+    out[c*4+r] = c == r ? one : LLVMConstNull(scalar);
+  if (kind != MATRIX_CONSTRUCT_ROTATE) {
+    unsigned a = (unsigned)(kind - MATRIX_CONSTRUCT_ROTATE_X);
+    unsigned i = (a+1)%3, j = (a+2)%3;
+    out[i*4+i] = out[j*4+j] = co;
+    out[i*4+j] = si;
+    out[j*4+i] = LLVMBuildFNeg(cg->builder, si, "rotation.neg");
+    return;
+  }
+  LLVMValueRef x = LLVMBuildExtractElement(cg->builder, axis, LLVMConstInt(cg->i32, 0, false), "rotation.x");
+  LLVMValueRef y = LLVMBuildExtractElement(cg->builder, axis, LLVMConstInt(cg->i32, 1, false), "rotation.y");
+  LLVMValueRef z = LLVMBuildExtractElement(cg->builder, axis, LLVMConstInt(cg->i32, 2, false), "rotation.z");
+#define ROT_MUL LLVMBuildFMul
+#define ROT_ADD LLVMBuildFAdd
+#define ROT_SUB LLVMBuildFSub
+#define ROT_OP(t, op, a, b) LLVMValueRef t = ROT_##op(cg->builder, a, b, "rotation." #op);
+#define ROT_STORE(i, t) out[i] = t;
+  ULTIMA_ROTATION(ROT_OP, ROT_STORE)
+#undef ROT_STORE
+#undef ROT_OP
+#undef ROT_SUB
+#undef ROT_ADD
+#undef ROT_MUL
+}
+
+internal void codegen_matrix_camera(struct Codegen* cg, struct Ast* call,
+    enum TypeKind element, LLVMValueRef* out) {
+  enum TypeKind vector = type_vector(element, 3);
+  LLVMValueRef eye = codegen_expr(cg, call->call.args[0], vector);
+  LLVMValueRef target = codegen_expr(cg, call->call.args[1], vector);
+  LLVMValueRef up = codegen_expr(cg, call->call.args[2], vector);
+  b8 rh = call->call.matrix_constructor == MATRIX_CONSTRUCT_LOOK_AT_RH;
+  LLVMValueRef a = rh ? eye : target, b = rh ? target : eye;
+  LLVMTypeRef scalar = codegen_type(cg, element);
+#define CAMERA_LANE(v, i) LLVMBuildExtractElement(cg->builder, v, LLVMConstInt(cg->i32, i, false), "camera.lane")
+  LLVMValueRef ax = CAMERA_LANE(a, 0), ay = CAMERA_LANE(a, 1), az = CAMERA_LANE(a, 2);
+  LLVMValueRef bx = CAMERA_LANE(b, 0), by = CAMERA_LANE(b, 1), bz = CAMERA_LANE(b, 2);
+  LLVMValueRef ex = CAMERA_LANE(eye, 0), ey = CAMERA_LANE(eye, 1), ez = CAMERA_LANE(eye, 2);
+  LLVMValueRef ux = CAMERA_LANE(up, 0), uy = CAMERA_LANE(up, 1), uz = CAMERA_LANE(up, 2);
+#undef CAMERA_LANE
+  for (unsigned i = 0; i < 16; i++) out[i] = LLVMConstNull(scalar);
+  out[15] = LLVMConstReal(scalar, 1.0);
+#define CAMERA_ADD LLVMBuildFAdd
+#define CAMERA_SUB LLVMBuildFSub
+#define CAMERA_MUL LLVMBuildFMul
+#define CAMERA_DIV LLVMBuildFDiv
+#define CAMERA_OP(t, op, a, b) LLVMValueRef t = CAMERA_##op(cg->builder, a, b, "camera." #op);
+#define CAMERA_ROOT(t, a) LLVMValueRef t = codegen_unary_math(cg, "llvm.sqrt", scalar, a, TRUE);
+#define CAMERA_NEG(t, a) LLVMValueRef t = LLVMBuildFNeg(cg->builder, a, "camera.offset");
+#define CAMERA_STORE(i, t) out[i] = t;
+  ULTIMA_CAMERA(CAMERA_OP, CAMERA_ROOT, CAMERA_NEG, CAMERA_STORE)
+#undef CAMERA_STORE
+#undef CAMERA_NEG
+#undef CAMERA_ROOT
+#undef CAMERA_OP
+#undef CAMERA_DIV
+#undef CAMERA_MUL
+#undef CAMERA_SUB
+#undef CAMERA_ADD
+}
+
+internal void codegen_matrix_perspective(struct Codegen* cg, struct Ast* call,
+    enum TypeKind element, LLVMValueRef* out) {
+  unsigned mode = (unsigned)(call->call.matrix_constructor - MATRIX_CONSTRUCT_PERSPECTIVE_RH_ZO);
+  b8 rh = !(mode & 1), infinite = mode >= 6;
+  LLVMTypeRef scalar = codegen_type(cg, element);
+  LLVMValueRef args[4] = {NULL};
+  for (int i = 0; i < call->call.arg_count; i++) args[i] = codegen_expr(cg, call->call.args[i], element);
+  LLVMValueRef fov = args[0], aspect = args[1], near_plane = args[2], far_plane = args[3];
+  LLVMValueRef one = LLVMConstReal(scalar, 1.0), half = LLVMConstReal(scalar, 0.5);
+  for (unsigned i = 0; i < 16; i++) out[i] = LLVMConstNull(scalar);
+  out[11] = LLVMConstReal(scalar, rh ? -1.0 : 1.0);
+  const char* name = element == TYPE_R32 ? "rt_math_tan_f32" : "rt_math_tan_f64";
+  LLVMTypeRef fn_type = LLVMFunctionType(scalar, &scalar, 1, false);
+  LLVMValueRef fn = LLVMGetNamedFunction(cg->mod, name);
+  if (!fn) fn = LLVMAddFunction(cg->mod, name, fn_type);
+#define PROJ_MUL LLVMBuildFMul
+#define PROJ_DIV LLVMBuildFDiv
+#define PROJ_ADD LLVMBuildFAdd
+#define PROJ_SUB LLVMBuildFSub
+#define PROJ_OP(t, op, a, b) LLVMValueRef t = PROJ_##op(cg->builder, a, b, "projection." #op);
+#define PROJ_TAN(t, a) LLVMValueRef t = LLVMBuildCall2(cg->builder, fn_type, fn, &a, 1, "projection.tan");
+#define PROJ_STORE(i, t) out[i] = t;
+#define PROJ_SIGN(t, a) LLVMValueRef t = rh ? LLVMBuildFNeg(cg->builder, a, "projection.sign") : a;
+  ULTIMA_PERSPECTIVE_XY(PROJ_OP, PROJ_TAN, PROJ_STORE)
+  if (infinite) {
+    out[14] = near_plane;
+  } else {
+    LLVMValueRef far_depth = LLVMConstReal(scalar, mode >= 4 ? 0.0 : 1.0);
+    double d = mode >= 4 ? -1.0 : mode >= 2 ? 2.0 : 1.0;
+    LLVMValueRef delta = LLVMConstReal(scalar, d), neg_delta = LLVMConstReal(scalar, -d);
+    ULTIMA_PERSPECTIVE_FINITE(PROJ_OP, PROJ_STORE, PROJ_SIGN)
+  }
+#undef PROJ_SIGN
+#undef PROJ_STORE
+#undef PROJ_TAN
+#undef PROJ_OP
+#undef PROJ_SUB
+#undef PROJ_ADD
+#undef PROJ_DIV
+#undef PROJ_MUL
+}
+
+// Construct the same nominal LLVM aggregate used by ordinary matrix storage.
+internal LLVMValueRef codegen_matrix_constructor(struct Codegen* cg, struct Ast* call) {
+  struct CodegenStruct* target = structs_find(cg, call->call.signature->function.return_struct_name);
+  unsigned n = (unsigned)target->definition->field_count;
+  enum TypeKind column = target->definition->fields[0].type;
+  enum TypeKind element = type_vector_element(column);
+  LLVMTypeRef scalar_type = codegen_type(cg, element);
+  LLVMTypeRef column_type = codegen_type(cg, column);
+  LLVMValueRef lanes[16];
+  if (matrix_is_perspective(call->call.matrix_constructor)) {
+    codegen_matrix_perspective(cg, call, element, lanes);
+  } else if (call->call.matrix_constructor == MATRIX_CONSTRUCT_LOOK_AT_RH ||
+      call->call.matrix_constructor == MATRIX_CONSTRUCT_LOOK_AT_LH) {
+    codegen_matrix_camera(cg, call, element, lanes);
+  } else if (call->call.matrix_constructor >= MATRIX_CONSTRUCT_ROTATE_X &&
+      call->call.matrix_constructor <= MATRIX_CONSTRUCT_ROTATE) {
+    codegen_matrix_rotation(cg, call, element, lanes);
+  } else if (call->call.matrix_constructor == MATRIX_CONSTRUCT_TRANSLATE ||
+      call->call.matrix_constructor == MATRIX_CONSTRUCT_SCALE) {
+    LLVMValueRef value = codegen_expr(cg, call->call.args[0], type_vector(element, 3));
+    for (unsigned c = 0; c < 4; c++) for (unsigned r = 0; r < 4; r++)
+      lanes[c*4+r] = LLVMConstReal(scalar_type, c == r ? 1.0 : 0.0);
+    for (unsigned i = 0; i < 3; i++)
+      lanes[call->call.matrix_constructor == MATRIX_CONSTRUCT_TRANSLATE ? 12+i : 5*i] =
+        LLVMBuildExtractElement(cg->builder, value, LLVMConstInt(cg->i32, i, false), "transform.lane");
+  } else if (call->call.matrix_source) {
+    struct CodegenStruct* source = structs_find(cg, call->call.matrix_source);
+    unsigned m = (unsigned)source->definition->field_count;
+    enum TypeKind from = type_vector_element(source->definition->fields[0].type);
+    LLVMValueRef value = codegen_struct_expr(cg, call->call.args[0], source->name);
+    for (unsigned c = 0; c < n; c++) {
+      LLVMValueRef src = c < m ? LLVMBuildExtractValue(cg->builder, value, c, "matrix.column") : NULL;
+      for (unsigned row = 0; row < n; row++) {
+        if (src && row < m) {
+          LLVMValueRef lane = LLVMBuildExtractElement(cg->builder, src,
+            LLVMConstInt(cg->i32, row, false), "matrix.extract");
+          lanes[c*n+row] = codegen_numeric_cast(cg, lane, from, element, 0);
+        } else lanes[c*n+row] = LLVMConstReal(scalar_type, c == row ? 1.0 : 0.0);
+      }
+    }
+  } else {
+    unsigned at = 0;
+    for (int i = 0; i < call->call.arg_count; i++) {
+      struct Ast* arg = call->call.args[i];
+      enum TypeKind from = infer_expr_type(cg, arg);
+      LLVMValueRef value = codegen_expr(cg, arg, from);
+      if (type_is_vector(from)) {
+        for (unsigned j = 0; j < type_vector_lanes(from); j++) {
+          LLVMValueRef lane = LLVMBuildExtractElement(cg->builder, value,
+            LLVMConstInt(cg->i32, j, false), "matrix.extract");
+          lanes[at++] = codegen_numeric_cast(cg, lane, type_vector_element(from), element, 0);
+        }
+      } else {
+        value = codegen_numeric_cast(cg, value, from, element, 0);
+        if (call->call.arg_count == 1) {
+          for (unsigned c = 0; c < n; c++) for (unsigned row = 0; row < n; row++)
+            lanes[c*n+row] = c == row ? value : LLVMConstNull(scalar_type);
+        } else lanes[at++] = value;
+      }
+    }
+  }
+  LLVMValueRef result = LLVMGetUndef(target->llvm_type);
+  for (unsigned c = 0; c < n; c++) {
+    LLVMValueRef value = LLVMGetUndef(column_type);
+    for (unsigned row = 0; row < n; row++)
+      value = LLVMBuildInsertElement(cg->builder, value, lanes[c*n+row],
+        LLVMConstInt(cg->i32, row, false), "matrix.insert.lane");
+    result = LLVMBuildInsertValue(cg->builder, result, value, c, "matrix.insert.column");
+  }
+  return result;
+}
+
+internal LLVMValueRef codegen_matrix_transpose(struct Codegen* cg, struct Ast* call) {
+  const char* name = call->call.signature->function.return_struct_name;
+  struct CodegenStruct* def = structs_find(cg, name);
+  unsigned n = (unsigned)def->definition->field_count;
+  LLVMTypeRef column_type = codegen_type(cg, def->definition->fields[0].type);
+  LLVMValueRef input = codegen_struct_expr(cg, call->call.args[0], name);
+  LLVMValueRef columns[4];
+  for (unsigned c = 0; c < n; c++)
+    columns[c] = LLVMBuildExtractValue(cg->builder, input, c, "transpose.column");
+  LLVMValueRef result = LLVMGetUndef(def->llvm_type);
+  for (unsigned c = 0; c < n; c++) {
+    LLVMValueRef value = LLVMGetUndef(column_type);
+    for (unsigned r = 0; r < n; r++) {
+      LLVMValueRef lane = LLVMBuildExtractElement(cg->builder, columns[r],
+        LLVMConstInt(cg->i32, c, false), "transpose.extract");
+      value = LLVMBuildInsertElement(cg->builder, value, lane,
+        LLVMConstInt(cg->i32, r, false), "transpose.insert");
+    }
+    result = LLVMBuildInsertValue(cg->builder, result, value, c, "transpose.result");
+  }
+  return result;
+}
+
+internal LLVMValueRef codegen_matrix_determinant(struct Codegen* cg, struct Ast* call) {
+  const char* name = call->call.matrix_source;
+  struct CodegenStruct* def = structs_find(cg, name);
+  unsigned n = (unsigned)def->definition->field_count;
+  LLVMValueRef input = codegen_struct_expr(cg, call->call.args[0], name);
+  LLVMValueRef v[16], result = NULL;
+  for (unsigned c = 0; c < n; c++) {
+    LLVMValueRef col = LLVMBuildExtractValue(cg->builder, input, c, "det.column");
+    for (unsigned r = 0; r < n; r++)
+      v[c*n+r] = LLVMBuildExtractElement(cg->builder, col,
+        LLVMConstInt(cg->i32, r, false), "det.lane");
+  }
+#define DET_MUL LLVMBuildFMul
+#define DET_ADD LLVMBuildFAdd
+#define DET_SUB LLVMBuildFSub
+#define DET_OP(t, op, a, b) LLVMValueRef t = DET_##op(cg->builder, a, b, "det." #op);
+#define DET_FINISH(t) result = t;
+  switch (n) {
+    case 2: { ULTIMA_DET2(DET_OP, DET_FINISH) break; }
+    case 3: { ULTIMA_DET3(DET_OP, DET_FINISH) break; }
+    case 4: { ULTIMA_DET4(DET_OP, DET_FINISH) break; }
+    default: fprintf(stderr, "invalid native matrix determinant dimension\n"); exit(1);
+  }
+#undef DET_FINISH
+#undef DET_OP
+#undef DET_SUB
+#undef DET_ADD
+#undef DET_MUL
+  return result;
+}
+
+// Test IEEE exponent bits instead of relying on floating-point comparison
+// semantics for NaNs. Native matrix elements are f32 or f64.
+internal LLVMValueRef codegen_inverse_finite(struct Codegen* cg, LLVMValueRef value, b8 wide) {
+  LLVMTypeRef bits_type = wide ? cg->i64 : cg->i32;
+  LLVMValueRef mask = LLVMConstInt(bits_type, wide ? 0x7ff0000000000000ULL : 0x7f800000ULL, false);
+  LLVMValueRef bits = LLVMBuildBitCast(cg->builder, value, bits_type, "inverse.bits");
+  return LLVMBuildICmp(cg->builder, LLVMIntNE,
+    LLVMBuildAnd(cg->builder, bits, mask, "inverse.exponent"), mask, "inverse.finite");
+}
+
+internal LLVMValueRef codegen_matrix_inverse(struct Codegen* cg, struct Ast* call) {
+  b8 checked = call->call.arg_count == 2;
+  const char* name = checked ? call->call.matrix_source : call->call.signature->function.return_struct_name;
+  struct CodegenStruct* def = structs_find(cg, name);
+  unsigned n = (unsigned)def->definition->field_count;
+  LLVMTypeRef column_type = codegen_type(cg, def->definition->fields[0].type);
+  LLVMValueRef input = codegen_struct_expr(cg, call->call.args[0], name);
+  // Evaluate the matrix and the destination expression once in source order.
+  LLVMValueRef dest = checked ? codegen_pointer_expr(cg, call->call.args[1]) : NULL;
+  LLVMValueRef valid = checked ? LLVMBuildICmp(cg->builder, LLVMIntNE, dest,
+    LLVMConstNull(LLVMTypeOf(dest)), "inverse.nonnull") : NULL;
+  b8 wide = type_vector_element(def->definition->fields[0].type) == TYPE_R64;
+  LLVMValueRef v[16], adj[16], det = NULL;
+  for (unsigned c = 0; c < n; c++) {
+    LLVMValueRef col = LLVMBuildExtractValue(cg->builder, input, c, "inverse.column");
+    for (unsigned r = 0; r < n; r++) {
+      v[c*n+r] = LLVMBuildExtractElement(cg->builder, col,
+        LLVMConstInt(cg->i32, r, false), "inverse.lane");
+      if (checked) valid = LLVMBuildAnd(cg->builder, valid,
+        codegen_inverse_finite(cg, v[c*n+r], wide), "inverse.input.valid");
+    }
+  }
+#define INV_MUL LLVMBuildFMul
+#define INV_ADD LLVMBuildFAdd
+#define INV_SUB LLVMBuildFSub
+#define INV_OP(t, op, a, b) LLVMValueRef t = INV_##op(cg->builder, a, b, "inverse." #op);
+#define INV_NEG(t, a) LLVMValueRef t = LLVMBuildFNeg(cg->builder, a, "inverse.neg");
+#define INV_STORE(i, t) adj[i] = t;
+#define INV_FINISH(t) det = t;
+  switch (n) {
+    case 2: { ULTIMA_DET2(INV_OP, INV_FINISH) ULTIMA_ADJ2(INV_OP, INV_NEG, INV_STORE) break; }
+    case 3: { ULTIMA_DET3(INV_OP, INV_FINISH) ULTIMA_ADJ3(INV_OP, INV_NEG, INV_STORE) break; }
+    case 4: { ULTIMA_DET4(INV_OP, INV_FINISH) ULTIMA_ADJ4(INV_OP, INV_NEG, INV_STORE) break; }
+    default: fprintf(stderr, "invalid native matrix inverse dimension\n"); exit(1);
+  }
+#undef INV_FINISH
+#undef INV_STORE
+#undef INV_NEG
+#undef INV_OP
+#undef INV_SUB
+#undef INV_ADD
+#undef INV_MUL
+  if (checked) {
+    valid = LLVMBuildAnd(cg->builder, valid, codegen_inverse_finite(cg, det, wide), "inverse.det.finite");
+    LLVMTypeRef bits_type = wide ? cg->i64 : cg->i32;
+    LLVMValueRef bits = LLVMBuildBitCast(cg->builder, det, bits_type, "inverse.det.bits");
+    LLVMValueRef magnitude = LLVMBuildAnd(cg->builder, bits,
+      LLVMConstInt(bits_type, wide ? 0x7fffffffffffffffULL : 0x7fffffffULL, false), "inverse.det.magnitude");
+    valid = LLVMBuildAnd(cg->builder, valid, LLVMBuildICmp(cg->builder, LLVMIntNE,
+      magnitude, LLVMConstNull(bits_type), "inverse.det.nonzero"), "inverse.valid");
+    // Avoid a division by zero or a non-finite determinant on failure.
+    det = LLVMBuildSelect(cg->builder, valid, det, LLVMConstReal(LLVMTypeOf(det), 1.0), "inverse.safe.det");
+  }
+  LLVMValueRef divisor = LLVMGetUndef(column_type);
+  for (unsigned r = 0; r < n; r++)
+    divisor = LLVMBuildInsertElement(cg->builder, divisor, det,
+      LLVMConstInt(cg->i32, r, false), "inverse.divisor");
+  LLVMValueRef result = LLVMGetUndef(def->llvm_type);
+  for (unsigned c = 0; c < n; c++) {
+    LLVMValueRef col = LLVMGetUndef(column_type);
+    for (unsigned r = 0; r < n; r++)
+      col = LLVMBuildInsertElement(cg->builder, col, adj[c*n+r],
+        LLVMConstInt(cg->i32, r, false), "inverse.adjugate");
+    col = LLVMBuildFDiv(cg->builder, col, divisor, "inverse.divide");
+    if (checked) for (unsigned r = 0; r < n; r++) {
+      LLVMValueRef lane = LLVMBuildExtractElement(cg->builder, col,
+        LLVMConstInt(cg->i32, r, false), "inverse.result.lane");
+      valid = LLVMBuildAnd(cg->builder, valid, codegen_inverse_finite(cg, lane, wide), "inverse.result.valid");
+    }
+    result = LLVMBuildInsertValue(cg->builder, result, col, c, "inverse.result");
+  }
+  if (checked) {
+    LLVMValueRef fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(cg->builder));
+    LLVMBasicBlockRef store = LLVMAppendBasicBlockInContext(cg->context, fn, "inverse.success");
+    LLVMBasicBlockRef end = LLVMAppendBasicBlockInContext(cg->context, fn, "inverse.end");
+    LLVMBuildCondBr(cg->builder, valid, store, end);
+    LLVMPositionBuilderAtEnd(cg->builder, store);
+    LLVMBuildStore(cg->builder, result, dest);
+    LLVMBuildBr(cg->builder, end);
+    LLVMPositionBuilderAtEnd(cg->builder, end);
+    return valid;
+  }
+  return result;
+}
+
+// All operands are evaluated before any descriptor store. Failed binding
+// has no side effects on the descriptor and never accesses backing memory.
+internal LLVMValueRef codegen_view_bind(struct Codegen* cg, struct Ast* call) {
+  struct Ast* target = call->call.args[0];
+  struct PlaceType place = codegen_pointer_type(cg, target);
+  struct CodegenStruct* view = structs_find(cg, place.struct_name);
+  LLVMValueRef dest = codegen_pointer_expr(cg, target);
+  struct Ast* source = call->call.args[1];
+  LLVMValueRef data = codegen_pointer_expr(cg, source);
+  LLVMValueRef available = codegen_expr(cg, call->call.args[2], TYPE_USIZE);
+  LLVMValueRef length = codegen_expr(cg, call->call.args[3], TYPE_USIZE);
+  LLVMTypeRef usize_type = codegen_type(cg, TYPE_USIZE);
+  b8 split = struct_is_split_view(view->definition);
+  struct CodegenStruct* record = split ? structs_find(cg, split_view_record_tag(view->definition)) : NULL;
+  struct StructField* field = &view->definition->fields[0];
+  LLVMTypeRef element = split ? codegen_type(cg, TYPE_U8) : codegen_declared_type(cg, field->type, field->struct_name, TRUE);
+  u64 stride = LLVMABISizeOfType(cg->target_data, element);
+  u64 alignment = split ? codegen_split_view_alignment(cg, view, record) : LLVMABIAlignmentOfType(cg->target_data, element);
+  LLVMValueRef zero = LLVMConstNull(usize_type);
+  LLVMValueRef address = LLVMBuildPtrToInt(cg->builder, data, usize_type, "bind.address");
+  LLVMValueRef aligned = LLVMBuildICmp(cg->builder, LLVMIntEQ,
+    LLVMBuildAnd(cg->builder, address, LLVMConstInt(usize_type, alignment - 1, false), "bind.alignment.bits"), zero, "bind.aligned");
+  LLVMValueRef nonnull = LLVMBuildICmp(cg->builder, LLVMIntNE, address, zero, "bind.nonnull");
+  LLVMValueRef empty = LLVMBuildAnd(cg->builder,
+    LLVMBuildICmp(cg->builder, LLVMIntEQ, length, zero, "bind.empty.extent"),
+    LLVMBuildICmp(cg->builder, LLVMIntEQ, available, zero, "bind.empty.span"), "bind.empty");
+  LLVMValueRef valid = LLVMBuildAnd(cg->builder, aligned,
+    LLVMBuildOr(cg->builder, nonnull, empty, "bind.pointer.present"), "bind.pointer.valid");
+  // A caller-supplied descriptor pointer may be null or malformed. Do not
+  // form descriptor field addresses or write until its numeric range is valid.
+  u64 dest_align = LLVMABIAlignmentOfType(cg->target_data, view->llvm_type);
+  u64 dest_size = LLVMABISizeOfType(cg->target_data, view->llvm_type);
+  LLVMValueRef dest_address = LLVMBuildPtrToInt(cg->builder, dest, usize_type, "bind.dest.address");
+  LLVMValueRef dest_nonnull = LLVMBuildICmp(cg->builder, LLVMIntNE, dest_address, zero, "bind.dest.nonnull");
+  LLVMValueRef dest_aligned = LLVMBuildICmp(cg->builder, LLVMIntEQ,
+    LLVMBuildAnd(cg->builder, dest_address, LLVMConstInt(usize_type, dest_align - 1, false), "bind.dest.bits"),
+    zero, "bind.dest.aligned");
+  LLVMValueRef dest_fits = LLVMBuildICmp(cg->builder, LLVMIntULE, dest_address,
+    LLVMConstInt(usize_type, UINTPTR_MAX - dest_size, false), "bind.dest.fits");
+  valid = LLVMBuildAnd(cg->builder, valid,
+    LLVMBuildAnd(cg->builder, dest_nonnull,
+      LLVMBuildAnd(cg->builder, dest_aligned, dest_fits, "bind.dest.range.valid"), "bind.dest.valid"),
+    "bind.all.pointers.valid");
+  LLVMValueRef fits, bytes;
+  if (split) bytes = codegen_split_view_size(cg, view, record, length, -1, NULL, &fits, NULL);
+  else {
+    fits = LLVMBuildICmp(cg->builder, LLVMIntULE, length,
+      LLVMConstInt(usize_type, stride ? (u64)PTRDIFF_MAX / stride : 0, false), "bind.extent.fits");
+    bytes = LLVMBuildMul(cg->builder, length, LLVMConstInt(usize_type, stride, false), "bind.bytes");
+  }
+  valid = LLVMBuildAnd(cg->builder, valid, fits, "bind.extent.valid");
+  valid = LLVMBuildAnd(cg->builder, valid,
+    LLVMBuildICmp(cg->builder, LLVMIntULE, bytes, available, "bind.bytes.fit"), "bind.size.valid");
+  LLVMValueRef remaining = LLVMBuildSub(cg->builder,
+    LLVMConstInt(usize_type, UINTPTR_MAX, false), address, "bind.address.remaining");
+  valid = LLVMBuildAnd(cg->builder, valid,
+    LLVMBuildICmp(cg->builder, LLVMIntULE, available, remaining, "bind.range.fits"), "bind.range.valid");
+  // For a direct bounded array argument, do not accept an advertised span
+  // larger than the array. A raw pointer carries no such provenance.
+  if (source->kind != AST_NULL) {
+    struct PlaceType src = codegen_pointer_type(cg, source);
+    if (src.array_length > 0) {
+      u64 bound = (u64)src.array_length;
+      u64 max_bytes = stride && bound <= (u64)UINTPTR_MAX / stride ? bound * stride : UINTPTR_MAX;
+      valid = LLVMBuildAnd(cg->builder, valid,
+        LLVMBuildICmp(cg->builder, LLVMIntULE, available,
+          LLVMConstInt(usize_type, max_bytes, false), "bind.array.fits"), "bind.array.valid");
+    }
+  }
+  LLVMValueRef fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(cg->builder));
+  LLVMBasicBlockRef store = LLVMAppendBasicBlockInContext(cg->context, fn, "bind.success");
+  LLVMBasicBlockRef end = LLVMAppendBasicBlockInContext(cg->context, fn, "bind.end");
+  LLVMBuildCondBr(cg->builder, valid, store, end);
+  LLVMPositionBuilderAtEnd(cg->builder, store);
+  LLVMBuildStore(cg->builder, data,
+    LLVMBuildStructGEP2(cg->builder, view->llvm_type, dest, 0, "bind.data.slot"));
+  LLVMBuildStore(cg->builder, length,
+    LLVMBuildStructGEP2(cg->builder, view->llvm_type, dest, 1, "bind.length.slot"));
+  if (split) LLVMBuildStore(cg->builder, length,
+    LLVMBuildStructGEP2(cg->builder, view->llvm_type, dest, 2, "bind.extent.slot"));
+  LLVMBuildBr(cg->builder, end);
+  LLVMPositionBuilderAtEnd(cg->builder, end);
+  return valid;
+}
+
+// Compiler-side snapshot of a view. LLVM values describe runtime data;
+// columns is compiler scratch storage, never a backing allocation.
+struct ViewCopyLayout {
+  struct CodegenStruct* view;
+  struct CodegenStruct* record;
+  struct CodegenStruct* block;
+  LLVMTypeRef element;
+  LLVMValueRef data, length, extent, address, bytes, end, valid, stride;
+  LLVMValueRef* columns;
+};
+
+internal struct ViewCopyLayout codegen_view_copy_snapshot(struct Codegen* cg, struct Ast* arg) {
+  struct ViewCopyLayout l = {0};
+  struct PlaceType place = codegen_place_type(cg, arg);
+  l.view = structs_find(cg, place.struct_name);
+  struct StructDef* def = l.view->definition;
+  LLVMTypeRef t = codegen_type(cg, TYPE_USIZE);
+  LLVMValueRef zero = LLVMConstNull(t);
+  LLVMValueRef descriptor = codegen_struct_expr(cg, arg, place.struct_name);
+  l.data = LLVMBuildExtractValue(cg->builder, descriptor, 0, "copy.data");
+  l.length = LLVMBuildExtractValue(cg->builder, descriptor, 1, "copy.length");
+  l.extent = l.length;
+  u64 alignment;
+  if (struct_is_split_view(def)) {
+    l.extent = LLVMBuildExtractValue(cg->builder, descriptor, 2, "copy.extent");
+    l.record = structs_find(cg, split_view_record_tag(def));
+    if (struct_is_component_view(def)) l.block = structs_find(cg, def->view_block_tag);
+    else l.columns = backend_alloc(cg->scratch, l.record->definition->field_count,
+      sizeof(*l.columns), FALSE);
+    l.bytes = codegen_split_view_size(cg, l.view, l.record, l.extent,
+      -1, l.columns, &l.valid, &l.stride);
+    alignment = codegen_split_view_alignment(cg, l.view, l.record);
+    l.valid = LLVMBuildAnd(cg->builder, l.valid, LLVMBuildICmp(cg->builder,
+      LLVMIntULE, l.length, l.extent, "copy.length.fits"), "copy.extent.valid");
+  } else {
+    struct StructField* f = &def->fields[0];
+    l.element = codegen_declared_type(cg, f->type, f->struct_name, TRUE);
+    u64 stride = LLVMABISizeOfType(cg->target_data, l.element);
+    alignment = LLVMABIAlignmentOfType(cg->target_data, l.element);
+    l.valid = LLVMBuildICmp(cg->builder, LLVMIntULE, l.length,
+      LLVMConstInt(t, stride ? (u64)PTRDIFF_MAX / stride : 0, false), "copy.extent.fits");
+    l.bytes = LLVMBuildMul(cg->builder, l.length, LLVMConstInt(t, stride, false), "copy.bytes");
+  }
+  l.address = LLVMBuildPtrToInt(cg->builder, l.data, t, "copy.address");
+  LLVMValueRef present = LLVMBuildOr(cg->builder,
+    LLVMBuildICmp(cg->builder, LLVMIntNE, l.address, zero, "copy.nonnull"),
+    LLVMBuildICmp(cg->builder, LLVMIntEQ, l.extent, zero, "copy.empty.extent"), "copy.present");
+  LLVMValueRef aligned = LLVMBuildICmp(cg->builder, LLVMIntEQ,
+    LLVMBuildAnd(cg->builder, l.address, LLVMConstInt(t, alignment - 1, false), "copy.align.bits"),
+    zero, "copy.aligned");
+  LLVMValueRef remaining = LLVMBuildSub(cg->builder, LLVMConstInt(t, UINTPTR_MAX, false),
+    l.address, "copy.remaining");
+  LLVMValueRef fits = LLVMBuildICmp(cg->builder, LLVMIntULE, l.bytes, remaining, "copy.range.fits");
+  l.valid = LLVMBuildAnd(cg->builder, l.valid, present, "copy.pointer.valid");
+  l.valid = LLVMBuildAnd(cg->builder, l.valid, aligned, "copy.alignment.valid");
+  l.valid = LLVMBuildAnd(cg->builder, l.valid, fits, "copy.range.valid");
+  l.end = LLVMBuildAdd(cg->builder, l.address, l.bytes, "copy.end.address");
+  return l;
+}
+
+// Transfer one logical record. A nonnull value selects scatter; otherwise
+// gather. The caller has already validated both complete physical ranges.
+internal LLVMValueRef codegen_view_copy_record(struct Codegen* cg, struct ViewCopyLayout* l,
+    LLVMValueRef index, LLVMValueRef value) {
+  if (!struct_is_split_view(l->view->definition)) {
+    LLVMValueRef addr = LLVMBuildGEP2(cg->builder, l->element, l->data, &index, 1, "copy.aos.element");
+    if (value) LLVMBuildStore(cg->builder, value, addr);
+    else value = LLVMBuildLoad2(cg->builder, l->element, addr, "copy.aos.value");
+    return value;
+  }
+  LLVMValueRef base = l->data;
+  LLVMTypeRef t = LLVMTypeOf(index);
+  unsigned width = l->view->definition->view_block_width;
+  if (width) {
+    LLVMValueRef block = LLVMBuildUDiv(cg->builder, index, LLVMConstInt(t, width, false), "copy.block");
+    LLVMValueRef offset = LLVMBuildMul(cg->builder, block, l->stride, "copy.block.offset");
+    base = LLVMBuildGEP2(cg->builder, codegen_type(cg, TYPE_U8), base, &offset, 1, "copy.block.base");
+    index = LLVMBuildAnd(cg->builder, index, LLVMConstInt(t, width - 1, false), "copy.lane");
+  }
+  if (l->block) {
+    if (value) codegen_record_scatter(cg, l->block, l->record, base, index, value);
+    else value = codegen_record_gather(cg, l->block, l->record, base, index);
+    return value;
+  }
+  b8 writing = value != NULL;
+  if (!writing) value = LLVMGetUndef(l->record->llvm_type);
+  for (unsigned i = 0; i < (unsigned)l->record->definition->field_count; i++) {
+    enum TypeKind type = l->record->definition->fields[i].type;
+    LLVMValueRef addr = codegen_soa_view_element(cg, type, base, l->columns[i], index);
+    if (writing) LLVMBuildStore(cg->builder,
+      LLVMBuildExtractValue(cg->builder, value, i, "copy.field"), addr);
+    else value = LLVMBuildInsertValue(cg->builder, value,
+      LLVMBuildLoad2(cg->builder, codegen_type(cg, type), addr, "copy.field"), i, "copy.record");
+  }
+  return value;
+}
+
+internal LLVMValueRef codegen_view_copy(struct Codegen* cg, struct Ast* call) {
+  struct CompilerArenaMark mark = compiler_arena_mark(cg->scratch);
+  struct ViewCopyLayout dst = codegen_view_copy_snapshot(cg, call->call.args[0]);
+  struct ViewCopyLayout src = codegen_view_copy_snapshot(cg, call->call.args[1]);
+  LLVMTypeRef t = LLVMTypeOf(dst.length);
+  LLVMValueRef zero = LLVMConstNull(t);
+  LLVMValueRef empty = LLVMBuildICmp(cg->builder, LLVMIntEQ, dst.length, zero, "copy.empty");
+  LLVMValueRef equal = LLVMBuildICmp(cg->builder, LLVMIntEQ, dst.length, src.length, "copy.length.equal");
+  LLVMValueRef disjoint = LLVMBuildOr(cg->builder,
+    LLVMBuildICmp(cg->builder, LLVMIntULE, dst.end, src.address, "copy.before"),
+    LLVMBuildICmp(cg->builder, LLVMIntULE, src.end, dst.address, "copy.after"), "copy.disjoint");
+  LLVMValueRef same = LLVMConstNull(cg->i1);
+  if (dst.view == src.view) same = LLVMBuildAnd(cg->builder,
+    LLVMBuildICmp(cg->builder, LLVMIntEQ, dst.address, src.address, "copy.same.address"),
+    LLVMBuildICmp(cg->builder, LLVMIntEQ, dst.extent, src.extent, "copy.same.extent"), "copy.same.layout");
+  LLVMValueRef noop = LLVMBuildOr(cg->builder, empty, same, "copy.noop");
+  LLVMValueRef valid = LLVMBuildAnd(cg->builder, dst.valid, src.valid, "copy.descriptors.valid");
+  valid = LLVMBuildAnd(cg->builder, valid, equal, "copy.length.valid");
+  valid = LLVMBuildAnd(cg->builder, valid,
+    LLVMBuildOr(cg->builder, disjoint, noop, "copy.alias.valid"), "copy.valid");
+  LLVMValueRef transfer = LLVMBuildAnd(cg->builder, valid, LLVMBuildNot(cg->builder, noop, "copy.not.noop"), "copy.transfer");
+  LLVMBasicBlockRef entry = LLVMGetInsertBlock(cg->builder);
+  LLVMValueRef fn = LLVMGetBasicBlockParent(entry);
+  LLVMBasicBlockRef loop = LLVMAppendBasicBlockInContext(cg->context, fn, "copy.loop");
+  LLVMBasicBlockRef end = LLVMAppendBasicBlockInContext(cg->context, fn, "copy.end");
+  LLVMBuildCondBr(cg->builder, transfer, loop, end);
+  LLVMPositionBuilderAtEnd(cg->builder, loop);
+  LLVMValueRef index = LLVMBuildPhi(cg->builder, t, "copy.index");
+  LLVMAddIncoming(index, &zero, &entry, 1);
+  LLVMValueRef value = codegen_view_copy_record(cg, &src, index, NULL);
+  codegen_view_copy_record(cg, &dst, index, value);
+  LLVMValueRef next = LLVMBuildAdd(cg->builder, index, LLVMConstInt(t, 1, false), "copy.next");
+  LLVMValueRef done = LLVMBuildICmp(cg->builder, LLVMIntEQ, next, dst.length, "copy.done");
+  LLVMBuildCondBr(cg->builder, done, end, loop);
+  LLVMAddIncoming(index, &next, &loop, 1);
+  LLVMPositionBuilderAtEnd(cg->builder, end);
+  compiler_arena_rewind(cg->scratch, mark);
+  return valid;
+}
+
 internal LLVMValueRef codegen_call(struct Codegen* cg, struct Ast* call) {
+  if (call->call.view_copy) return codegen_view_copy(cg, call);
+  if (call->call.view_bind) return codegen_view_bind(cg, call);
+  if (call->call.matrix_inverse) return codegen_matrix_inverse(cg, call);
+  if (call->call.matrix_determinant) return codegen_matrix_determinant(cg, call);
+  if (call->call.matrix_transpose) return codegen_matrix_transpose(cg, call);
+  if (call->call.matrix_constructor) return codegen_matrix_constructor(cg, call);
+  if (call->call.vector_constructor) return codegen_vector_constructor(cg, call);
   if (call->call.asm_type) {
     int outputs = call->call.assembly->output_count;
     int count = call->call.arg_count - 2 - outputs;
@@ -2330,7 +4149,194 @@ internal LLVMValueRef codegen_call(struct Codegen* cg, struct Ast* call) {
     enum TypeKind type = call->call.vector_memory_type;
     LLVMValueRef ptr = codegen_pointer_expr(cg, call->call.args[0]);
     LLVMValueRef access;
-    if (call->call.signature->function.return_type == TYPE_VOID) {
+    b8 compress = strcmp(call->call.callee, "vector_compress_store") == 0;
+    b8 expand = strcmp(call->call.callee, "vector_expand_load") == 0;
+    if (compress || expand) {
+      unsigned lanes = type_vector_lanes(type);
+      LLVMTypeRef vec = codegen_type(cg, type);
+      // Evaluate address, optional value, then mask exactly once.
+      LLVMValueRef value = compress ? codegen_expr(cg, call->call.args[1], type) : LLVMConstNull(vec);
+      LLVMValueRef mask = codegen_expr(cg, call->call.args[compress ? 2 : 1], type_mask(lanes));
+      LLVMValueRef bits = LLVMBuildTrunc(cg->builder, mask, LLVMVectorType(cg->i1, lanes), "compact.memory.bits");
+      LLVMTypeRef packed = LLVMIntTypeInContext(cg->context, lanes);
+      LLVMValueRef packed_mask = LLVMBuildBitCast(cg->builder, bits, packed, "compact.memory.packed");
+      const char* pop_name = "llvm.ctpop";
+      LLVMValueRef pop = LLVMGetIntrinsicDeclaration(cg->mod,
+        LLVMLookupIntrinsicID(pop_name, strlen(pop_name)), &packed, 1);
+      LLVMValueRef count = LLVMBuildCall2(cg->builder, LLVMGlobalGetValueType(pop),
+        pop, &packed_mask, 1, "compact.memory.count");
+      i64 bound = codegen_pointer_type(cg, call->call.args[0]).array_length;
+      if (bound > 0 && (u64)bound < lanes) {
+        // A dense prefix of popcount(mask) elements is accessed, not the
+        // original active lane positions. Validate before the first access.
+        LLVMValueRef invalid = LLVMBuildICmp(cg->builder, LLVMIntUGT, count,
+          LLVMConstInt(packed, (u64)bound, false), "compact.memory.invalid");
+        codegen_index_guard(cg, LLVMBuildSelect(cg->builder, invalid,
+          LLVMConstInt(cg->i64, (u64)bound, false), LLVMConstNull(cg->i64),
+          "compact.memory.checked"), (u64)bound);
+      }
+      const char* intrinsic = compress ? "llvm.masked.compressstore" : "llvm.masked.expandload";
+      LLVMValueRef fn = LLVMGetIntrinsicDeclaration(cg->mod,
+        LLVMLookupIntrinsicID(intrinsic, strlen(intrinsic)), &vec, 1);
+      LLVMValueRef args[3];
+      if (compress) { args[0] = value; args[1] = ptr; args[2] = bits; }
+      else { args[0] = ptr; args[1] = bits; args[2] = value; }
+      access = LLVMBuildCall2(cg->builder, LLVMGlobalGetValueType(fn), fn,
+        args, 3, compress ? "" : "vector.expand.load");
+      unsigned align = LLVMGetEnumAttributeKindForName("align", 5);
+      LLVMAddCallSiteAttribute(access, compress ? 2 : 1,
+        LLVMCreateEnumAttribute(cg->context, align, 1));
+      if (!compress) return access;
+      LLVMTypeRef usize_type = codegen_type(cg, TYPE_USIZE);
+      if (lanes == LLVMGetIntTypeWidth(usize_type)) return count;
+      return lanes < LLVMGetIntTypeWidth(usize_type)
+        ? LLVMBuildZExt(cg->builder, count, usize_type, "compress.store.count")
+        : LLVMBuildTrunc(cg->builder, count, usize_type, "compress.store.count");
+    }
+    b8 store = call->call.signature->function.return_type == TYPE_VOID;
+    b8 masked_indexed = strcmp(call->call.callee, "vector_gather_masked") == 0 ||
+                        strcmp(call->call.callee, "vector_scatter_masked") == 0;
+    if (masked_indexed || strcmp(call->call.callee, "vector_gather") == 0 ||
+        strcmp(call->call.callee, "vector_scatter") == 0) {
+      unsigned lanes = type_vector_lanes(type);
+      LLVMTypeRef vec = codegen_type(cg, type);
+      LLVMTypeRef element = codegen_type(cg, type_vector_element(type));
+      enum TypeKind index_type = infer_expr_type(cg, call->call.args[1]);
+      enum TypeKind index_element = type_vector_element(index_type);
+      LLVMValueRef indices = codegen_expr(cg, call->call.args[1], index_type);
+      // All arguments are evaluated in source order before any indexed access.
+      LLVMValueRef value = store ? codegen_expr(cg, call->call.args[2], type) : NULL;
+      LLVMTypeRef bits_type = LLVMVectorType(cg->i1, lanes);
+      LLVMValueRef bits = LLVMConstAllOnes(bits_type);
+      if (masked_indexed) {
+        LLVMValueRef mask = codegen_expr(cg, call->call.args[store ? 3 : 2], type_mask(lanes));
+        bits = LLVMBuildTrunc(cg->builder, mask, bits_type, "indexed.memory.mask");
+      }
+      LLVMTypeRef wide_type = LLVMVectorType(cg->i64, lanes);
+      if (type_width(index_element) < 64)
+        indices = type_is_signed(index_element)
+          ? LLVMBuildSExt(cg->builder, indices, wide_type, "indexed.memory.signed")
+          : LLVMBuildZExt(cg->builder, indices, wide_type, "indexed.memory.unsigned");
+      // Reject negative and unrepresentable offsets even for raw pointers.
+      // Sign-extended negatives fail the unsigned comparison. Known bounds
+      // are checked for every active lane before a gather or the first scatter store.
+      u64 stride = LLVMABISizeOfType(cg->target_data, element);
+      u64 limit = (u64)PTRDIFF_MAX / stride;
+      i64 bound = codegen_pointer_type(cg, call->call.args[0]).array_length;
+      if (bound > 0 && (u64)bound < limit) limit = (u64)bound;
+      LLVMValueRef limits[64];
+      for (unsigned i = 0; i < lanes; i++) limits[i] = LLVMConstInt(cg->i64, limit, false);
+      LLVMValueRef invalid_lanes = LLVMBuildICmp(cg->builder, LLVMIntUGE, indices,
+        LLVMConstVector(limits, lanes), "indexed.memory.invalid.lanes");
+      if (masked_indexed)
+        invalid_lanes = LLVMBuildAnd(cg->builder, invalid_lanes, bits, "indexed.memory.active.invalid");
+      LLVMTypeRef packed = LLVMIntTypeInContext(cg->context, lanes);
+      LLVMValueRef invalid = LLVMBuildICmp(cg->builder, LLVMIntNE,
+        LLVMBuildBitCast(cg->builder, invalid_lanes, packed, "indexed.memory.packed"),
+        LLVMConstNull(packed), "indexed.memory.invalid");
+      codegen_index_guard(cg, LLVMBuildSelect(cg->builder, invalid,
+        LLVMConstInt(cg->i64, limit, false), LLVMConstNull(cg->i64),
+        "indexed.memory.checked"), limit);
+      if (store) {
+        // Deliberately ordered stores: for duplicate indices the highest
+        // numbered lane wins. Do not promise unordered hardware scatter.
+        LLVMValueRef last = NULL;
+        for (unsigned i = 0; i < lanes; i++) {
+          LLVMValueRef lane = LLVMConstInt(cg->i32, i, false);
+          LLVMBasicBlockRef next = NULL;
+          if (masked_indexed) {
+            LLVMValueRef fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(cg->builder));
+            LLVMBasicBlockRef active = LLVMAppendBasicBlockInContext(cg->context, fn, "scatter.active");
+            next = LLVMAppendBasicBlockInContext(cg->context, fn, "scatter.next");
+            LLVMValueRef enabled = LLVMBuildExtractElement(cg->builder, bits, lane, "scatter.enabled");
+            LLVMBuildCondBr(cg->builder, enabled, active, next);
+            LLVMPositionBuilderAtEnd(cg->builder, active);
+          }
+          LLVMValueRef index = LLVMBuildExtractElement(cg->builder, indices, lane, "scatter.index");
+          LLVMValueRef dest = LLVMBuildGEP2(cg->builder, element, ptr, &index, 1, "scatter.address");
+          LLVMValueRef scalar = LLVMBuildExtractElement(cg->builder, value, lane, "scatter.value");
+          last = LLVMBuildStore(cg->builder, scalar, dest);
+          LLVMSetAlignment(last, 1);
+          if (masked_indexed) {
+            LLVMBuildBr(cg->builder, next);
+            LLVMPositionBuilderAtEnd(cg->builder, next);
+          }
+        }
+        return masked_indexed ? NULL : last; // void statement; conditional stores produce no SSA result
+      }
+      // Do not form offsets from arbitrary inactive indices. Non-inbounds
+      // GEP permits a null base with an empty mask; no load then occurs.
+      if (masked_indexed)
+        indices = LLVMBuildSelect(cg->builder, bits, indices, LLVMConstNull(wide_type), "gather.active.indices");
+      // A vector of scalar element pointers, not a vector-sized GEP stride.
+      LLVMValueRef pointers = LLVMBuildGEP2(cg->builder, element, ptr, &indices, 1, "gather.addresses");
+      const char* intrinsic = "llvm.masked.gather";
+      LLVMTypeRef overloads[] = {vec, LLVMTypeOf(pointers)};
+      LLVMValueRef fn = LLVMGetIntrinsicDeclaration(cg->mod,
+        LLVMLookupIntrinsicID(intrinsic, strlen(intrinsic)), overloads, 2);
+      LLVMValueRef args[4]; unsigned n = 0;
+      args[n++] = pointers;
+      if (LLVMCountParams(fn) == 4) args[n++] = LLVMConstInt(cg->i32, 1, false);
+      args[n++] = bits;
+      args[n++] = LLVMConstNull(vec);
+      LLVMValueRef gathered = LLVMBuildCall2(cg->builder, LLVMGlobalGetValueType(fn),
+        fn, args, n, "vector.gather");
+      if (LLVMCountParams(fn) == 3) {
+        unsigned align = LLVMGetEnumAttributeKindForName("align", 5);
+        LLVMAddCallSiteAttribute(gathered, 1,
+          LLVMCreateEnumAttribute(cg->context, align, 1));
+      }
+      return gathered;
+    }
+    if (strcmp(call->call.callee, "vector_load_masked") == 0 ||
+        strcmp(call->call.callee, "vector_store_masked") == 0) {
+      unsigned lanes = type_vector_lanes(type);
+      LLVMTypeRef vec = codegen_type(cg, type);
+      LLVMValueRef value = store ? codegen_expr(cg, call->call.args[1], type) : LLVMConstNull(vec);
+      LLVMValueRef mask = codegen_expr(cg, call->call.args[store ? 2 : 1], type_mask(lanes));
+      LLVMValueRef bits = LLVMBuildTrunc(cg->builder, mask, LLVMVectorType(cg->i1, lanes), "masked.memory.bits");
+      // Check every active lane of a known bounded array before any memory access.
+      // Raw pointers and unsized arrays retain their existing caller guarantees.
+      i64 bound = codegen_pointer_type(cg, call->call.args[0]).array_length;
+      if (bound > 0 && (u64)bound < lanes) {
+        LLVMValueRef outside[64];
+        for (unsigned i = 0; i < lanes; i++)
+          outside[i] = LLVMConstInt(cg->i1, i >= (u64)bound, false);
+        LLVMValueRef invalid_bits = LLVMBuildAnd(cg->builder, bits,
+          LLVMConstVector(outside, lanes), "masked.memory.outside");
+        LLVMTypeRef packed = LLVMIntTypeInContext(cg->context, lanes);
+        LLVMValueRef invalid = LLVMBuildICmp(cg->builder, LLVMIntNE,
+          LLVMBuildBitCast(cg->builder, invalid_bits, packed, "masked.memory.packed"),
+          LLVMConstNull(packed), "masked.memory.invalid");
+        // The bound itself is a representative invalid lane for diagnostics.
+        codegen_index_guard(cg, LLVMBuildSelect(cg->builder, invalid,
+          LLVMConstInt(cg->i64, (u64)bound, false), LLVMConstNull(cg->i64),
+          "masked.memory.checked"), (u64)bound);
+      }
+      // LLVM masked memory intrinsics guarantee that inactive lanes do not
+      // access memory. Older LLVM versions encode alignment as an immediate;
+      // newer versions encode it as an attribute on the pointer argument.
+      const char* intrinsic = store ? "llvm.masked.store" : "llvm.masked.load";
+      LLVMTypeRef overloads[] = {vec, LLVMTypeOf(ptr)};
+      LLVMValueRef fn = LLVMGetIntrinsicDeclaration(cg->mod,
+        LLVMLookupIntrinsicID(intrinsic, strlen(intrinsic)), overloads, 2);
+      LLVMTypeRef signature = LLVMGlobalGetValueType(fn);
+      LLVMValueRef args[4]; unsigned n = 0;
+      if (store) args[n++] = value;
+      args[n++] = ptr;
+      if (LLVMCountParams(fn) == 4) args[n++] = LLVMConstInt(cg->i32, 1, false);
+      args[n++] = bits;
+      if (!store) args[n++] = value;
+      access = LLVMBuildCall2(cg->builder, signature, fn, args, n,
+        store ? "" : "vector.masked.load");
+      if (LLVMCountParams(fn) == 3) {
+        unsigned align = LLVMGetEnumAttributeKindForName("align", 5);
+        LLVMAddCallSiteAttribute(access, store ? 2 : 1,
+          LLVMCreateEnumAttribute(cg->context, align, 1));
+      }
+      return access;
+    }
+    if (store) {
       LLVMValueRef value = codegen_expr(cg, call->call.args[1], type);
       access = LLVMBuildStore(cg->builder, value, ptr);
     } else {
@@ -2351,6 +4357,47 @@ internal LLVMValueRef codegen_call(struct Codegen* cg, struct Ast* call) {
       indices[i] = LLVMConstInt(cg->i32, call->call.args[sources + i]->comptime.bits, false);
     return LLVMBuildShuffleVector(cg->builder, first, second, LLVMConstVector(indices, lanes), "vector.shuffle");
   }
+  if (call->call.tail_mask) {
+    enum TypeKind result = call->call.signature->function.return_type;
+    unsigned lanes = type_vector_lanes(result);
+    LLVMTypeRef count_type = codegen_type(cg, TYPE_USIZE);
+    LLVMTypeRef count_vector = LLVMVectorType(count_type, lanes);
+    LLVMValueRef remaining = codegen_expr(cg, call->call.args[1], TYPE_USIZE);
+    LLVMValueRef counts = codegen_geometry_splat(cg, count_vector, lanes, remaining);
+    LLVMValueRef indices[64];
+    for (unsigned i = 0; i < lanes; i++) indices[i] = LLVMConstInt(count_type, i, false);
+    LLVMValueRef bits = LLVMBuildICmp(cg->builder, LLVMIntULT,
+      LLVMConstVector(indices, lanes), counts, "tail.mask.bits");
+    return LLVMBuildZExt(cg->builder, bits, codegen_type(cg, result), "tail.mask");
+  }
+  if (call->call.vector_compaction) {
+    enum TypeKind type = call->call.signature->function.return_type;
+    unsigned lanes = type_vector_lanes(type);
+    LLVMTypeRef vec = codegen_type(cg, type);
+    LLVMValueRef input = codegen_expr(cg, call->call.args[0], type);
+    LLVMValueRef mask = codegen_expr(cg, call->call.args[1], type_mask(lanes));
+    LLVMValueRef bits = LLVMBuildTrunc(cg->builder, mask, LLVMVectorType(cg->i1, lanes), "compaction.mask");
+    LLVMValueRef result = LLVMConstNull(vec);
+    LLVMValueRef pos = LLVMConstInt(cg->i32, 0, false);
+    // At iteration i, pos <= i < lanes, so every dynamic index is valid,
+    // including when the mask is all true. No stack buffer or memory access.
+    for (unsigned i = 0; i < lanes; i++) {
+      LLVMValueRef lane = LLVMConstInt(cg->i32, i, false);
+      LLVMValueRef active = LLVMBuildExtractElement(cg->builder, bits, lane, "compaction.active");
+      if (call->call.vector_compaction == 1) {
+        LLVMValueRef value = LLVMBuildExtractElement(cg->builder, input, lane, "compress.value");
+        LLVMValueRef next = LLVMBuildInsertElement(cg->builder, result, value, pos, "compress.insert");
+        result = LLVMBuildSelect(cg->builder, active, next, result, "compress.select");
+      } else {
+        LLVMValueRef value = LLVMBuildExtractElement(cg->builder, input, pos, "expand.value");
+        LLVMValueRef zero = LLVMConstNull(LLVMGetElementType(vec));
+        value = LLVMBuildSelect(cg->builder, active, value, zero, "expand.select");
+        result = LLVMBuildInsertElement(cg->builder, result, value, lane, "expand.insert");
+      }
+      pos = LLVMBuildAdd(cg->builder, pos, LLVMBuildZExt(cg->builder, active, cg->i32, "compaction.step"), "compaction.position");
+    }
+    return result;
+  }
   if (call->call.vector_select) {
     enum TypeKind type = call->call.signature->function.return_type;
     unsigned lanes = type_vector_lanes(type);
@@ -2367,7 +4414,7 @@ internal LLVMValueRef codegen_call(struct Codegen* cg, struct Ast* call) {
     target = codegen_expr(cg, call->call.indirect, call->call.callback_type);
     fn_type = codegen_signature(cg, sig);
   } else {
-    struct Function* fn = functions_find(cg, call->call.callee);
+    struct Function* fn = functions_find(cg, sig->function_link_name ? sig->function_link_name : call->call.callee);
     target = fn->llvm_fn;
     fn_type = fn->llvm_type;
   }
@@ -2376,7 +4423,8 @@ internal LLVMValueRef codegen_call(struct Codegen* cg, struct Ast* call) {
   struct CompilerArenaMark mark = compiler_arena_mark(cg->scratch);
   LLVMValueRef* args = count <= 32 ? small_args :
     backend_alloc(cg->scratch, (size_t)count, sizeof(*args), FALSE);
-  for (int i = 0; i < count; i++) {
+  for (int step = 0; step < count; step++) {
+    int i = call->call.reverse_operator ? count - 1 - step : step;
     struct Parameter* param = &sig->function.parameters[i];
     if (param->array_length) {
       args[i] = codegen_pointer_expr(cg, call->call.args[i]);
@@ -2430,6 +4478,27 @@ internal LLVMValueRef codegen_storage_constant(struct Codegen* cg, struct Ast* v
       return locals_find(cg, value->unary.operand->name)->alloca;
     return LLVMConstNull(LLVMPointerTypeInContext(cg->context, 0));
   }
+  if (shape > 0) {
+    b8 pointers = shape_is_pointer_array(shape);
+    i64 child = shape_deref(shape);
+    LLVMTypeRef element = pointers ? LLVMPointerTypeInContext(cg->context, 0) : def ? def->llvm_type : codegen_type(cg, type);
+    if (child > 0) element = codegen_shaped_array(element, child);
+    shape = shape_array_count(shape);
+    LLVMTypeRef array = LLVMArrayType2(element, (u64)shape);
+    LLVMValueRef fill = value->kind == AST_ARRAY_LITERAL ? NULL :
+      codegen_storage_constant(cg, value, type, def, child);
+    if (fill && LLVMIsNull(fill)) return LLVMConstNull(array);
+    if ((u64)shape > SIZE_MAX / sizeof(LLVMValueRef)) {
+      fprintf(stderr, "constant inline array initializer exceeds compiler addressable range\n"); exit(1);
+    }
+    struct CompilerArenaMark mark = compiler_arena_mark(cg->scratch);
+    LLVMValueRef* elements = backend_alloc(cg->scratch, (size_t)shape, sizeof(*elements), FALSE);
+    for (i64 i = 0; i < shape; i++) elements[i] = fill ? fill :
+      codegen_storage_constant(cg, value->struct_literal.values[i], type, def, child);
+    LLVMValueRef result = LLVMConstArray2(element, elements, (u64)shape);
+    compiler_arena_rewind(cg->scratch, mark);
+    return result;
+  }
   if (def) {
     if (def->definition->is_union) {
       struct StructField* field = &def->definition->fields[0];
@@ -2441,15 +4510,19 @@ internal LLVMValueRef codegen_storage_constant(struct Codegen* cg, struct Ast* v
     }
     int count = def->definition->field_count;
     struct CompilerArenaMark mark = compiler_arena_mark(cg->scratch);
-    LLVMValueRef* members = backend_alloc(cg->scratch, (size_t)count, sizeof(*members), FALSE);
+    unsigned physical_count = LLVMCountStructElementTypes(def->llvm_type);
+    LLVMValueRef* members = backend_alloc(cg->scratch, physical_count, sizeof(*members), FALSE);
+    if (physical_count != (unsigned)count)
+      for (unsigned i = 0; i < physical_count; i++)
+        members[i] = LLVMConstNull(LLVMStructGetTypeAtIndex(def->llvm_type, i));
     for (int i = 0; i < count; i++) {
       struct StructField* field = &def->definition->fields[i];
       struct CodegenStruct* nested = field->type == TYPE_STRUCT
         ? structs_resolve(cg, field->struct_name, field->struct_tagged) : NULL;
-      members[i] = codegen_storage_constant(cg, value->struct_literal.values[i],
-        field->type, nested, shape_pointer(field->is_pointer));
+      members[codegen_field_index(def->definition, (unsigned)i)] = codegen_storage_constant(cg, value->struct_literal.values[i],
+        field->type, nested, field->array_length ? field->array_length : shape_pointer(field->is_pointer));
     }
-    LLVMValueRef constant = LLVMConstNamedStruct(def->llvm_type, members, (unsigned)count);
+    LLVMValueRef constant = LLVMConstNamedStruct(def->llvm_type, members, physical_count);
     compiler_arena_rewind(cg->scratch, mark);
     return constant;
   }
@@ -2503,24 +4576,28 @@ internal void codegen_persistent(struct Codegen* cg, struct Ast* stmt) {
     if (type == TYPE_STRUCT)
       def = structs_resolve(cg, stmt->array_decl.struct_name, stmt->array_decl.tagged);
   }
-  LLVMTypeRef element = shape_is_pointer(shape) ? LLVMPointerTypeInContext(cg->context, 0)
+  b8 pointers = shape_is_pointer_array(shape);
+  i64 count = shape_array_count(shape);
+  LLVMTypeRef element = (shape_is_pointer(shape) || pointers) ? LLVMPointerTypeInContext(cg->context, 0)
     : def ? def->llvm_type : codegen_type(cg, type);
-  LLVMTypeRef storage_type = shape > 0 ? LLVMArrayType2(element, (u64)shape) : element;
+  LLVMTypeRef storage_type = shape > 0 ? codegen_shaped_array(element, shape) : element;
   LLVMValueRef initializer;
-  if (shape > 0) {
+  if (shape_is_multi_array(shape)) {
+    initializer = codegen_storage_constant(cg, value, type, def, shape);
+  } else if (shape > 0) {
     b8 literal = value && value->kind == AST_ARRAY_LITERAL;
-    LLVMValueRef fill = value && !literal ? codegen_storage_constant(cg, value, type, def, 0) : NULL;
+    LLVMValueRef fill = value && !literal ? codegen_storage_constant(cg, value, type, def, pointers ? ARRAY_RAW_POINTER : 0) : NULL;
     if (fill && LLVMIsNull(fill)) {
       initializer = LLVMConstNull(storage_type);
     } else {
-      if ((u64)shape > SIZE_MAX / sizeof(LLVMValueRef)) {
+      if ((u64)count > SIZE_MAX / sizeof(LLVMValueRef)) {
         fprintf(stderr, "constant array initializer exceeds compiler addressable range\n"); exit(1);
       }
       struct CompilerArenaMark mark = compiler_arena_mark(cg->scratch);
-      LLVMValueRef* values = backend_alloc(cg->scratch, (size_t)shape, sizeof(*values), FALSE);
-      for (i64 i = 0; i < shape; i++)
-        values[i] = fill ? fill : codegen_storage_constant(cg, (literal ? value->struct_literal.values[i] : stmt->array_decl.values[i]), type, def, 0);
-      initializer = LLVMConstArray2(element, values, (u64)shape);
+      LLVMValueRef* values = backend_alloc(cg->scratch, (size_t)count, sizeof(*values), FALSE);
+      for (i64 i = 0; i < count; i++)
+        values[i] = fill ? fill : codegen_storage_constant(cg, (literal ? value->struct_literal.values[i] : stmt->array_decl.values[i]), type, def, pointers ? ARRAY_RAW_POINTER : 0);
+      initializer = LLVMConstArray2(element, values, (u64)count);
       compiler_arena_rewind(cg->scratch, mark);
     }
   } else {
@@ -2601,9 +4678,24 @@ internal void codegen_stmt(struct Codegen* cg, struct Ast* stmt) {
   LLVMSetCurrentDebugLocation2(cg->builder, previous);
 }
 
+// Emit a cleanup edge without mutating the lexical registration stack. Other
+// CFG paths still need the same registrations. No runtime stack is required.
+internal void codegen_emit_defers(struct Codegen* cg, struct CodegenDefer* stop) {
+  size_t old_visible = cg->cleanup_visible_plus_one;
+  LLVMMetadataRef old_scope = cg->debug.scope;
+  for (struct CodegenDefer* d = cg->defers; d != stop; d = d->previous) {
+    cg->cleanup_visible_plus_one = (size_t)d->visible_count + 1;
+    cg->debug.scope = d->debug_scope;
+    codegen_stmt(cg, d->action);
+  }
+  cg->debug.scope = old_scope;
+  cg->cleanup_visible_plus_one = old_visible;
+}
+
 // Each block has a local symbol scope. The storage instructions remain in
 // their LLVM basic blocks, but local names are invisible outside the block.
 internal void codegen_block(struct Codegen* cg, struct Ast* block) {
+  struct CodegenDefer* cleanup_stop = cg->defers;
   int previous_count = cg->locals_count;
   int previous_scope_start = cg->scope_start;
   cg->scope_start = previous_count;
@@ -2620,6 +4712,9 @@ internal void codegen_block(struct Codegen* cg, struct Ast* block) {
     codegen_stmt(cg, block->block.statements[i]);
   }
 
+  if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(cg->builder)))
+    codegen_emit_defers(cg, cleanup_stop);
+  cg->defers = cleanup_stop;
   locals_restore(cg, previous_count);
   cg->scope_start = previous_scope_start;
   if (cg->debug.builder) {
@@ -2631,6 +4726,7 @@ internal void codegen_block(struct Codegen* cg, struct Ast* block) {
 // A bare if/while body also has its own lexical scope. Braced bodies already
 // handle their own scope; an extra boundary here is harmless and consistent.
 internal void codegen_scoped_stmt(struct Codegen* cg, struct Ast* stmt) {
+  struct CodegenDefer* cleanup_stop = cg->defers;
   int previous_count = cg->locals_count;
   int previous_scope_start = cg->scope_start;
   cg->scope_start = previous_count;
@@ -2642,6 +4738,9 @@ internal void codegen_scoped_stmt(struct Codegen* cg, struct Ast* stmt) {
 
   codegen_stmt(cg, stmt);
 
+  if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(cg->builder)))
+    codegen_emit_defers(cg, cleanup_stop);
+  cg->defers = cleanup_stop;
   locals_restore(cg, previous_count);
   cg->scope_start = previous_scope_start;
   if (cg->debug.builder) {
@@ -2654,9 +4753,16 @@ internal void codegen_scoped_stmt(struct Codegen* cg, struct Ast* stmt) {
 // broadcast it in a loop. Do not unroll large arrays into thousands of stores.
 internal void codegen_array_value(struct Codegen* cg, LLVMValueRef dest,
     enum TypeKind type, const char* struct_name, i64 length, struct Ast* expr) {
-  LLVMTypeRef element = codegen_declared_type(cg, type, struct_name, TRUE);
-  if (expr->kind == AST_CALL && expr->call.signature->function.return_shape > 0) {
+  b8 pointers = shape_is_pointer_array(length);
+  i64 count = shape_array_count(length);
+  LLVMTypeRef element = pointers ? LLVMPointerTypeInContext(cg->context, 0)
+    : codegen_declared_type(cg, type, struct_name, TRUE);
+  if (!pointers && expr->kind == AST_CALL && expr->call.signature->function.return_shape > 0) {
     LLVMBuildStore(cg->builder, codegen_call(cg, expr), dest);
+    return;
+  }
+  if ((pointers || shape_is_multi_array(length)) && expr->kind == AST_ARRAY_LITERAL) {
+    LLVMBuildStore(cg->builder, codegen_inline_array(cg, type, struct_name, length, expr), dest);
     return;
   }
   if (expr->kind == AST_ARRAY_LITERAL) {
@@ -2664,19 +4770,28 @@ internal void codegen_array_value(struct Codegen* cg, LLVMValueRef dest,
     LLVMValueRef* values = backend_alloc(cg->scratch, (size_t)length, sizeof(*values), FALSE);
     struct CodegenStruct* def = type == TYPE_STRUCT ? structs_find(cg, struct_name) : NULL;
     for (i64 i = 0; i < length; i++) values[i] = codegen_storage_constant(cg, expr->struct_literal.values[i], type, def, 0);
-    LLVMBuildStore(cg->builder, LLVMConstArray2(element, values, (u64)length), dest);
+    LLVMBuildStore(cg->builder, LLVMConstArray2(element, values, (u64)count), dest);
     compiler_arena_rewind(cg->scratch, mark);
     return;
   }
   if (expr->kind == AST_IDENT) {
     struct Local* source = locals_find(cg, expr->name);
-    if (source && source->array_length) {
-      LLVMValueRef bytes = LLVMSizeOf(LLVMArrayType2(element, (u64)length));
+    if (source && source->array_length && (!pointers || shape_is_pointer_array(source->array_length))) {
+      LLVMValueRef bytes = LLVMSizeOf(codegen_shaped_array(element, length));
       LLVMBuildMemMove(cg->builder, dest, 1, codegen_array_base(cg, source), 1, bytes);
       return;
     }
   }
-  LLVMValueRef value = type == TYPE_STRUCT
+  if (expr->kind == AST_FIELD || expr->kind == AST_INDEX) {
+    struct PlaceType source = codegen_place_type(cg, expr);
+    if (source.array_length > 0 && (!pointers || shape_is_pointer_array(source.array_length))) {
+      LLVMValueRef bytes = LLVMSizeOf(codegen_shaped_array(element, length));
+      LLVMBuildMemMove(cg->builder, dest, 1, codegen_pointer_expr(cg, expr), 1, bytes);
+      return;
+    }
+  }
+  count = shape_array_total(length);
+  LLVMValueRef value = pointers ? codegen_pointer_expr(cg, expr) : type == TYPE_STRUCT
     ? codegen_struct_expr(cg, expr, struct_name) : codegen_expr(cg, expr, type);
   LLVMBasicBlockRef entry = LLVMGetInsertBlock(cg->builder);
   LLVMValueRef fn = LLVMGetBasicBlockParent(entry);
@@ -2691,7 +4806,100 @@ internal void codegen_array_value(struct Codegen* cg, LLVMValueRef dest,
   LLVMBuildStore(cg->builder, value, address);
   LLVMValueRef next = LLVMBuildAdd(cg->builder, index, LLVMConstInt(cg->i64, 1, false), "fill.next");
   LLVMValueRef done = LLVMBuildICmp(cg->builder, LLVMIntEQ, next,
-    LLVMConstInt(cg->i64, (u64)length, false), "fill.done");
+    LLVMConstInt(cg->i64, (u64)count, false), "fill.done");
+  LLVMBuildCondBr(cg->builder, done, end, loop);
+  LLVMAddIncoming(index, &next, &loop, 1);
+  LLVMPositionBuilderAtEnd(cg->builder, end);
+}
+
+// Gather a logical record from either split representation, using the
+// caller's bounded loop index (no redundant dynamic bounds checks).
+internal LLVMValueRef codegen_split_read(struct Codegen* cg, struct CodegenStruct* storage,
+    struct CodegenStruct* record, LLVMValueRef base, LLVMValueRef index) {
+  struct CodegenStruct* columns = storage;
+  LLVMValueRef lane = index;
+  if (struct_is_native_aosoa(storage->definition) || struct_is_component_aosoa(storage->definition)) {
+    columns = structs_find(cg, storage->definition->fields[0].struct_name);
+    base = codegen_aosoa_block(cg, storage, columns, base, index, &lane);
+  }
+  return codegen_record_gather(cg, columns, record, base, lane);
+}
+
+// Initialize a split layout from an AoS array, another split layout, or a
+// single evaluated record. Emit a bounded loop rather than unrolled IR.
+internal void codegen_soa_initialize(struct Codegen* cg, struct CodegenStruct* storage,
+    LLVMValueRef dest, struct Ast* init, u8 mode) {
+  b8 components = struct_is_component_aosoa(storage->definition);
+  b8 blocked = struct_is_native_aosoa(storage->definition) || components;
+  const char* name = components ? component_aosoa_record_tag(storage->definition)
+    : blocked ? aosoa_record_tag(storage->definition) : soa_record_tag(storage->definition);
+  struct CodegenStruct* record = structs_find(cg, name);
+  i64 length = blocked ? storage->definition->aosoa_count : storage->definition->fields[0].array_length;
+  struct CodegenStruct* columns = blocked ? structs_find(cg, storage->definition->fields[0].struct_name) : storage;
+  LLVMValueRef source = NULL, value = NULL;
+  struct CodegenStruct* source_layout = NULL;
+  if (mode == SPLIT_INIT_LAYOUT) {
+    struct Local* local = locals_find(cg, init->name);
+    source_layout = structs_find(cg, local->struct_name);
+    source = codegen_array_base(cg, local);
+  } else if (mode == SPLIT_INIT_ARRAY) {
+    if (init->kind == AST_IDENT) source = codegen_array_base(cg, locals_find(cg, init->name));
+    else {
+      // Folded constant arrays need backing storage for indexed loads.
+      source = codegen_local_alloca(cg, LLVMArrayType2(record->llvm_type, (u64)length), "soa.source", 0);
+      codegen_array_value(cg, source, TYPE_STRUCT, name, length, init);
+    }
+  } else value = codegen_struct_expr(cg, init, name);
+  // The final physical block may contain unused lanes. They start at zero;
+  // the bounded scatter below writes only logical records.
+  if (blocked) LLVMBuildStore(cg->builder, LLVMConstNull(storage->llvm_type), dest);
+  LLVMBasicBlockRef entry = LLVMGetInsertBlock(cg->builder);
+  LLVMValueRef fn = LLVMGetBasicBlockParent(entry);
+  LLVMBasicBlockRef loop = LLVMAppendBasicBlockInContext(cg->context, fn, "soa.init");
+  LLVMBasicBlockRef end = LLVMAppendBasicBlockInContext(cg->context, fn, "soa.init.end");
+  LLVMBuildBr(cg->builder, loop);
+  LLVMPositionBuilderAtEnd(cg->builder, loop);
+  LLVMValueRef index = LLVMBuildPhi(cg->builder, cg->i64, "soa.init.index");
+  LLVMValueRef zero = LLVMConstInt(cg->i64, 0, false);
+  LLVMAddIncoming(index, &zero, &entry, 1);
+  if (mode == SPLIT_INIT_LAYOUT) {
+    value = codegen_split_read(cg, source_layout, record, source, index);
+  } else if (mode == SPLIT_INIT_ARRAY) {
+    LLVMValueRef item = LLVMBuildGEP2(cg->builder, record->llvm_type, source, &index, 1, "soa.source.item");
+    value = LLVMBuildLoad2(cg->builder, record->llvm_type, item, "soa.source.record");
+  }
+  LLVMValueRef block_base = dest, lane = index;
+  if (blocked) block_base = codegen_aosoa_block(cg, storage, columns, dest, index, &lane);
+  codegen_record_scatter(cg, columns, record, block_base, lane, value);
+  LLVMValueRef next = LLVMBuildAdd(cg->builder, index, LLVMConstInt(cg->i64, 1, false), "soa.init.next");
+  LLVMValueRef done = LLVMBuildICmp(cg->builder, LLVMIntEQ, next,
+    LLVMConstInt(cg->i64, (u64)length, false), "soa.init.done");
+  LLVMBuildCondBr(cg->builder, done, end, loop);
+  LLVMAddIncoming(index, &next, &loop, 1);
+  LLVMPositionBuilderAtEnd(cg->builder, end);
+}
+
+// Gather a fixed SoA collection into independent, contiguous AoS records.
+internal void codegen_soa_to_aos(struct Codegen* cg, LLVMValueRef dest,
+    struct CodegenStruct* record, i64 length, struct Ast* init) {
+  struct Local* source = locals_find(cg, init->name);
+  struct CodegenStruct* storage = structs_find(cg, source->struct_name);
+  LLVMValueRef base = codegen_array_base(cg, source);
+  LLVMBasicBlockRef entry = LLVMGetInsertBlock(cg->builder);
+  LLVMValueRef fn = LLVMGetBasicBlockParent(entry);
+  LLVMBasicBlockRef loop = LLVMAppendBasicBlockInContext(cg->context, fn, "soa.gather");
+  LLVMBasicBlockRef end = LLVMAppendBasicBlockInContext(cg->context, fn, "soa.gather.end");
+  LLVMBuildBr(cg->builder, loop);
+  LLVMPositionBuilderAtEnd(cg->builder, loop);
+  LLVMValueRef index = LLVMBuildPhi(cg->builder, cg->i64, "soa.gather.index");
+  LLVMValueRef zero = LLVMConstInt(cg->i64, 0, false);
+  LLVMAddIncoming(index, &zero, &entry, 1);
+  LLVMValueRef value = codegen_split_read(cg, storage, record, base, index);
+  LLVMValueRef item = LLVMBuildGEP2(cg->builder, record->llvm_type, dest, &index, 1, "soa.gather.item");
+  LLVMBuildStore(cg->builder, value, item);
+  LLVMValueRef next = LLVMBuildAdd(cg->builder, index, LLVMConstInt(cg->i64, 1, false), "soa.gather.next");
+  LLVMValueRef done = LLVMBuildICmp(cg->builder, LLVMIntEQ, next,
+    LLVMConstInt(cg->i64, (u64)length, false), "soa.gather.done");
   LLVMBuildCondBr(cg->builder, done, end, loop);
   LLVMAddIncoming(index, &next, &loop, 1);
   LLVMPositionBuilderAtEnd(cg->builder, end);
@@ -2705,8 +4913,7 @@ internal LLVMMetadataRef codegen_loop_property(struct Codegen* cg, const char* n
   return LLVMMDNodeInContext2(cg->context, operands, type ? 2 : 1);
 }
 
-internal void codegen_loop_backedge(struct Codegen* cg, struct Ast* loop, LLVMBasicBlockRef target) {
-  LLVMValueRef branch = LLVMBuildBr(cg->builder, target);
+internal void codegen_loop_metadata(struct Codegen* cg, struct Ast* loop, LLVMValueRef branch) {
   if (!loop->loop_unroll && !loop->loop_vectorize) return;
   LLVMMetadataRef operands[4];
   unsigned count = 1;
@@ -2726,6 +4933,115 @@ internal void codegen_loop_backedge(struct Codegen* cg, struct Ast* loop, LLVMBa
   LLVMSetMetadata(branch, kind, LLVMMetadataAsValue(cg->context, id));
 }
 
+internal void codegen_loop_backedge(struct Codegen* cg, struct Ast* loop, LLVMBasicBlockRef target) {
+  codegen_loop_metadata(cg, loop, LLVMBuildBr(cg->builder, target));
+}
+
+internal LLVMValueRef codegen_switch(struct Codegen* cg, struct Ast* stmt, LLVMTypeRef result_type, const char* result_name) {
+  b8 expression = stmt->kind == AST_SWITCH_EXPR;
+  LLVMValueRef phi = NULL;
+  LLVMValueRef selector = codegen_expr(cg, stmt->switch_stmt.selector, stmt->switch_stmt.type);
+  LLVMValueRef fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(cg->builder));
+  LLVMBasicBlockRef selector_end = LLVMGetInsertBlock(cg->builder);
+  LLVMBasicBlockRef end = LLVMAppendBasicBlockInContext(cg->context, fn, "switch.end");
+  if (expression) {
+    LLVMPositionBuilderAtEnd(cg->builder, end);
+    phi = LLVMBuildPhi(cg->builder, result_type, "switch.value");
+    // Restore the selector's final block (it may itself contain control flow).
+    LLVMPositionBuilderAtEnd(cg->builder, selector_end);
+  }
+  LLVMBasicBlockRef default_block = end;
+  struct Ast* list = stmt->switch_stmt.cases;
+  unsigned count = 0;
+  b8 has_ranges = FALSE;
+  for (int i = 0; i < list->block.count; i++) {
+    struct Ast* arm = list->block.statements[i];
+    if (!arm->switch_case.label_count)
+      default_block = LLVMAppendBasicBlockInContext(cg->context, fn, "switch.default");
+    for (int k = 0; k < arm->switch_case.label_count; k++) {
+      if (arm->switch_case.labels[k].upper) has_ranges = TRUE;
+      else count++;
+    }
+  }
+  // Unnamed enum representations are legal. Exhaustive declared-member
+  // coverage must not turn an unmatched value into undefined behavior.
+  LLVMBasicBlockRef invalid_enum = NULL;
+  if (stmt->switch_stmt.enum_exhaustive && default_block == end) {
+    invalid_enum = LLVMAppendBasicBlockInContext(cg->context, fn, "switch.enum.invalid");
+    default_block = invalid_enum;
+  }
+  // Check intervals with two comparisons each, then use a native switch
+  // for singleton values. No expansion proportional to interval length.
+  LLVMBasicBlockRef range_test = LLVMGetInsertBlock(cg->builder);
+  LLVMBasicBlockRef singleton_dispatch = range_test;
+  if (has_ranges) {
+    singleton_dispatch = LLVMAppendBasicBlockInContext(cg->context, fn, "switch.singletons");
+    LLVMPositionBuilderAtEnd(cg->builder, singleton_dispatch);
+  }
+  LLVMValueRef dispatch = LLVMBuildSwitch(cg->builder, selector, default_block, count);
+  b8 signed_selector = type_is_signed(type_representation(stmt->switch_stmt.type));
+  LLVMBasicBlockRef previous_break = cg->loop_break;
+  struct CodegenDefer* previous_break_cleanup = cg->break_cleanup_stop;
+  if (!expression) { cg->break_cleanup_stop = cg->defers; cg->loop_break = end; }
+  // Keep at most one successor block ready; each body is emitted once.
+  LLVMBasicBlockRef block = list->block.count && list->block.statements[0]->switch_case.label_count
+    ? LLVMAppendBasicBlockInContext(cg->context, fn, "switch.case") : default_block;
+  for (int i = 0; i < list->block.count; i++) {
+    struct Ast* arm = list->block.statements[i];
+    LLVMBasicBlockRef next_block = end;
+    if (i + 1 < list->block.count)
+      next_block = list->block.statements[i + 1]->switch_case.label_count
+        ? LLVMAppendBasicBlockInContext(cg->context, fn, "switch.case") : default_block;
+    if (arm->switch_case.label_count) {
+      for (int k = 0; k < arm->switch_case.label_count; k++) {
+        struct AstSwitchLabel* entry = &arm->switch_case.labels[k];
+        LLVMValueRef lower = LLVMConstInt(LLVMTypeOf(selector), entry->bits, false);
+        if (!entry->upper) {
+          LLVMAddCase(dispatch, lower, block);
+          continue;
+        }
+        LLVMValueRef upper = LLVMConstInt(LLVMTypeOf(selector), entry->upper_bits, false);
+        LLVMBasicBlockRef next = LLVMAppendBasicBlockInContext(cg->context, fn, "switch.range.next");
+        LLVMPositionBuilderAtEnd(cg->builder, range_test);
+        LLVMValueRef ge = LLVMBuildICmp(cg->builder, signed_selector ? LLVMIntSGE : LLVMIntUGE, selector, lower, "switch.range.ge");
+        LLVMValueRef le = LLVMBuildICmp(cg->builder, signed_selector ? LLVMIntSLE : LLVMIntULE, selector, upper, "switch.range.le");
+        LLVMValueRef inside = LLVMBuildAnd(cg->builder, ge, le, "switch.range.inside");
+        LLVMBuildCondBr(cg->builder, inside, block, next);
+        range_test = next;
+      }
+    }
+    LLVMPositionBuilderAtEnd(cg->builder, block);
+    if (expression) {
+      LLVMValueRef value = result_name
+        ? codegen_struct_expr(cg, arm->switch_case.body, result_name)
+        : codegen_expr(cg, arm->switch_case.body, stmt->switch_stmt.result_type);
+      LLVMBasicBlockRef predecessor = LLVMGetInsertBlock(cg->builder);
+      LLVMBuildBr(cg->builder, end);
+      LLVMAddIncoming(phi, &value, &predecessor, 1);
+    } else {
+      codegen_scoped_stmt(cg, arm->switch_case.body);
+      if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(cg->builder)))
+        LLVMBuildBr(cg->builder, arm->switch_case.fallthrough ? next_block : end);
+    }
+    block = next_block;
+  }
+  if (has_ranges) {
+    LLVMPositionBuilderAtEnd(cg->builder, range_test);
+    LLVMBuildBr(cg->builder, singleton_dispatch);
+  }
+  if (invalid_enum) {
+    LLVMPositionBuilderAtEnd(cg->builder, invalid_enum);
+    LLVMValueRef reason = LLVMConstInt(cg->i32, 5, false);
+    LLVMBuildCall2(cg->builder, cg->arithmetic_error_type, cg->arithmetic_error_fn, &reason, 1, "");
+    LLVMBuildUnreachable(cg->builder);
+  }
+  cg->loop_break = previous_break;
+  cg->break_cleanup_stop = previous_break_cleanup;
+  LLVMPositionBuilderAtEnd(cg->builder, end);
+  if (!expression && !LLVMGetFirstUse(LLVMBasicBlockAsValue(end))) LLVMBuildUnreachable(cg->builder);
+  return phi;
+}
+
 internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
   if (stmt->kind == AST_CONST_DECL) { codegen_const_decl(cg, stmt); return; }
   if ((stmt->kind == AST_VAR_DECL || stmt->kind == AST_ARRAY_DECL ||
@@ -2737,9 +5053,9 @@ internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
     case AST_VAR_DECL: {
       enum TypeKind type = stmt->var_decl.type;
       LLVMTypeRef llvm_type = codegen_type(cg, type);
-      LLVMValueRef value = codegen_expr(cg, stmt->var_decl.value, type);
+      LLVMValueRef value = stmt->uninitialized_storage ? NULL : codegen_expr(cg, stmt->var_decl.value, type);
       LLVMValueRef slot = codegen_local_alloca(cg, llvm_type, stmt->var_decl.name, stmt->explicit_alignment);
-      LLVMBuildStore(cg->builder, value, slot);
+      if (value) LLVMBuildStore(cg->builder, value, slot);
       locals_put(cg, stmt->var_decl.name, slot, type);
       if (cg->debug.builder)
         compiler_debug_typed_variable(&cg->debug, cg->builder, slot, stmt->var_decl.name,
@@ -2752,7 +5068,18 @@ internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
       if (!def) { fprintf(stderr, "unknown struct type\n"); exit(1); }
       LLVMValueRef slot = codegen_local_alloca(cg, def->llvm_type, stmt->struct_var.name, stmt->explicit_alignment);
       LLVMValueRef value;
-      if (stmt->struct_var.value) {
+      if (stmt->uninitialized_storage) {
+        value = NULL; // Do not touch the automatic storage, including padding.
+      } else if (struct_is_component_aosoa(def->definition) && stmt->struct_var.value &&
+          stmt->struct_var.split_initializer == SPLIT_INIT_PHYSICAL) {
+        value = codegen_struct_expr(cg, stmt->struct_var.value, def->name);
+      } else if (struct_is_component_aosoa(def->definition) ||
+          struct_is_native_aosoa(def->definition) || struct_is_native_soa(def->definition)) {
+        if (stmt->struct_var.value) {
+          codegen_soa_initialize(cg, def, slot, stmt->struct_var.value, stmt->struct_var.split_initializer);
+          value = NULL;
+        } else value = LLVMConstNull(def->llvm_type);
+      } else if (stmt->struct_var.value) {
         value = codegen_struct_expr(cg, stmt->struct_var.value, def->name);
       } else {
         struct Ast aggregate = {0};
@@ -2761,7 +5088,7 @@ internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
         aggregate.struct_literal.count = stmt->struct_var.value_count;
         value = codegen_struct_expr(cg, &aggregate, def->name);
       }
-      LLVMBuildStore(cg->builder, value, slot);
+      if (value) LLVMBuildStore(cg->builder, value, slot);
       locals_put(cg, stmt->struct_var.name, slot, TYPE_STRUCT);
       locals_at(cg, cg->locals_count - 1)->struct_name = def->name;
       if (cg->debug.builder)
@@ -2777,8 +5104,25 @@ internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
       target.field.field = stmt->field_assign.field;
       target.field.ordinal = stmt->field_assign.ordinal;
       struct PlaceType field = codegen_place_type(cg, &target);
+      if (target.field.ordinal == AST_FIELD_SWIZZLE_ORDINAL) {
+        codegen_swizzle_update(cg, &target, field.type, stmt->field_assign.op, stmt->field_assign.value);
+        break;
+      }
       LLVMValueRef address = codegen_place_address(cg, &target);
-      LLVMValueRef value = shape_is_pointer(field.array_length)
+      if (stmt->field_assign.op != ASSIGN_SET) {
+        if (shape_is_pointer(field.array_length))
+          codegen_pointer_update(cg, address, field.type, field.struct_name, field.array_length, stmt->field_assign.op, stmt->field_assign.value);
+        else if (field.type == TYPE_STRUCT)
+          codegen_struct_update(cg, address, field.struct_name, stmt->field_assign.op, stmt->field_assign.value, stmt->field_assign.custom_update);
+        else if (type_is_vector(field.type))
+          codegen_vector_update(cg, address, field.type, stmt->field_assign.op, stmt->field_assign.value);
+        else
+          codegen_component_update(cg, address, field.type, stmt->field_assign.op, stmt->field_assign.value);
+        break;
+      }
+      LLVMValueRef value = field.array_length > 0
+        ? codegen_inline_array(cg, field.type, field.struct_name, field.array_length, stmt->field_assign.value)
+        : shape_is_pointer(field.array_length)
         ? codegen_pointer_expr(cg, stmt->field_assign.value)
         : field.type == TYPE_STRUCT
         ? codegen_struct_expr(cg, stmt->field_assign.value, field.struct_name)
@@ -2792,22 +5136,27 @@ internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
       struct CodegenStruct* def = element == TYPE_STRUCT
         ? structs_resolve(cg, stmt->array_decl.struct_name, stmt->array_decl.tagged)
         : NULL;
-      LLVMTypeRef element_type = def ? def->llvm_type : codegen_type(cg, element);
+      LLVMTypeRef element_type = shape_is_pointer_array(length) ? LLVMPointerTypeInContext(cg->context, 0)
+        : def ? def->llvm_type : codegen_type(cg, element);
       LLVMValueRef slot;
       if (shape_is_pointer(length)) {
-        LLVMValueRef value = codegen_pointer_expr(cg, stmt->array_decl.initializer);
+        LLVMValueRef value = stmt->uninitialized_storage ? NULL : codegen_pointer_expr(cg, stmt->array_decl.initializer);
         slot = codegen_local_alloca(cg, LLVMPointerTypeInContext(cg->context, 0), stmt->array_decl.name, stmt->explicit_alignment);
-        LLVMBuildStore(cg->builder, value, slot);
+        if (value) LLVMBuildStore(cg->builder, value, slot);
       } else {
-        LLVMTypeRef array_type = LLVMArrayType2(element_type, (u64)length);
+        LLVMTypeRef array_type = codegen_shaped_array(element_type, length);
         slot = codegen_local_alloca(cg, array_type, stmt->array_decl.name, stmt->explicit_alignment);
-        if (stmt->array_decl.initializer) {
+        if (stmt->uninitialized_storage) {
+          // No initializer stores or memset.
+        } else if (stmt->array_decl.soa_initializer) {
+          codegen_soa_to_aos(cg, slot, def, length, stmt->array_decl.initializer);
+        } else if (stmt->array_decl.initializer) {
           codegen_array_value(cg, slot, element, def ? def->name : NULL,
                               length, stmt->array_decl.initializer);
         } else {
           for (int i = 0; i < stmt->array_decl.value_count; i++) {
-            LLVMValueRef value = def
-              ? codegen_struct_expr(cg, stmt->array_decl.values[i], def->name)
+            LLVMValueRef value = shape_is_pointer_array(length) ? codegen_pointer_expr(cg, stmt->array_decl.values[i])
+              : def ? codegen_struct_expr(cg, stmt->array_decl.values[i], def->name)
               : codegen_expr(cg, stmt->array_decl.values[i], element);
             LLVMValueRef offset = LLVMConstInt(cg->i64, (u64)i, false);
             LLVMValueRef address = LLVMBuildGEP2(cg->builder, element_type,
@@ -2832,9 +5181,58 @@ internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
       target.span = stmt->span;
       target.index.base = stmt->index_assign.base;
       target.index.offset = stmt->index_assign.offset;
+      target.index.explicit_deref = stmt->index_assign.explicit_deref;
       struct PlaceType element = codegen_place_type(cg, &target);
+      if (ast_is_split_vector(&target)) {
+        LLVMValueRef addresses[4], result;
+        enum TypeKind type = element.type;
+        codegen_split_vector_addresses(cg, &target, addresses);
+        if (stmt->index_assign.op == ASSIGN_SET)
+          result = codegen_expr(cg, stmt->index_assign.value, type);
+        else {
+          enum BinaryOp binary;
+          if (!assign_binary_op(stmt->index_assign.op, &binary)) abort();
+          LLVMValueRef old = codegen_split_vector_gather(cg, type, addresses);
+          if (binary_is_shift(binary))
+            result = codegen_vector_shift(cg, old, stmt->index_assign.value, type, binary == BIN_SHIFT_RIGHT);
+          else {
+            LLVMValueRef rhs = codegen_vector_operand(cg, stmt->index_assign.value, type);
+            result = codegen_vector_binary(cg, type, binary, old, rhs);
+          }
+        }
+        for (unsigned i = 0; i < type_vector_lanes(type); i++) {
+          LLVMValueRef lane = LLVMBuildExtractElement(cg->builder, result, LLVMConstInt(cg->i32, i, false), "split.scatter");
+          LLVMBuildStore(cg->builder, lane, addresses[i]);
+        }
+        break;
+      }
+      struct CodegenStruct* storage = codegen_soa_selection(cg, &target);
+      if (storage && struct_is_split_view(storage->definition)) {
+        codegen_soa_view_record(cg, storage, &target, stmt->index_assign.value);
+        break;
+      }
+      if (storage) {
+        LLVMValueRef base;
+        LLVMValueRef index = codegen_soa_index(cg, &target, &storage, &base);
+        LLVMValueRef record = codegen_struct_expr(cg, stmt->index_assign.value, element.struct_name);
+        codegen_record_scatter(cg, storage, structs_find(cg, element.struct_name), base, index, record);
+        break;
+      }
       LLVMValueRef address = codegen_place_address(cg, &target);
-      LLVMValueRef value = shape_is_pointer(element.array_length)
+      if (stmt->index_assign.op != ASSIGN_SET) {
+        if (shape_is_pointer(element.array_length))
+          codegen_pointer_update(cg, address, element.type, element.struct_name, element.array_length, stmt->index_assign.op, stmt->index_assign.value);
+        else if (element.type == TYPE_STRUCT)
+          codegen_struct_update(cg, address, element.struct_name, stmt->index_assign.op, stmt->index_assign.value, stmt->index_assign.custom_update);
+        else if (type_is_vector(element.type))
+          codegen_vector_update(cg, address, element.type, stmt->index_assign.op, stmt->index_assign.value);
+        else
+          codegen_component_update(cg, address, element.type, stmt->index_assign.op, stmt->index_assign.value);
+        break;
+      }
+      LLVMValueRef value = element.array_length > 0
+        ? codegen_inline_array(cg, element.type, element.struct_name, element.array_length, stmt->index_assign.value)
+        : shape_is_pointer(element.array_length)
         ? codegen_pointer_expr(cg, stmt->index_assign.value)
         : element.type == TYPE_STRUCT
         ? codegen_struct_expr(cg, stmt->index_assign.value, element.struct_name)
@@ -2861,11 +5259,20 @@ internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
             : LLVMConstInt(cg->i64, 1, false);
           if (stmt->assign.op == ASSIGN_SUB || stmt->assign.op == ASSIGN_DEC)
             offset = LLVMBuildNeg(cg->builder, offset, "pointer.negate");
-          result = LLVMBuildGEP2(cg->builder, local->array_length < ARRAY_RAW_POINTER
-            ? LLVMPointerTypeInContext(cg->context, 0)
-            : codegen_declared_type(cg, local->type, local->struct_name, TRUE), base, &offset, 1, "pointer.update");
+          result = LLVMBuildGEP2(cg->builder, codegen_pointer_element(cg, local->type, local->struct_name, local->array_length), base, &offset, 1, "pointer.update");
         }
         LLVMBuildStore(cg->builder, result, local->alloca);
+        break;
+      }
+      if (stmt->assign.layout == LAYOUT_ASSIGN_SCATTER || stmt->assign.layout == LAYOUT_ASSIGN_SPLIT) {
+        codegen_soa_initialize(cg, structs_find(cg, local->struct_name),
+          local->alloca, stmt->assign.value,
+          stmt->assign.layout == LAYOUT_ASSIGN_SPLIT ? SPLIT_INIT_LAYOUT : SPLIT_INIT_ARRAY);
+        break;
+      }
+      if (stmt->assign.layout == LAYOUT_ASSIGN_GATHER) {
+        codegen_soa_to_aos(cg, codegen_array_base(cg, local),
+          structs_find(cg, local->struct_name), local->array_length, stmt->assign.value);
         break;
       }
       if (local->array_length) {
@@ -2876,7 +5283,8 @@ internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
       }
       if (local->type == TYPE_STRUCT) {
         if (stmt->assign.op != ASSIGN_SET) {
-          fprintf(stderr, "compound assignment requires numeric type\n"); exit(1);
+          codegen_struct_update(cg, local->alloca, local->struct_name, stmt->assign.op, stmt->assign.value, stmt->assign.custom_update);
+          break;
         }
         LLVMValueRef value = codegen_struct_expr(cg, stmt->assign.value,
                                                    local->struct_name);
@@ -2891,6 +5299,10 @@ internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
         break;
       }
 
+      if (type_is_vector(local->type)) {
+        codegen_vector_update(cg, local->alloca, local->type, stmt->assign.op, stmt->assign.value);
+        break;
+      }
       if (!type_is_numeric(local->type)) {
         fprintf(stderr, "update requires integer variable: %s\n", local->name);
         exit(1);
@@ -3005,8 +5417,15 @@ internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
       LLVMBuildCall2(cg->builder, fn_type, fn, &value, 1, "");
     } break;
 
+    case AST_DEFER: {
+      struct CodegenDefer* d = backend_alloc(cg->scratch, 1, sizeof(*d), FALSE);
+      *d = (struct CodegenDefer){stmt->escape_stmt.body, cg->locals_count, cg->debug.scope, cg->defers};
+      cg->defers = d;
+    } break;
+
     case AST_RETURN: {
       if (cg->current_return_type == TYPE_VOID && !cg->current_return_shape) {
+        codegen_emit_defers(cg, NULL);
         LLVMBuildRetVoid(cg->builder);
       } else {
         LLVMValueRef value;
@@ -3029,6 +5448,7 @@ internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
           : cg->current_return_type == TYPE_STRUCT
           ? codegen_struct_expr(cg, stmt->return_value, cg->current_return_struct_name)
           : codegen_expr(cg, stmt->return_value, cg->current_return_type);
+        codegen_emit_defers(cg, NULL);
         LLVMBuildRet(cg->builder, value);
       }
     } break;
@@ -3037,35 +5457,9 @@ internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
       codegen_block(cg, stmt);
       break;
 
-    case AST_SWITCH: {
-      LLVMValueRef selector = codegen_expr(cg, stmt->switch_stmt.selector, stmt->switch_stmt.type);
-      LLVMValueRef fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(cg->builder));
-      LLVMBasicBlockRef end = LLVMAppendBasicBlockInContext(cg->context, fn, "switch.end");
-      LLVMBasicBlockRef default_block = end;
-      struct Ast* list = stmt->switch_stmt.cases;
-      unsigned count = 0;
-      for (int i = 0; i < list->block.count; i++) {
-        if (list->block.statements[i]->switch_case.label) count++;
-        else default_block = LLVMAppendBasicBlockInContext(cg->context, fn, "switch.default");
-      }
-      LLVMValueRef dispatch = LLVMBuildSwitch(cg->builder, selector, default_block, count);
-      LLVMBasicBlockRef previous_break = cg->loop_break;
-      cg->loop_break = end;
-      for (int i = 0; i < list->block.count; i++) {
-        struct Ast* arm = list->block.statements[i];
-        LLVMBasicBlockRef block = default_block;
-        if (arm->switch_case.label) {
-          block = LLVMAppendBasicBlockInContext(cg->context, fn, "switch.case");
-          LLVMAddCase(dispatch, LLVMConstInt(LLVMTypeOf(selector), arm->switch_case.bits, false), block);
-        }
-        LLVMPositionBuilderAtEnd(cg->builder, block);
-        codegen_scoped_stmt(cg, arm->switch_case.body);
-        if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(cg->builder))) LLVMBuildBr(cg->builder, end);
-      }
-      cg->loop_break = previous_break;
-      LLVMPositionBuilderAtEnd(cg->builder, end);
-      if (!LLVMGetFirstUse(LLVMBasicBlockAsValue(end))) LLVMBuildUnreachable(cg->builder);
-    } break;
+    case AST_SWITCH:
+      codegen_switch(cg, stmt, NULL, NULL);
+      break;
 
     case AST_WHILE: {
       LLVMValueRef fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(cg->builder));
@@ -3075,19 +5469,26 @@ internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
 
       // Nested loops override the targets only while generating their body.
       LLVMBasicBlockRef previous_continue = cg->loop_continue;
+      struct CodegenDefer* previous_continue_cleanup = cg->continue_cleanup_stop;
+      cg->continue_cleanup_stop = cg->defers;
       LLVMBasicBlockRef previous_break = cg->loop_break;
-      // Annotated while loops use a single latch, including continue edges.
-      LLVMBasicBlockRef latch = (stmt->loop_unroll || stmt->loop_vectorize)
+      struct CodegenDefer* previous_break_cleanup = cg->break_cleanup_stop;
+      cg->break_cleanup_stop = cg->defers;
+      b8 post_test = stmt->while_stmt.post_test;
+      // Pre-test annotated loops need a latch; post-test loops already have
+      // a single conditional backedge, and continue goes to the condition.
+      LLVMBasicBlockRef latch = !post_test && (stmt->loop_unroll || stmt->loop_vectorize)
         ? LLVMAppendBasicBlockInContext(cg->context, fn, "while.latch") : condition_block;
       cg->loop_continue = latch;
       cg->loop_break = end_block;
 
-      // First enter the condition. The body jumps back here after each iteration.
-      LLVMBuildBr(cg->builder, condition_block);
+      // Do-while enters its body unconditionally; ordinary while tests first.
+      LLVMBuildBr(cg->builder, post_test ? body_block : condition_block);
 
       LLVMPositionBuilderAtEnd(cg->builder, condition_block);
       LLVMValueRef condition = codegen_expr(cg, stmt->while_stmt.condition, TYPE_BOOL);
-      LLVMBuildCondBr(cg->builder, condition, body_block, end_block);
+      LLVMValueRef branch = LLVMBuildCondBr(cg->builder, condition, body_block, end_block);
+      if (post_test) codegen_loop_metadata(cg, stmt, branch);
 
       LLVMPositionBuilderAtEnd(cg->builder, body_block);
       codegen_scoped_stmt(cg, stmt->while_stmt.body);
@@ -3101,7 +5502,9 @@ internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
       }
 
       cg->loop_continue = previous_continue;
+      cg->continue_cleanup_stop = previous_continue_cleanup;
       cg->loop_break = previous_break;
+      cg->break_cleanup_stop = previous_break_cleanup;
       LLVMPositionBuilderAtEnd(cg->builder, end_block);
     } break;
 
@@ -3127,7 +5530,11 @@ internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
       LLVMBasicBlockRef end_block = LLVMAppendBasicBlockInContext(cg->context, fn, "for.end");
 
       LLVMBasicBlockRef previous_continue = cg->loop_continue;
+      struct CodegenDefer* previous_continue_cleanup = cg->continue_cleanup_stop;
+      cg->continue_cleanup_stop = cg->defers;
       LLVMBasicBlockRef previous_break = cg->loop_break;
+      struct CodegenDefer* previous_break_cleanup = cg->break_cleanup_stop;
+      cg->break_cleanup_stop = cg->defers;
       cg->loop_continue = increment_block;
       cg->loop_break = end_block;
 
@@ -3154,7 +5561,9 @@ internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
       codegen_loop_backedge(cg, stmt, condition_block);
 
       cg->loop_continue = previous_continue;
+      cg->continue_cleanup_stop = previous_continue_cleanup;
       cg->loop_break = previous_break;
+      cg->break_cleanup_stop = previous_break_cleanup;
       locals_restore(cg, previous_count);
       cg->scope_start = previous_scope_start;
       if (cg->debug.builder) {
@@ -3164,11 +5573,32 @@ internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
       LLVMPositionBuilderAtEnd(cg->builder, end_block);
     } break;
 
+    case AST_LOOP_LABEL: {
+      LLVMValueRef fn = LLVMGetBasicBlockParent(LLVMGetInsertBlock(cg->builder));
+      LLVMBasicBlockRef end = LLVMAppendBasicBlockInContext(cg->context, fn, "escape.end");
+      struct CodegenEscapeScope scope = {stmt->escape_stmt.name, end, cg->escape_scope, cg->defers};
+      cg->escape_scope = &scope;
+      codegen_stmt(cg, stmt->escape_stmt.body);
+      cg->escape_scope = scope.previous;
+      if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(cg->builder))) LLVMBuildBr(cg->builder, end);
+      LLVMPositionBuilderAtEnd(cg->builder, end);
+      if (!LLVMGetFirstUse(LLVMBasicBlockAsValue(end))) LLVMBuildUnreachable(cg->builder);
+    } break;
+
+    case AST_ESCAPE: {
+      struct CodegenEscapeScope* scope = cg->escape_scope;
+      while (scope && strcmp(scope->name, stmt->escape_stmt.name) != 0) scope = scope->previous;
+      if (!scope) { fprintf(stderr, "invalid escape target\n"); exit(1); }
+      codegen_emit_defers(cg, scope->cleanup_stop);
+      LLVMBuildBr(cg->builder, scope->end);
+    } break;
+
     case AST_BREAK:
       if (!cg->loop_break) {
         fprintf(stderr, "break outside loop\n");
         exit(1);
       }
+      codegen_emit_defers(cg, cg->break_cleanup_stop);
       LLVMBuildBr(cg->builder, cg->loop_break);
       break;
 
@@ -3177,6 +5607,7 @@ internal void codegen_stmt_impl(struct Codegen* cg, struct Ast* stmt) {
         fprintf(stderr, "continue outside loop\n");
         exit(1);
       }
+      codegen_emit_defers(cg, cg->continue_cleanup_stop);
       LLVMBuildBr(cg->builder, cg->loop_continue);
       break;
 
@@ -3248,8 +5679,9 @@ internal b8 fn_attr_has(LLVMValueRef fn, const char* name) {
 
 internal LLVMValueRef declare_native_function(struct Codegen* cg, struct Ast* fn,
                                                LLVMTypeRef fn_type, b8 opaque_naked) {
-  LLVMValueRef llvm_fn = LLVMAddFunction(cg->mod, fn->function.name, fn_type);
-  if (fn->function.is_internal && !opaque_naked) LLVMSetLinkage(llvm_fn, LLVMInternalLinkage);
+  LLVMValueRef llvm_fn = LLVMAddFunction(cg->mod,
+    fn->function_link_name ? fn->function_link_name : fn->function.name, fn_type);
+  if ((fn->function.is_internal || fn->function_link_name) && !opaque_naked) LLVMSetLinkage(llvm_fn, LLVMInternalLinkage);
   if (fn->function.naked && !opaque_naked) {
     LLVMAddAttributeAtIndex(llvm_fn, LLVMAttributeFunctionIndex,
       LLVMCreateEnumAttribute(cg->context, LLVMGetEnumAttributeKindForName("naked", 5), 0));
@@ -3310,8 +5742,9 @@ internal void declare_functions(struct Codegen* cg, struct Ast* program, b8 opti
       fprintf(stderr, "expected function declaration\n");
       exit(1);
     }
+    const char* symbol = fn->function_link_name ? fn->function_link_name : fn->function.name;
     if (strcmp(fn->function.name, "print") == 0 ||
-        functions_find(cg, fn->function.name)) {
+        functions_find(cg, symbol)) {
       fprintf(stderr, "duplicate function: %s\n", fn->function.name);
       exit(1);
     }
@@ -3327,7 +5760,7 @@ internal void declare_functions(struct Codegen* cg, struct Ast* program, b8 opti
     LLVMValueRef llvm_fn = declare_native_function(cg, fn, fn_type, optimize && fn->function.naked);
 
     struct Function* registered = &cg->functions[cg->function_count++];
-    registered->name = fn->function.name;
+    registered->name = symbol;
     registered->ast = fn;
     registered->return_type = fn->function.return_type;
     registered->llvm_type = fn_type;
@@ -3344,6 +5777,9 @@ internal void codegen_function(struct Codegen* cg, struct Function* fn) {
   cg->scope_start = cg->global_count;
   cg->loop_continue = NULL;
   cg->loop_break = NULL;
+  cg->escape_scope = NULL;
+  cg->defers = cg->break_cleanup_stop = cg->continue_cleanup_stop = NULL;
+  cg->cleanup_visible_plus_one = 0;
   cg->current_return_type = fn->return_type;
   cg->current_return_shape = ast->function.return_shape;
   cg->current_return_struct_name = NULL;
@@ -3424,6 +5860,7 @@ internal void codegen_function(struct Codegen* cg, struct Function* fn) {
   }
 
   if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(cg->builder))) {
+    codegen_emit_defers(cg, NULL);
     // Void functions may fall off the end; main keeps its implicit return 0.
     if (fn->return_type == TYPE_VOID && !ast->function.return_shape) {
       LLVMBuildRetVoid(cg->builder);
@@ -3969,7 +6406,7 @@ internal void link_executable(const char* clang_path, const char* obj_path,
   args[count++] = runtime_input;
   for (int i = 0; i < input_count; i++) args[count++] = inputs[i];
 #ifndef _WIN32
-  // LLVM lowers explicit FMA to libm calls on targets without hardware FMA.
+  // Precise runtime math and LLVM FMA fallbacks require the system math library.
   args[count++] = "-lm";
 #endif
   args[count++] = "-o";

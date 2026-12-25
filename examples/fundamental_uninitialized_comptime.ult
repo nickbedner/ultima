@@ -1,0 +1,1 @@
+i32 f(){i32 a=uninitialized; a=1; return a;} const X=f(); i64 main(){return 0;}

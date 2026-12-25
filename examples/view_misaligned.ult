@@ -1,0 +1,1 @@
+i64 main(){align(16) u8[32] bytes=0;view i32[] values={(i32*)(&bytes[1]),1};return values[0];}

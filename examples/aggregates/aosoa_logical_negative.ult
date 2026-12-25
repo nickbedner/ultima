@@ -1,0 +1,6 @@
+struct Body alias Body { f32 value; }
+void put(i32 index) {
+  aosoa(4) Body[5] p;
+  p.value[index]=1.0;
+}
+i64 main() { put(-1); return 0; }

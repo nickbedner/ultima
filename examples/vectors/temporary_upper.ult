@@ -1,0 +1,2 @@
+vec3 make() { vec3 v = {1.0,2.0,3.0}; return v; }
+i64 main() { i32 i = 3; print(make()[i]); return 0; }

@@ -1,0 +1,20 @@
+struct Inner alias Inner { i32 id; vec3 position; }
+align(32) struct Outer alias Outer { u8 tag; Inner inner; i32[3] data; Inner[2] children; }
+Outer make(i32 id) { Outer o = {1,{id,vec3(1,2,3)},{7,8,9},{{10,vec3(4)},{20,vec3(5)}}}; return o; }
+i32 fold() { Inner i = make(12).inner; i32[3] copy = make(2).data; return i.id + copy[1] + make(3).children[1].id; }
+const RESULT = fold();
+const DIRECT = make(9).data[2];
+global i32 calls = 0;
+Outer next() { calls++; return make(calls); }
+i32 index() { calls += 10; return 1; }
+Inner pass(Inner i) { return i; }
+i64 main(){
+  Inner child = pass(next().inner);
+  if (child.id != 1 || calls != 1) return 5;
+  i32 value = next().data[index()];
+  if (value != 8 || calls != 12) return 6;
+  i32[3] data = next().data;
+  if (calls != 13 || data[2] != 9) return 7;
+  data[2] = 40;
+  if (next().data[2] != 9 || calls != 14) return 8;
+ if (RESULT != 40 || DIRECT != 9) return 1; if (make(4).inner.position.y != 2.0) return 2; if (make(8).children[0].id != 10) return 3; vec2 v = make(1).inner.position.zy; if (v.x != 3.0) return 4; print(42);return 0; }

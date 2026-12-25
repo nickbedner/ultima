@@ -1,0 +1,4 @@
+alias simd f32[3] vec3;
+alias simd f32[4] vec4;
+alias u32 EntityID;
+vec3 sum_positions(vec3 a, vec3 b);

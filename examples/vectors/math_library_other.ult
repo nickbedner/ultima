@@ -1,0 +1,4 @@
+include "../../lib/math.hult";
+mat4 other_projection() {
+  return ortho_lh_zo(-2, 2, -2, 2, 1, 9);
+}

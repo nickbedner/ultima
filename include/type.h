@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stddef.h>
 #include "ultima_base.h"
 
 enum TypeKind {
@@ -70,8 +71,66 @@ static inline enum TypeKind type_vector(enum TypeKind element, unsigned lanes) {
   return (enum TypeKind)(TYPE_VECTOR_BASE + lanes * 32 + element);
 }
 
+// Contextual GLSL-style names map to the exact same native SIMD type ID.
+// Not keywords: the parser may prefer an explicitly declared nominal type.
+static inline enum TypeKind type_game_vector_alias(const char* name, size_t length) {
+  enum TypeKind element = TYPE_R32;
+  if (length == 5) {
+    switch (*name++) {
+      case 'd': element = TYPE_R64; break;
+      case 'i': element = TYPE_I32; break;
+      case 'u': element = TYPE_U32; break;
+      default: return TYPE_INVALID;
+    }
+  } else if (length != 4) return TYPE_INVALID;
+  if (name[0] != 'v' || name[1] != 'e' || name[2] != 'c' ||
+      name[3] < '2' || name[3] > '4') return TYPE_INVALID;
+  return type_vector(element, (unsigned)(name[3] - '0'));
+}
+
 static inline b8 type_is_mask(enum TypeKind type) {
   return type_is_vector(type) && type_vector_element(type) == TYPE_BOOL;
+}
+
+// Single named components are aliases for numeric lanes, not struct fields.
+// Return -1 for invalid names, unsupported widths or unavailable lanes.
+static inline int type_vector_component(enum TypeKind type, const char* name) {
+  if (!type_is_vector(type) || type_is_mask(type) || type_vector_lanes(type) > 4 ||
+      !name || !name[0] || name[1]) return -1;
+  int lane;
+  switch (name[0]) {
+    case 'x': case 'r': lane = 0; break;
+    case 'y': case 'g': lane = 1; break;
+    case 'z': case 'b': lane = 2; break;
+    case 'w': case 'a': lane = 3; break;
+    default: return -1;
+  }
+  return (unsigned)lane < type_vector_lanes(type) ? lane : -1;
+}
+
+// Parse two to four components from a single naming alphabet. Repeated
+// lanes are valid for reads; assignment checks uniqueness separately.
+static inline unsigned type_vector_swizzle(enum TypeKind type, const char* name, unsigned lanes[4]) {
+  if (!type_is_vector(type) || type_is_mask(type) || type_vector_lanes(type) > 4 || !name || !name[0]) return 0;
+  unsigned count = 0, alphabet = 0;
+  for (; *name; name++) {
+    unsigned lane, group;
+    switch (*name) {
+      case 'x': lane = 0; group = 1; break;
+      case 'y': lane = 1; group = 1; break;
+      case 'z': lane = 2; group = 1; break;
+      case 'w': lane = 3; group = 1; break;
+      case 'r': lane = 0; group = 2; break;
+      case 'g': lane = 1; group = 2; break;
+      case 'b': lane = 2; group = 2; break;
+      case 'a': lane = 3; group = 2; break;
+      default: return 0;
+    }
+    if (count == 4 || lane >= type_vector_lanes(type) || (alphabet && group != alphabet)) return 0;
+    alphabet = group;
+    lanes[count++] = lane;
+  }
+  return count >= 2 ? count : 0;
 }
 
 static inline enum TypeKind type_mask(unsigned lanes) {

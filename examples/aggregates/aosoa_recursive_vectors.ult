@@ -1,0 +1,45 @@
+struct Motion alias Motion { i32 code; vec3 position; dvec2 uv; ivec4 ids; }
+struct Transform alias Transform { bool dirty; Motion local; struct Motion previous; }
+struct Entity alias Entity { u32 flags; Transform transform; vec3 velocity; }
+i32 next(i32[1] calls){calls[0]+=1;return 4;}
+vec3 twice(vec3 v){return v*2.0;}
+bool verify(){
+  aosoa_components(4) Entity[5] e;
+  i32[1] calls=0;
+  for(i32 i=0;i<5;i++){
+    e.transform.local.position[i]=vec3(i,i+1,i+2);
+    e.transform.previous.position[i]=vec3(10,20,30);
+    e.transform.local.code[i]=i+100;
+  }
+  vec3 a=e.transform.local.position[next(calls)];
+  e.transform.local.position[next(calls)]=twice(a);
+  e.transform.local.position[next(calls)]+=vec3(1,2,3);
+  e.transform.local.position[next(calls)].y+=2.0;
+  e.transform.local.position[next(calls)].xz=e.transform.local.position[4].zx;
+  e.transform.local.position[next(calls)].xy+=vec2(1,2);
+  e.transform.local.position[4].r+=2.0;
+  e.transform.previous.uv[4]=dvec2(3,4);e.transform.previous.uv[4]*=2.0;
+  e.transform.local.ids[4]=ivec4(1,2,3,4);e.transform.local.ids[4]<<=1;
+  e.blocks[1].transform.local.position.z[1]=99.0;
+  e.transform.previous.position[0]=e.transform.local.position[4];
+  e.transform.local.position[4]=e.transform.local.position[4];
+  e.velocity[4]=vec3(7,8,9);
+  i32 lane=2;
+  aosoa_components(1) Entity[2] narrow;narrow.transform.local.position[1]=vec3(1,2,3);
+  aosoa_components(64) Entity[65] wide;wide.transform.previous.position[64]=vec3(4,5,6);
+  return calls[0]==6 && a.x==4.0 && a.y==5.0 && a.z==6.0 &&
+    e.transform.local.position[4].x==18.0 && e.transform.local.position[4].y==16.0 && e.transform.local.position[4][lane]==9.0 &&
+    e.transform.previous.position[0].x==18.0 && e.transform.local.position[4].zy.x==9.0 && e.transform.local.position.x[4]==18.0 &&
+    e.blocks[1].transform.local.position.y[0]==16.0 && e.blocks[1].transform.local.position.z[1]==99.0 &&
+    e.transform.previous.uv[4].x==6.0 && e.transform.previous.uv[4].y==8.0 && e.transform.local.ids[4].w==8 && e.transform.local.code[4]==104 &&
+    e.transform.previous.position[4].z==30.0 && e.velocity[4].y==8.0 &&
+    narrow.transform.local.position[1].z==3.0 && wide.transform.previous.position[64].y==5.0;
+}
+const OK=verify();
+i64 main(){
+  if(!OK || !verify())return 1;
+  aosoa_components(4) Entity[5] e;
+  f32* y=&e.transform.local.position[4].y;*y=7.0;
+  if(e.transform.local.position[4].y!=7.0 || e.blocks[1].transform.local.position.y[0]!=7.0)return 2;
+  print(42);return 0;
+}

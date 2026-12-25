@@ -68,9 +68,22 @@ static r64 token_float(struct Parser* p, struct Token t) {
   return value;
 }
 
+// The six matrix spellings remain contextual identifiers. A matrix is a
+// distinct nominal aggregate of native SIMD columns, not a flattened vector.
+internal int matrix_alias_index(const char* name, size_t length) {
+  int family = 0;
+  if (length == 5 && name[0] == 'd') { family = 3; name++; }
+  else if (length != 4) return -1;
+  if (name[0] != 'm' || name[1] != 'a' || name[2] != 't' ||
+      name[3] < '2' || name[3] > '4') return -1;
+  return family + name[3] - '2';
+}
+
 // Identifier token slices may originate in different included source buffers.
 // Intern by contents, not the token's source address.
 static char* token_identifier(struct Parser* p, struct Token t) {
+  int matrix = matrix_alias_index(t.start, (size_t)t.length);
+  if (matrix >= 0) p->matrix_names_seen |= 1u << matrix;
   char* name = compiler_string_intern(&p->strings, t.start, (size_t)t.length);
   if (!name) error(p, "Out of memory interning identifier");
   return name;
@@ -117,7 +130,11 @@ void parser_init(struct Parser* p, const char* source) {
   p->enum_count = 0;
   p->builtin_enums = &order_type;
   p->type_names = NULL;
+  p->type_aliases = NULL;
   p->type_name_count = p->type_name_capacity = 0;
+  p->game_alias_shadowed = p->game_alias_used = 0;
+  p->matrix_names_seen = 0;
+  p->record_defs = p->soa_defs = NULL;
   p->input_path = NULL;
   p->allow_empty_unit = FALSE;
   p->condition = NULL;
@@ -242,7 +259,7 @@ struct ParserTypeName {
   size_t length;
   u64 hash;
   void* definition;
-  b8 callback;
+  enum { PARSER_ENUM, PARSER_CALLBACK, PARSER_ALIAS } kind;
 };
 
 internal u64 parser_type_hash(const char* name, size_t length) {
@@ -271,7 +288,7 @@ internal struct ParserTypeName* parser_type_lookup(struct Parser* p, const char*
   return entry->name ? entry : NULL;
 }
 
-internal void parser_type_insert(struct Parser* p, const char* name, void* definition, b8 callback) {
+internal void parser_type_insert(struct Parser* p, const char* name, void* definition, int kind) {
   if (!p->type_name_capacity || p->type_name_count >= p->type_name_capacity / 2) {
     if (p->type_name_capacity > SIZE_MAX / 2) error(p, "Nominal type index too large");
     size_t capacity = p->type_name_capacity ? p->type_name_capacity * 2 : 16;
@@ -286,19 +303,25 @@ internal void parser_type_insert(struct Parser* p, const char* name, void* defin
   u64 hash = parser_type_hash(name, length);
   struct ParserTypeName* entry = parser_type_slot(p, name, length, hash);
   if (entry->name) error(p, "Duplicate nominal type name");
-  *entry = (struct ParserTypeName){name, length, hash, definition, callback};
+  *entry = (struct ParserTypeName){name, length, hash, definition, kind};
   p->type_name_count++;
 }
 
 internal struct CallbackType* parser_callback(struct Parser* p, struct Token token) {
   if (token.kind != TOK_IDENT) return NULL;
   struct ParserTypeName* entry = parser_type_lookup(p, token.start, (size_t)token.length);
-  return entry && entry->callback ? entry->definition : NULL;
+  return entry && entry->kind == PARSER_CALLBACK ? entry->definition : NULL;
+}
+
+internal struct TypeAlias* parser_alias(struct Parser* p, struct Token token) {
+  if (token.kind != TOK_IDENT) return NULL;
+  struct ParserTypeName* entry = parser_type_lookup(p, token.start, (size_t)token.length);
+  return entry && entry->kind == PARSER_ALIAS ? entry->definition : NULL;
 }
 
 internal struct EnumDef* parser_enum_slice(struct Parser* p, const char* name, size_t length) {
   struct ParserTypeName* entry = parser_type_lookup(p, name, length);
-  if (entry) return entry->callback ? NULL : entry->definition;
+  if (entry) return entry->kind == PARSER_ENUM ? entry->definition : NULL;
   for (struct EnumDef* def = p->builtin_enums; def; def = def->next)
     if (strlen(def->name) == length && memcmp(def->name, name, length) == 0) return def;
   return NULL;
@@ -309,7 +332,34 @@ internal struct EnumDef* parser_enum(struct Parser* p, struct Token token) {
 }
 
 internal struct EnumDef* parser_enum_name(struct Parser* p, const char* name) {
+  struct ParserTypeName* entry = parser_type_lookup(p, name, strlen(name));
+  if (entry && entry->kind == PARSER_ALIAS) {
+    struct TypeAlias* alias = entry->definition;
+    if (!alias->shape && type_is_enum(alias->type))
+      for (struct EnumDef* def = p->enums; def; def = def->next)
+        if (def->type == alias->type) return def;
+    return NULL;
+  }
   return parser_enum_slice(p, name, strlen(name));
+}
+
+// The four element IDs are small enough for a compact bitset of 3 widths.
+internal u64 parser_game_alias_bit(enum TypeKind type) {
+  return type == TYPE_INVALID ? 0 : UINT64_C(1) <<
+    ((unsigned)type_vector_element(type) * 3 + type_vector_lanes(type) - 2);
+}
+
+internal enum TypeKind parser_game_alias(struct Parser* p, struct Token token) {
+  if (token.kind != TOK_IDENT) return TYPE_INVALID;
+  enum TypeKind type = type_game_vector_alias(token.start, (size_t)token.length);
+  return p->game_alias_shadowed & parser_game_alias_bit(type) ? TYPE_INVALID : type;
+}
+
+internal void parser_shadow_game_alias(struct Parser* p, const char* name) {
+  u64 bit = parser_game_alias_bit(type_game_vector_alias(name, strlen(name)));
+  if (p->game_alias_used & bit)
+    error(p, "Declare a game-vector alias shadow before its first built-in type use");
+  p->game_alias_shadowed |= bit;
 }
 
 internal b8 named_call_start(struct Parser* p, const char* name) {
@@ -319,7 +369,11 @@ internal b8 named_call_start(struct Parser* p, const char* name) {
 }
 internal b8 is_type_token(enum TokenKind kind);
 internal enum TypeKind parse_type_reference(struct Parser* p, char** struct_name, b8* tagged);
+internal enum TypeKind parse_shaped_reference(struct Parser* p, char** struct_name, b8* tagged, i64* shape);
+internal i64 parse_alias_extent(struct Parser* p, i64 shape, b8 parameter, struct Ast** bound);
 internal i64 parse_array_length(struct Parser* p, b8 parameter, struct Ast** bound);
+internal i64 parse_multi_array_suffix(struct Parser* p, i64 shape, struct Ast* bound);
+internal i64 parse_array_pointer_suffix(struct Parser* p, i64 shape, struct Ast* bound);
 
 // Look past a balanced bracket expression without consuming parser tokens.
 internal enum TokenKind after_brackets(struct Lexer look) {
@@ -333,6 +387,22 @@ internal enum TokenKind after_brackets(struct Lexer look) {
   return next_token(&look).kind;
 }
 
+// Declaration lookahead may contain several consecutive dimensions.
+internal enum TokenKind after_array_brackets(struct Lexer look) {
+  for (;;) {
+    int depth = 1;
+    while (depth) {
+      enum TokenKind kind = next_token(&look).kind;
+      if (kind == TOK_EOF || kind == TOK_SEMI || kind == TOK_RBRACE) return TOK_EOF;
+      if (kind == TOK_LBRACKET) depth++;
+      if (kind == TOK_RBRACKET) depth--;
+    }
+    enum TokenKind next = next_token(&look).kind;
+    if (next == TOK_STAR) return next_token(&look).kind;
+    if (next != TOK_LBRACKET) return next;
+  }
+}
+
 // A cast begins with a primitive type or an explicit struct tag. An alias
 // pointer cast has an unambiguous identifier followed by stars and ')'.
 internal b8 is_cast_start(struct Parser* p) {
@@ -343,6 +413,17 @@ internal b8 is_cast_start(struct Parser* p) {
   if (first.kind != TOK_IDENT) return FALSE;
   struct Token next = next_token(&look);
   if (next.kind == TOK_RPAREN && parser_enum(p, first)) return TRUE;
+  if (next.kind == TOK_RPAREN && (parser_alias(p, first) || parser_game_alias(p, first) != TYPE_INVALID)) {
+    // Unlike reserved scalar names, these aliases may also be value names.
+    // A delimiter or postfix token following ')' cannot start a cast operand.
+    switch (next_token(&look).kind) {
+      case TOK_IDENT: case TOK_INT: case TOK_FLOAT: case TOK_CHAR_LITERAL:
+      case TOK_STRING_LITERAL: case TOK_TRUE: case TOK_FALSE: case TOK_NULL:
+      case TOK_LPAREN: case TOK_AT: case TOK_MINUS: case TOK_STAR:
+      case TOK_AMPERSAND: case TOK_TILDE: case TOK_BANG: return TRUE;
+      default: return FALSE;
+    }
+  }
   if (next.kind != TOK_STAR) return FALSE;
   do { next = next_token(&look); } while (next.kind == TOK_STAR);
   return next.kind == TOK_RPAREN;
@@ -354,9 +435,13 @@ internal struct Ast* parse_type_expr(struct Parser* p, enum ASTKind kind,
   node->kind = kind;
   node->span = span;
   expect(p, TOK_LPAREN, "Expected '(' before type");
-  node->type_expr.type = parse_type_reference(p, &node->type_expr.struct_name,
-                                            &node->type_expr.tagged);
-  node->type_expr.shape = parse_array_length(p, FALSE, kind == AST_CAST ? NULL : &node->type_expr.length_expr);
+  i64 base;
+  node->type_expr.type = parse_shaped_reference(p, &node->type_expr.struct_name,
+                                            &node->type_expr.tagged, &base);
+  node->type_expr.shape = parse_alias_extent(p, base, FALSE, kind == AST_CAST ? NULL : &node->type_expr.length_expr);
+  if (kind != AST_CAST)
+    node->type_expr.shape = parse_multi_array_suffix(p, node->type_expr.shape, node->type_expr.length_expr);
+  node->type_expr.shape = parse_array_pointer_suffix(p, node->type_expr.shape, node->type_expr.length_expr);
   expect(p, TOK_RPAREN, "Expected ')' after type");
   return node;
 }
@@ -365,7 +450,11 @@ internal struct Ast* parse_type_expr(struct Parser* p, enum ASTKind kind,
 // Bare names and name[expression] need semantic resolution in the current scope.
 internal struct Ast* parse_layout_query(struct Parser* p, enum ASTKind kind,
                                        struct SourceSpan span) {
-  if (is_cast_start(p)) return parse_type_expr(p, kind, span);
+  struct Lexer look = p->lexer;
+  struct Token first = next_token(&look);
+  b8 bare_game_alias = (parser_alias(p, first) || parser_game_alias(p, first) != TYPE_INVALID) &&
+    next_token(&look).kind == TOK_RPAREN;
+  if (!bare_game_alias && is_cast_start(p)) return parse_type_expr(p, kind, span);
   struct Ast* node = parser_node(p);
   node->kind = kind;
   node->span = span;
@@ -420,6 +509,21 @@ internal struct Ast* parse_call(struct Parser* p, char* name, struct SourceSpan 
   node->kind = AST_CALL;
   node->span = name_span;
   node->call.callee = name;
+  // Transform helpers infer their result precision from the argument.
+  // Reserve both possible native matrix definitions for semantic resolution.
+  if (strcmp(name, "translate") == 0 || strcmp(name, "scale") == 0 ||
+      strcmp(name, "rotate_x") == 0 || strcmp(name, "rotate_y") == 0 ||
+      strcmp(name, "rotate_z") == 0 || strcmp(name, "rotate") == 0 ||
+      strcmp(name, "look_at_rh") == 0 || strcmp(name, "look_at_lh") == 0 ||
+      strcmp(name, "perspective_rh_zo") == 0 ||
+      strcmp(name, "perspective_lh_zo") == 0 ||
+      strcmp(name, "perspective_rh_no") == 0 ||
+      strcmp(name, "perspective_lh_no") == 0 ||
+      strcmp(name, "perspective_rh_zo_reversed") == 0 ||
+      strcmp(name, "perspective_lh_zo_reversed") == 0 ||
+      strcmp(name, "perspective_rh_zo_reversed_infinite") == 0 ||
+      strcmp(name, "perspective_lh_zo_reversed_infinite") == 0)
+    p->matrix_names_seen |= (1u << 2) | (1u << 5);
   node->call.asm_type = asm_type;
   node->call.asm_outputs = asm_outputs;
   node->call.args = parser_array_finish(p, args, (size_t)count, sizeof(*args));
@@ -558,9 +662,117 @@ internal struct Ast* parse_struct_literal(struct Parser* p) {
   return node;
 }
 
+static struct Ast* parse_switch(struct Parser* p, struct SourceSpan start_span, b8 expression) {
+  struct Ast* node = parser_node(p);
+  node->kind = expression ? AST_SWITCH_EXPR : AST_SWITCH;
+  node->span = start_span;
+  expect(p, TOK_LPAREN, "Expected '(' after switch");
+  node->switch_stmt.selector = parse_expression(p);
+  expect(p, TOK_RPAREN, "Expected ')' after switch selector");
+  expect(p, TOK_LBRACE, "Expected '{' after switch selector");
+  struct CompilerArenaMark mark = compiler_arena_mark(&p->builders);
+  struct Ast* inline_cases[PARSER_INLINE_POINTERS];
+  struct Ast** cases = inline_cases;
+  int count = 0, capacity = PARSER_INLINE_POINTERS;
+  b8 has_default = FALSE;
+  int total_labels = 0;
+  if (!expression) p->switch_depth++;
+  while (p->current.kind != TOK_RBRACE) {
+    struct Ast* arm = parser_node(p);
+    arm->kind = AST_SWITCH_CASE;
+    arm->span = p->current.span;
+    if (match(p, TOK_CASE)) {
+      struct CompilerArenaMark labels_mark = compiler_arena_mark(&p->builders);
+      struct AstSwitchLabel inline_labels[PARSER_INLINE_POINTERS];
+      struct AstSwitchLabel* labels = inline_labels;
+      int nlabels = 0, labels_capacity = PARSER_INLINE_POINTERS;
+      do {
+        if (total_labels == INT32_MAX) error(p, "Too many switch case values");
+        labels = parser_builder_grow(p, labels, nlabels, &labels_capacity, INT32_MAX, sizeof(*labels));
+        struct AstSwitchLabel label = {0};
+        label.expression = parse_expression(p);
+        if (match(p, TOK_RANGE)) label.upper = parse_expression(p);
+        labels[nlabels++] = label;
+        total_labels++;
+      } while (match(p, TOK_COMMA));
+      arm->switch_case.label_count = nlabels;
+      arm->switch_case.labels = parser_array_finish(p, labels, (size_t)nlabels, sizeof(*labels));
+      compiler_arena_rewind(&p->builders, labels_mark);
+    } else if (match(p, TOK_DEFAULT)) {
+      if (has_default) error(p, "Duplicate default case");
+      has_default = TRUE;
+    } else error(p, "Expected case or default in switch");
+    expect(p, TOK_COLON, "Expected ':' after switch label");
+    if (expression) {
+      arm->switch_case.body = p->current.kind == TOK_LBRACE
+        ? parse_struct_literal(p) : parse_expression(p);
+      expect(p, TOK_SEMI, "Expected ';' after switch expression value");
+    } else {
+      struct CompilerArenaMark body_mark = compiler_arena_mark(&p->builders);
+      struct Ast* inline_body[PARSER_INLINE_POINTERS];
+      struct Ast** statements = inline_body;
+      int n = 0, cap = PARSER_INLINE_POINTERS;
+      while (p->current.kind != TOK_CASE && p->current.kind != TOK_DEFAULT && p->current.kind != TOK_RBRACE) {
+        if (p->current.kind == TOK_EOF) error(p, "Expected '}' after switch");
+        if (token_is_name(p->current, "fallthrough")) {
+          struct Lexer look = p->lexer;
+          if (next_token(&look).kind == TOK_SEMI) {
+            advance(p);
+            expect(p, TOK_SEMI, "Expected ';' after fallthrough");
+            if (p->current.kind != TOK_CASE && p->current.kind != TOK_DEFAULT)
+              error(p, "fallthrough must be the final direct statement of a non-final switch case");
+            arm->switch_case.fallthrough = TRUE;
+            break;
+          }
+        }
+        if (n == INT32_MAX) error(p, "Too many statements in switch case");
+        statements = parser_builder_grow(p, statements, n, &cap, INT32_MAX, sizeof(*statements));
+        statements[n++] = parse_statement(p);
+      }
+      struct Ast* body = parser_node(p);
+      body->kind = AST_BLOCK;
+      body->span = arm->span;
+      body->block.count = n;
+      body->block.statements = parser_array_finish(p, statements, (size_t)n, sizeof(*statements));
+      compiler_arena_rewind(&p->builders, body_mark);
+      arm->switch_case.body = body;
+    }
+    if (count == INT32_MAX) error(p, "Too many switch cases");
+    cases = parser_builder_grow(p, cases, count, &capacity, INT32_MAX, sizeof(*cases));
+    cases[count++] = arm;
+  }
+  if (!expression) p->switch_depth--;
+  expect(p, TOK_RBRACE, "Expected '}' after switch");
+  struct Ast* list = parser_node(p);
+  list->kind = AST_BLOCK;
+  list->span = start_span;
+  list->block.count = count;
+  list->block.statements = parser_array_finish(p, cases, (size_t)count, sizeof(*cases));
+  compiler_arena_rewind(&p->builders, mark);
+  node->switch_stmt.cases = list;
+  return node;
+}
+
 static struct Ast* parse_primary(struct Parser* p) {
   struct Ast* node;
   struct SourceSpan start_span = p->current.span;
+
+  if (match(p, TOK_SWITCH)) return parse_postfix(p, parse_switch(p, start_span, TRUE));
+
+  if (named_call_start(p, "layout_size") || named_call_start(p, "layout_alignment")) {
+    node = parser_node(p);
+    node->kind = token_is_name(p->current, "layout_size") ? AST_LAYOUT_SIZE : AST_LAYOUT_ALIGNMENT;
+    node->span = start_span;
+    advance(p);
+    expect(p, TOK_LPAREN, "Expected '(' after layout query");
+    node->type_expr.operand = parse_expression(p);
+    if (node->kind == AST_LAYOUT_SIZE) {
+      expect(p, TOK_COMMA, "Expected ',' before layout extent");
+      node->type_expr.length_expr = parse_expression(p);
+    }
+    expect(p, TOK_RPAREN, "Expected ')' after layout query");
+    return node;
+  }
 
   if (named_call_start(p, "size") || named_call_start(p, "alignment")) {
     enum ASTKind kind = token_is_name(p->current, "size") ? AST_SIZE : AST_ALIGNMENT;
@@ -575,9 +787,10 @@ static struct Ast* parse_primary(struct Parser* p) {
     node->span = start_span;
     node->type_expr.reinterpret_bits = TRUE;
     expect(p, TOK_LPAREN, "Expected '(' after bitcast");
-    node->type_expr.type = parse_type_reference(p, &node->type_expr.struct_name,
-                                               &node->type_expr.tagged);
-    node->type_expr.shape = parse_array_length(p, FALSE, NULL);
+    i64 base;
+    node->type_expr.type = parse_shaped_reference(p, &node->type_expr.struct_name,
+                                               &node->type_expr.tagged, &base);
+    node->type_expr.shape = parse_alias_extent(p, base, FALSE, NULL);
     expect(p, TOK_COMMA, "Expected ',' before bitcast value");
     node->type_expr.operand = parse_expression(p);
     expect(p, TOK_RPAREN, "Expected ')' after bitcast value");
@@ -911,6 +1124,7 @@ static struct Ast* parse_unary(struct Parser* p) {
     node->span = start_span;
     node->index.base = parse_unary(p);
     node->index.offset = zero;
+    node->index.explicit_deref = TRUE;
     return node;
   }
   if (match(p, TOK_AMPERSAND)) {
@@ -1181,6 +1395,12 @@ internal b8 is_type_token(enum TokenKind kind) {
 
 internal enum TypeKind parse_type(struct Parser* p) {
   enum TypeKind type;
+  struct TypeAlias* alias = parser_alias(p, p->current);
+  if (alias) {
+    if (alias->shape || alias->type == TYPE_STRUCT) error(p, "Expected an unshaped scalar type");
+    advance(p);
+    return alias->type;
+  }
   if (match(p, TOK_MASK)) {
     i64 lanes = parse_array_length(p, FALSE, NULL);
     if (!type_valid_vector_lanes((u64)lanes))
@@ -1245,8 +1465,9 @@ internal enum TypeKind parse_type(struct Parser* p) {
 }
 
 // Struct tags and aliases can be used as type names in function signatures.
-internal enum TypeKind parse_type_reference(struct Parser* p,
-    char** struct_name, b8* tagged) {
+internal enum TypeKind parse_shaped_reference(struct Parser* p,
+    char** struct_name, b8* tagged, i64* shape) {
+  *shape = 0;
   *struct_name = NULL;
   *tagged = FALSE;
   if (p->current.kind == TOK_STRUCT || p->current.kind == TOK_UNION) {
@@ -1259,15 +1480,36 @@ internal enum TypeKind parse_type_reference(struct Parser* p,
     return TYPE_STRUCT;
   }
   if (p->current.kind == TOK_IDENT) {
+    struct TypeAlias* named = parser_alias(p, p->current);
+    if (named) {
+      *struct_name = named->struct_name;
+      *tagged = named->tagged;
+      *shape = named->shape;
+      advance(p);
+      return named->type;
+    }
     struct CallbackType* cb = parser_callback(p, p->current);
     if (cb) { advance(p); return cb->type; }
     struct EnumDef* en = parser_enum(p, p->current);
     if (en) { advance(p); return en->type; }
+    enum TypeKind alias = parser_game_alias(p, p->current);
+    if (alias != TYPE_INVALID) {
+      p->game_alias_used |= parser_game_alias_bit(alias);
+      advance(p);
+      return alias;
+    }
     *struct_name = token_identifier(p, p->current);
     advance(p);
     return TYPE_STRUCT;
   }
   return parse_type(p);
+}
+
+internal enum TypeKind parse_type_reference(struct Parser* p, char** name, b8* tagged) {
+  i64 shape;
+  enum TypeKind type = parse_shaped_reference(p, name, tagged, &shape);
+  if (shape) error(p, "This type context requires an unshaped alias");
+  return type;
 }
 
 internal struct Ast* parse_block(struct Parser* p);
@@ -1281,11 +1523,8 @@ internal b8 is_update_token(enum TokenKind kind) {
          kind == TOK_PLUS_PLUS || kind == TOK_MINUS_MINUS;
 }
 
-// Assignment and postfix updates are statements, not value expressions.
-internal struct Ast* parse_update(struct Parser* p, char* name, struct SourceSpan name_span, b8 semicolon) {
+internal enum AssignOp parse_assign_operator(struct Parser* p) {
   enum AssignOp op;
-  struct Ast* value = NULL;
-
   switch (p->current.kind) {
     case TOK_EQUAL:       op = ASSIGN_SET; break;
     case TOK_PLUS_EQUAL:  op = ASSIGN_ADD; break;
@@ -1300,8 +1539,24 @@ internal struct Ast* parse_update(struct Parser* p, char* name, struct SourceSpa
     case TOK_SHIFT_RIGHT_EQUAL: op = ASSIGN_SHIFT_RIGHT; break;
     case TOK_PLUS_PLUS:   op = ASSIGN_INC; break;
     case TOK_MINUS_MINUS: op = ASSIGN_DEC; break;
-    default: error(p, "Expected assignment or update operator"); return NULL;
+    default: error(p, "Expected assignment or update operator"); return ASSIGN_SET;
   }
+  return op;
+}
+
+internal enum AssignOp parse_place_assign_operator(struct Parser* p, const char* message) {
+  if (!is_update_token(p->current.kind)) error(p, message);
+  enum AssignOp op = parse_assign_operator(p);
+  advance(p);
+  return op;
+}
+
+// Assignment and postfix updates are statements, not value expressions.
+internal struct Ast* parse_update(struct Parser* p, char* name, struct SourceSpan name_span, b8 semicolon) {
+  enum AssignOp op;
+  struct Ast* value = NULL;
+
+  op = parse_assign_operator(p);
   advance(p);
 
   if (op != ASSIGN_INC && op != ASSIGN_DEC)
@@ -1339,11 +1594,111 @@ internal i64 parse_array_length(struct Parser* p, b8 parameter, struct Ast** bou
     return 1; // Positive array shape until semantic resolution.
   }
   u64 length;
-  if (!token_integer(p->current, &length) || !length || length > INT64_MAX)
+  if (!token_integer(p->current, &length) || !length || length > INT64_MAX || shape_is_pointer_array((i64)length) || shape_is_multi_array((i64)length))
     error(p, "Array length must be a positive representable integer");
   advance(p);
   expect(p, TOK_RBRACKET, "Expected ']' after array length");
   return (i64)length;
+}
+
+internal i64 parse_alias_extent(struct Parser* p, i64 shape, b8 parameter, struct Ast** bound) {
+  if (!shape) return parse_array_length(p, parameter, bound);
+  if (bound) *bound = NULL;
+  if (match(p, TOK_STAR)) {
+    if (shape_is_pointer(shape) && !shape_is_array_pointer(shape)) {
+      shape--;
+      while (match(p, TOK_STAR)) shape--;
+    } else if (shape > 0 && shape <= INT32_MAX) {
+      shape = shape_array_pointer(shape);
+    } else error(p, "Unsupported pointer to shaped alias");
+  }
+  if (p->current.kind == TOK_STAR || p->current.kind == TOK_LBRACKET)
+    error(p, "Additional suffixes on shaped aliases are not supported yet");
+  return shape;
+}
+
+// Multidimensional shapes are currently limited to storage and layout queries.
+internal i64 parse_multi_array_suffix(struct Parser* p, i64 shape, struct Ast* bound) {
+  if (p->current.kind != TOK_LBRACKET || shape <= 0) return shape;
+  if (bound || shape_is_pointer_array(shape) || shape > 65535)
+    error(p, "Multidimensional arrays require literal dimensions from 1 to 65535");
+  i64 b = parse_array_length(p, FALSE, NULL), c = 0;
+  if (p->current.kind == TOK_LBRACKET) c = parse_array_length(p, FALSE, NULL);
+  if (b <= 0 || b > 65535 || c < 0 || c > 65535 || p->current.kind == TOK_LBRACKET)
+    error(p, "Multidimensional arrays require two or three literal dimensions from 1 to 65535");
+  return shape_multi(shape, b, c);
+}
+
+// Array pointers use a postfix star after one positive literal extent.
+internal i64 parse_array_pointer_suffix(struct Parser* p, i64 shape, struct Ast* bound) {
+  if (shape <= 0 || !match(p, TOK_STAR)) return shape;
+  if (bound || shape > INT32_MAX || p->current.kind == TOK_STAR || p->current.kind == TOK_LBRACKET)
+    error(p, "Array pointers require one literal extent and one pointer level");
+  return shape_array_pointer(shape);
+}
+
+// Pointer arrays are currently permitted in storage declarations, not signatures.
+internal i64 parse_pointer_array_suffix(struct Parser* p, i64 pointer_shape) {
+  if (!shape_is_pointer(pointer_shape) || p->current.kind != TOK_LBRACKET) return pointer_shape;
+  if (pointer_shape != ARRAY_RAW_POINTER) error(p, "pointer arrays require a single-level pointer element");
+  i64 count = parse_array_length(p, FALSE, NULL);
+  if (count > INT32_MAX) error(p, "pointer array extent exceeds implementation limit");
+  return ARRAY_POINTER_TAG + count;
+}
+
+internal void parse_alias_definition(struct Parser* p) {
+  struct SourceSpan span = p->current.span;
+  expect(p, TOK_ALIAS, "Expected alias");
+  char* record_name;
+  b8 tagged;
+  i64 base;
+  enum TypeKind type = parse_shaped_reference(p, &record_name, &tagged, &base);
+  i64 shape = parse_pointer_array_suffix(p, parse_alias_extent(p, base, FALSE, NULL));
+  shape = parse_multi_array_suffix(p, shape, NULL);
+  shape = parse_array_pointer_suffix(p, shape, NULL);
+  if (type == TYPE_VOID && shape > 0 && !shape_is_pointer_array(shape))
+    error(p, "void cannot be an array element");
+  if (type == TYPE_STRUCT) {
+    struct StructDef* def = p->record_defs;
+    for (; def; def = def->next) {
+      const char* candidate = tagged ? def->name : def->alias;
+      if (candidate && strcmp(candidate, record_name) == 0) break;
+    }
+    if (!def || (tagged == AGGREGATE_UNION && !def->is_union) ||
+        (tagged == AGGREGATE_STRUCT && def->is_union))
+      error(p, "Alias requires an earlier declared type");
+    record_name = def->name;
+    tagged = def->is_union ? AGGREGATE_UNION : AGGREGATE_STRUCT;
+  }
+  if (p->current.kind != TOK_IDENT) error(p, "Expected alias name");
+  if (parser_enum(p, p->current) || token_is_name(p->current, "print") ||
+      token_is_name(p->current, "size") || token_is_name(p->current, "alignment") ||
+      token_is_name(p->current, "offset") || token_is_name(p->current, "align") ||
+      token_is_name(p->current, "layout_size") || token_is_name(p->current, "layout_alignment") ||
+      token_is_name(p->current, "bitcast") || token_is_name(p->current, "asm") ||
+      token_is_name(p->current, "asm_outputs") || token_is_name(p->current, "include") ||
+      token_is_name(p->current, "callback") || token_is_name(p->current, "view") ||
+      token_is_name(p->current, "soa") || token_is_name(p->current, "aosoa") ||
+      token_is_name(p->current, "aosoa_components")) error(p, "Duplicate or reserved type alias name");
+  char* name = token_identifier(p, p->current);
+  parser_shadow_game_alias(p, name);
+  advance(p);
+  expect(p, TOK_SEMI, "Expected ';' after alias declaration");
+  struct TypeAlias* alias = parser_array_alloc(p, 1, sizeof(*alias));
+  *alias = (struct TypeAlias){.name=name, .type=type, .struct_name=record_name,
+    .tagged=tagged, .shape=shape, .span=span, .next=p->type_aliases};
+  parser_type_insert(p, name, alias, PARSER_ALIAS);
+  p->type_aliases = alias;
+}
+
+// Contextual marker only in a complete declaration initializer. Other uses
+// of this spelling (e.g. a function call or parenthesized expression) remain legal.
+internal b8 take_uninitialized(struct Parser* p) {
+  if (!token_is_name(p->current, "uninitialized")) return FALSE;
+  struct Lexer look = p->lexer;
+  if (next_token(&look).kind != TOK_SEMI) return FALSE;
+  advance(p);
+  return TRUE;
 }
 
 internal struct Ast* parse_array_initializer(struct Parser* p, enum TypeKind type,
@@ -1357,7 +1712,12 @@ internal struct Ast* parse_array_initializer(struct Parser* p, enum TypeKind typ
   node->array_decl.length_expr = bound;
   node->array_decl.struct_name = struct_name;
   node->array_decl.tagged = tagged;
-  if (length > 0 && match(p, TOK_LBRACE)) {
+  if (take_uninitialized(p)) {
+    node->uninitialized_storage = TRUE;
+  } else if (shape_is_multi_array(length) && p->current.kind == TOK_LBRACE) {
+    node->array_decl.initializer = parse_struct_literal(p);
+    node->array_decl.initializer->kind = AST_ARRAY_LITERAL;
+  } else if (length > 0 && match(p, TOK_LBRACE)) {
     // Allocate according to the number of written initializers, not the bound.
     struct CompilerArenaMark mark = compiler_arena_mark(&p->builders);
     struct Ast* local_values[PARSER_INLINE_POINTERS];
@@ -1365,7 +1725,7 @@ internal struct Ast* parse_array_initializer(struct Parser* p, enum TypeKind typ
     struct Ast** values = local_values;
     while (p->current.kind != TOK_RBRACE) {
       int count = node->array_decl.value_count;
-      if (!bound && count == length) error(p, "Too many array initializer values");
+      if (!bound && count == shape_array_count(length)) error(p, "Too many array initializer values");
       if (count == INT32_MAX) error(p, "Too many explicit initializers");
       values = parser_builder_grow(p, values, count, &capacity, INT32_MAX, sizeof(*values));
       values[count] = (type == TYPE_STRUCT || type_is_vector(type)) && p->current.kind == TOK_LBRACE
@@ -1376,7 +1736,7 @@ internal struct Ast* parse_array_initializer(struct Parser* p, enum TypeKind typ
     expect(p, TOK_RBRACE, "Expected '}' after array initializer");
     node->array_decl.values = parser_array_finish(p, values, (size_t)node->array_decl.value_count, sizeof(*values));
     compiler_arena_rewind(&p->builders, mark);
-    if (!bound && node->array_decl.value_count != length)
+    if (!bound && node->array_decl.value_count != shape_array_count(length))
       error(p, "Array initializer must have exactly the declared number of values");
   } else {
     node->array_decl.initializer = parse_expression(p);
@@ -1387,17 +1747,15 @@ internal struct Ast* parse_array_initializer(struct Parser* p, enum TypeKind typ
 
 internal struct Ast* parse_struct_variable(struct Parser* p) {
   struct SourceSpan span = p->current.span;
-  b8 tagged = AGGREGATE_ALIAS;
-  if (p->current.kind == TOK_STRUCT || p->current.kind == TOK_UNION) {
-    tagged = p->current.kind == TOK_UNION ? AGGREGATE_UNION : AGGREGATE_STRUCT;
-    advance(p);
-  }
-  if (p->current.kind != TOK_IDENT)
-    error(p, "Expected struct type name");
-  char* struct_name = token_identifier(p, p->current);
-  advance(p);
+  b8 tagged;
+  char* struct_name;
+  i64 base;
+  if (parse_shaped_reference(p, &struct_name, &tagged, &base) != TYPE_STRUCT)
+    error(p, "Expected aggregate type");
   struct Ast* bound = NULL;
-  i64 length = parse_array_length(p, FALSE, &bound);
+  i64 length = parse_pointer_array_suffix(p, parse_alias_extent(p, base, FALSE, &bound));
+  length = parse_multi_array_suffix(p, length, bound);
+  length = parse_array_pointer_suffix(p, length, bound);
   if (p->current.kind != TOK_IDENT)
     error(p, "Expected variable name after struct type");
   char* name = token_identifier(p, p->current);
@@ -1407,7 +1765,8 @@ internal struct Ast* parse_struct_variable(struct Parser* p) {
   expect(p, TOK_EQUAL, "Expected '=' before struct initializer");
   if (length)
     return parse_array_initializer(p, TYPE_STRUCT, name, span, length, bound, struct_name, tagged);
-  struct Ast* initializer = p->current.kind == TOK_LBRACE
+  b8 uninit = take_uninitialized(p);
+  struct Ast* initializer = uninit ? NULL : p->current.kind == TOK_LBRACE
     ? parse_struct_literal(p) : parse_expression(p);
   expect(p, TOK_SEMI, "Expected ';' after struct declaration");
   struct Ast* node = parser_node(p);
@@ -1416,12 +1775,467 @@ internal struct Ast* parse_struct_variable(struct Parser* p) {
   node->struct_var.struct_name = struct_name;
   node->struct_var.tagged = tagged;
   node->struct_var.name = name;
-  if (initializer->kind == AST_STRUCT_LITERAL) {
+  node->uninitialized_storage = uninit;
+  if (initializer && initializer->kind == AST_STRUCT_LITERAL) {
     node->struct_var.values = initializer->struct_literal.values;
     node->struct_var.value_count = initializer->struct_literal.count;
   } else {
     node->struct_var.value = initializer;
   }
+  return node;
+}
+
+// Contextual keyword: preserve ordinary identifiers named soa outside this
+// declaration form. Only previously declared records can supply columns.
+internal b8 soa_start(struct Parser* p) {
+  if (!token_is_name(p->current, "soa")) return FALSE;
+  struct Lexer look = p->lexer;
+  struct Token t = next_token(&look);
+  if (t.kind == TOK_STRUCT) return TRUE;
+  return t.kind == TOK_IDENT && next_token(&look).kind == TOK_LBRACKET;
+}
+
+internal void reject_aligned_split_record(struct Parser* p, struct StructDef* record) {
+  if (record->explicit_alignment) error(p, "explicitly aligned records are not supported in split layouts yet");
+  for (int i = 0; i < record->field_count; i++)
+    if (record->fields[i].explicit_alignment)
+      error(p, "explicitly aligned records are not supported in split layouts yet");
+}
+
+internal struct Ast* parse_soa_variable(struct Parser* p) {
+  struct SourceSpan span = p->current.span;
+  advance(p);
+  b8 tagged;
+  char* name;
+  if (parse_type_reference(p, &name, &tagged) != TYPE_STRUCT)
+    error(p, "Expected SoA record type");
+  struct StructDef* record = p->record_defs;
+  for (; record; record = record->next) {
+    const char* candidate = tagged ? record->name : record->alias;
+    if (candidate && strcmp(candidate, name) == 0) break;
+  }
+  if (!record || record->is_union) error(p, "soa requires an earlier declared struct record");
+  reject_aligned_split_record(p, record);
+  if (p->current.kind != TOK_LBRACKET) error(p, "soa requires a positive literal count");
+  i64 length = parse_array_length(p, FALSE, NULL);
+  if (length <= 0) error(p, "soa requires a positive literal count");
+  if (p->current.kind != TOK_IDENT) error(p, "Expected SoA variable name");
+  char* variable = token_identifier(p, p->current);
+  advance(p);
+  struct Ast* initializer = NULL;
+  b8 uninit = FALSE;
+  if (match(p, TOK_EQUAL)) {
+    uninit = take_uninitialized(p);
+    if (!uninit) initializer = p->current.kind == TOK_LBRACE ? parse_struct_literal(p) : parse_expression(p);
+  }
+  expect(p, TOK_SEMI, "Expected ';' after SoA declaration");
+
+  // Nominal identity includes the original record tag and count. The separator
+  // after the length makes the spelling unambiguous even for tags with digits.
+  size_t tag_capacity = strlen(record->name) + 48;
+  struct CompilerArenaMark tag_mark = compiler_arena_mark(&p->temporary);
+  char* tag = compiler_arena_alloc(&p->temporary, tag_capacity, FALSE);
+  if (!tag) error(p, "Out of memory naming SoA storage");
+  snprintf(tag, tag_capacity, "$soa_%llu_%s", (unsigned long long)length, record->name);
+  char* storage_name = compiler_string_intern(&p->strings, tag, strlen(tag));
+  if (!storage_name) error(p, "Out of memory naming SoA storage");
+  compiler_arena_rewind(&p->temporary, tag_mark);
+  struct StructDef* def = p->soa_defs;
+  for (; def; def = def->next) if (strcmp(def->name, storage_name) == 0) break;
+  if (!def) {
+    def = parser_array_alloc(p, 1, sizeof(*def));
+    def->name = storage_name;
+    def->span = span;
+    def->field_count = record->field_count;
+    def->fields = parser_array_alloc(p, (size_t)def->field_count, sizeof(*def->fields));
+    for (int i = 0; i < def->field_count; i++) {
+      struct StructField field = record->fields[i];
+      if (field.is_pointer || field.array_length ||
+          !(type_is_numeric(field.type) ||
+            field.type == TYPE_BOOL || field.type == TYPE_CHAR ||
+            (type_is_vector(field.type) && !type_is_mask(field.type))))
+        error(p, "soa currently requires scalar numeric, bool, char or numeric SIMD fields");
+      field.array_length = length;
+      def->fields[i] = field;
+    }
+    def->field_index = record->field_index; // Identical names and ordinals.
+    def->next = p->soa_defs;
+    p->soa_defs = def;
+  }
+  struct Ast* node = parser_node(p);
+  node->kind = AST_STRUCT_VAR_DECL;
+  node->span = span;
+  node->struct_var.name = variable;
+  node->struct_var.struct_name = def->name;
+  node->struct_var.tagged = AGGREGATE_STRUCT;
+  node->struct_var.value = initializer;
+  node->uninitialized_storage = uninit;
+  return node;
+}
+
+// Contextual view declaration: the descriptor owns no backing storage.
+internal b8 view_start(struct Parser* p) {
+  if (!token_is_name(p->current, "view")) return FALSE;
+  struct Lexer look = p->lexer;
+  struct Token next = next_token(&look);
+  if (token_is_name(next, "soa")) {
+    enum TokenKind kind = next_token(&look).kind;
+    return kind == TOK_LBRACKET || kind == TOK_IDENT || kind == TOK_STRUCT ||
+      kind == TOK_UNION || is_type_token(kind);
+  }
+  if (token_is_name(next, "aosoa") || token_is_name(next, "aosoa_components")) {
+    enum TokenKind kind = next_token(&look).kind;
+    return kind == TOK_LPAREN || kind == TOK_LBRACKET;
+  }
+  if (is_type_token(next.kind) || next.kind == TOK_STRUCT || next.kind == TOK_UNION)
+    return TRUE;
+  return next.kind == TOK_IDENT && next_token(&look).kind == TOK_LBRACKET;
+}
+
+internal char* aosoa_tag(struct Parser* p, const char* prefix,
+    u64 width, u64 length, const char* record);
+
+internal struct StructDef* parser_component_columns(struct Parser* p,
+    const struct StructField* field, u64 width, const char* record);
+
+internal struct StructDef* parser_recursive_columns(struct Parser* p,
+    struct StructDef* record, u64 width, unsigned depth);
+
+// Shared flat block generator for fixed-size storage and runtime views.
+internal struct StructDef* parser_view_block(struct Parser* p,
+    struct StructDef* record, u64 width, struct SourceSpan span, b8 components) {
+  reject_aligned_split_record(p, record);
+  char* tag = aosoa_tag(p, components ? "$aocblock_" : "$aoblock_", width, 0, record->name);
+  for (struct StructDef* block = p->soa_defs; block; block = block->next)
+    if (strcmp(block->name, tag) == 0) return block;
+  struct StructDef* block = parser_array_alloc(p, 1, sizeof(*block));
+  block->name = tag;
+  block->span = span;
+  block->field_count = record->field_count;
+  block->fields = parser_array_alloc(p, (size_t)block->field_count, sizeof(*block->fields));
+  for (int i = 0; i < block->field_count; i++) {
+    struct StructField field = record->fields[i];
+    if (field.is_pointer || field.array_length ||
+        !(type_is_numeric(field.type) || field.type == TYPE_BOOL || field.type == TYPE_CHAR ||
+          (type_is_vector(field.type) && !type_is_mask(field.type))))
+      error(p, "aosoa currently requires scalar numeric, bool, char or numeric SIMD fields");
+    if (components && type_is_vector(field.type)) {
+      struct StructDef* columns = parser_component_columns(p, &field, width, record->name);
+      field.type = TYPE_STRUCT;
+      field.struct_name = columns->name;
+      field.struct_tagged = AGGREGATE_STRUCT;
+      field.array_length = 0;
+    } else field.array_length = (i64)width;
+    block->fields[i] = field;
+  }
+  block->field_index = record->field_index;
+  block->next = p->soa_defs;
+  p->soa_defs = block;
+  return block;
+}
+
+// Parse and intern a descriptor type independently of its use site.
+internal struct StructDef* parse_view_type(struct Parser* p) {
+  struct SourceSpan span = p->current.span;
+  advance(p);
+  struct Lexer look = p->lexer;
+  b8 split = token_is_name(p->current, "soa") && next_token(&look).kind != TOK_LBRACKET;
+  u64 width = 0;
+  look = p->lexer;
+  b8 components = token_is_name(p->current, "aosoa_components") &&
+    next_token(&look).kind == TOK_LPAREN;
+  look = p->lexer;
+  if (components || (token_is_name(p->current, "aosoa") && next_token(&look).kind == TOK_LPAREN)) {
+    split = TRUE;
+    advance(p);
+    expect(p, TOK_LPAREN, "Expected '(' after view aosoa");
+    if (p->current.kind != TOK_INT || !token_integer(p->current, &width) ||
+        !width || width > 64 || (width & (width - 1)))
+      error(p, "aosoa view block width must be a power of two from 1 to 64");
+    advance(p);
+    expect(p, TOK_RPAREN, "Expected ')' after view aosoa block width");
+  } else if (split) advance(p);
+  char* name = NULL;
+  b8 tagged = FALSE;
+  enum TypeKind type = parse_type_reference(p, &name, &tagged);
+  struct StructDef* physical = NULL;
+  if (type == TYPE_STRUCT) {
+    struct StructDef* record = p->record_defs;
+    for (; record; record = record->next) {
+      const char* candidate = tagged ? record->name : record->alias;
+      if (candidate && strcmp(candidate, name) == 0) break;
+    }
+    if (!record || record->is_union || !record->field_count)
+      error(p, "view requires an earlier declared nonempty value struct");
+    if (split) reject_aligned_split_record(p, record);
+    b8 recursive = FALSE;
+    if (components) for (int i = 0; i < record->field_count; i++)
+      if (record->fields[i].type == TYPE_STRUCT) recursive = TRUE;
+    if (split && !recursive) for (int i = 0; i < record->field_count; i++) {
+      struct StructField* field = &record->fields[i];
+      if (field->is_pointer || field->array_length ||
+          !(type_is_numeric(field->type) || field->type == TYPE_BOOL || field->type == TYPE_CHAR ||
+            (type_is_vector(field->type) && !type_is_mask(field->type))))
+        error(p, "split view requires scalar or numeric SIMD record fields");
+    }
+    if (recursive) physical = parser_recursive_columns(p, record, width, 0);
+    else if (width) physical = parser_view_block(p, record, width, span, components);
+    name = record->name;
+  } else if (!(type_is_numeric(type) || type == TYPE_BOOL || type == TYPE_CHAR ||
+               (type_is_vector(type) && !type_is_mask(type)))) {
+    error(p, "view requires a numeric, bool, char, numeric SIMD or struct element");
+  }
+  if (split && type != TYPE_STRUCT) error(p, "split view requires a record type");
+  expect(p, TOK_LBRACKET, "Expected '[]' after view element type");
+  expect(p, TOK_RBRACKET, "view extent is runtime-sized; use empty brackets");
+  size_t capacity = (name ? strlen(name) : 0) + 48;
+  struct CompilerArenaMark mark = compiler_arena_mark(&p->temporary);
+  char* tag = compiler_arena_alloc(&p->temporary, capacity, FALSE);
+  if (!tag) error(p, "Out of memory naming view");
+  if (width) snprintf(tag, capacity, components ? "$aocview_%llu_%s" : "$aoview_%llu_%s", (unsigned long long)width, name);
+  else if (split) snprintf(tag, capacity, "$soaview_%s", name);
+  else snprintf(tag, capacity, "$view_%u_%s", (unsigned)type, name ? name : "");
+  char* storage = compiler_string_intern(&p->strings, tag, strlen(tag));
+  if (!storage) error(p, "Out of memory naming view");
+  compiler_arena_rewind(&p->temporary, mark);
+  struct StructDef* def = p->soa_defs;
+  for (; def; def = def->next) if (strcmp(def->name, storage) == 0) break;
+  if (!def) {
+    def = parser_array_alloc(p, 1, sizeof(*def));
+    def->name = storage;
+    def->span = span;
+    def->view_block_width = (u8)width;
+    def->view_block_tag = physical ? physical->name : NULL;
+    def->field_count = split ? 3 : 2;
+    def->fields = parser_array_alloc(p, def->field_count, sizeof(*def->fields));
+    def->fields[0] = (struct StructField){.name = parser_string_copy(p, split ? "$data" : "data"),
+      .type = split ? TYPE_VOID : type, .span = span, .struct_name = split ? NULL : name,
+      .struct_tagged = AGGREGATE_STRUCT, .is_pointer = 1};
+    def->fields[1] = (struct StructField){.name = parser_string_copy(p, "length"),
+      .type = TYPE_USIZE, .span = span};
+    if (split) def->fields[2] = (struct StructField){.name = parser_string_copy(p, "$extent"),
+      .type = TYPE_USIZE, .span = span};
+    if (!compiler_member_build(&p->arrays, &def->field_index, def->fields,
+        sizeof(*def->fields), def->field_count)) error(p, "Out of memory indexing view fields");
+    def->next = p->soa_defs;
+    p->soa_defs = def;
+  }
+  return def;
+}
+
+internal struct Ast* parse_view_variable(struct Parser* p) {
+  struct SourceSpan span = p->current.span;
+  struct StructDef* def = parse_view_type(p);
+  if (p->current.kind != TOK_IDENT) error(p, "Expected view variable name");
+  char* variable = token_identifier(p, p->current);
+  advance(p);
+  struct Ast* init = NULL;
+  if (match(p, TOK_EQUAL)) {
+    if (take_uninitialized(p)) error(p, "uninitialized view descriptors are not supported");
+    init = p->current.kind == TOK_LBRACE ? parse_struct_literal(p) : parse_expression(p);
+  }
+  expect(p, TOK_SEMI, "Expected ';' after view declaration");
+
+  struct Ast* node = parser_node(p);
+  node->kind = AST_STRUCT_VAR_DECL;
+  node->span = span;
+  node->struct_var.name = variable;
+  node->struct_var.struct_name = def->name;
+  node->struct_var.tagged = AGGREGATE_STRUCT;
+  if (struct_is_split_view(def) && init && init->kind == AST_STRUCT_LITERAL)
+    error(p, "split view requires layout_bind or an identical descriptor copy");
+  if (!init) {
+    node->struct_var.values = parser_array_alloc(p, def->field_count, sizeof(struct Ast*));
+    node->struct_var.value_count = def->field_count;
+    for (int i = 0; i < def->field_count; i++) {
+      struct Ast* value = parser_node(p);
+      value->kind = i ? AST_INT : AST_NULL;
+      value->span = span;
+      node->struct_var.values[i] = value;
+    }
+  } else if (init->kind == AST_STRUCT_LITERAL) {
+    node->struct_var.values = init->struct_literal.values;
+    node->struct_var.value_count = init->struct_literal.count;
+  } else node->struct_var.value = init;
+  return node;
+}
+
+// Contextual declaration: ordinary calls named aosoa remain legal.
+internal b8 aosoa_start(struct Parser* p) {
+  if (!token_is_name(p->current, "aosoa") &&
+      !token_is_name(p->current, "aosoa_components")) return FALSE;
+  struct Lexer look = p->lexer;
+  if (next_token(&look).kind != TOK_LPAREN) return FALSE;
+  struct Token t = next_token(&look);
+  if (t.kind == TOK_MINUS) t = next_token(&look);
+  if (next_token(&look).kind != TOK_RPAREN) return FALSE;
+  t = next_token(&look);
+  return t.kind == TOK_IDENT || t.kind == TOK_STRUCT;
+}
+
+internal char* aosoa_tag(struct Parser* p, const char* prefix,
+    u64 width, u64 length, const char* record) {
+  size_t capacity = strlen(record) + 64;
+  struct CompilerArenaMark mark = compiler_arena_mark(&p->temporary);
+  char* tag = compiler_arena_alloc(&p->temporary, capacity, FALSE);
+  if (!tag) error(p, "Out of memory naming AoSoA storage");
+  snprintf(tag, capacity, "%s%llu_%llu_%s", prefix,
+    (unsigned long long)width, (unsigned long long)length, record);
+  char* result = compiler_string_intern(&p->strings, tag, strlen(tag));
+  if (!result) error(p, "Out of memory naming AoSoA storage");
+  compiler_arena_rewind(&p->temporary, mark);
+  return result;
+}
+
+// Build a private aggregate of scalar columns for one vector field.
+// The tag includes vector type and width so equally shaped fields can share it.
+internal struct StructDef* parser_component_columns(struct Parser* p,
+    const struct StructField* field, u64 width, const char* record) {
+  unsigned lanes = type_vector_lanes(field->type);
+  if (lanes < 2 || lanes > 4)
+    error(p, "aosoa_components currently requires vectors with two to four lanes");
+  char* name = aosoa_tag(p, "$aocfield_", width, (u64)field->type, record);
+  for (struct StructDef* def = p->soa_defs; def; def = def->next)
+    if (strcmp(def->name, name) == 0) return def;
+  struct StructDef* def = parser_array_alloc(p, 1, sizeof(*def));
+  def->name = name;
+  def->span = field->span;
+  def->field_count = (int)lanes;
+  def->fields = parser_array_alloc(p, lanes, sizeof(*def->fields));
+  const char* names[] = {"x", "y", "z", "w"};
+  for (unsigned i = 0; i < lanes; i++) {
+    def->fields[i].name = parser_string_copy(p, names[i]);
+    def->fields[i].span = field->span;
+    def->fields[i].type = type_vector_element(field->type);
+    def->fields[i].array_length = (i64)width;
+  }
+  if (!compiler_member_build(&p->arrays, &def->field_index, def->fields,
+      sizeof(*def->fields), lanes)) error(p, "Out of memory indexing component columns");
+  def->next = p->soa_defs;
+  p->soa_defs = def;
+  return def;
+}
+
+// Recursively transpose value structs into physical field groups. A group
+// is shared by nominal record and width, never by structural coincidence.
+// Only publish a group after its children have been successfully built.
+internal struct StructDef* parser_recursive_columns(struct Parser* p,
+    struct StructDef* record, u64 width, unsigned depth) {
+  if (depth >= 64) error(p, "recursive component aggregate exceeds nesting limit");
+  if (record->is_union || !record->field_count)
+    error(p, "recursive component layout requires nonempty value structs");
+  reject_aligned_split_record(p, record);
+  char* name = aosoa_tag(p, "$aocnested_", width, 0, record->name);
+  for (struct StructDef* def = p->soa_defs; def; def = def->next)
+    if (strcmp(def->name, name) == 0) return def;
+  struct StructDef* def = parser_array_alloc(p, 1, sizeof(*def));
+  def->name = name;
+  def->span = record->span;
+  def->field_count = record->field_count;
+  def->fields = parser_array_alloc(p, (size_t)def->field_count, sizeof(*def->fields));
+  for (int i = 0; i < def->field_count; i++) {
+    struct StructField field = record->fields[i];
+    if (field.is_pointer || field.array_length)
+      error(p, "recursive component layout does not support pointer or array fields");
+    if (field.type == TYPE_STRUCT) {
+      struct StructDef* nested = p->record_defs;
+      for (; nested; nested = nested->next) {
+        const char* candidate = field.struct_tagged ? nested->name : nested->alias;
+        if (candidate && strcmp(candidate, field.struct_name) == 0) break;
+      }
+      if (!nested || nested->is_union || field.struct_tagged == AGGREGATE_UNION)
+        error(p, "recursive component layout requires previously declared value structs");
+      field.struct_name = parser_recursive_columns(p, nested, width, depth + 1)->name;
+      field.struct_tagged = AGGREGATE_STRUCT;
+    } else if (type_is_vector(field.type) && !type_is_mask(field.type)) {
+      struct StructDef* columns = parser_component_columns(p, &field, width, record->name);
+      field.type = TYPE_STRUCT;
+      field.struct_name = columns->name;
+      field.struct_tagged = AGGREGATE_STRUCT;
+    } else if (type_is_numeric(field.type) || field.type == TYPE_BOOL || field.type == TYPE_CHAR) {
+      field.array_length = (i64)width;
+    } else error(p, "recursive component layout requires numeric, bool, char or numeric SIMD leaves");
+    def->fields[i] = field;
+  }
+  def->field_index = record->field_index;
+  def->next = p->soa_defs;
+  p->soa_defs = def;
+  return def;
+}
+
+internal struct Ast* parse_aosoa_variable(struct Parser* p) {
+  struct SourceSpan span = p->current.span;
+  b8 components = token_is_name(p->current, "aosoa_components");
+  advance(p);
+  expect(p, TOK_LPAREN, "Expected '(' after aosoa");
+  u64 width;
+  if (p->current.kind != TOK_INT || !token_integer(p->current, &width) ||
+      !width || width > 64 || (width & (width - 1)))
+    error(p, "aosoa block width must be a power of two from 1 to 64");
+  advance(p);
+  expect(p, TOK_RPAREN, "Expected ')' after aosoa block width");
+  b8 tagged;
+  char* name;
+  if (parse_type_reference(p, &name, &tagged) != TYPE_STRUCT)
+    error(p, "Expected AoSoA record type");
+  struct StructDef* record = p->record_defs;
+  for (; record; record = record->next) {
+    const char* candidate = tagged ? record->name : record->alias;
+    if (candidate && strcmp(candidate, name) == 0) break;
+  }
+  if (!record || record->is_union || !record->field_count)
+    error(p, "aosoa requires an earlier declared nonempty struct record");
+  if (p->current.kind != TOK_LBRACKET) error(p, "aosoa requires a positive literal count");
+  i64 length = parse_array_length(p, FALSE, NULL);
+  if (length <= 0) error(p, "aosoa requires a positive literal count");
+  if (p->current.kind != TOK_IDENT) error(p, "Expected AoSoA variable name");
+  char* variable = token_identifier(p, p->current);
+  advance(p);
+  struct Ast* initializer = NULL;
+  b8 uninit = FALSE;
+  if (match(p, TOK_EQUAL)) {
+    uninit = take_uninitialized(p);
+    if (!uninit) initializer = p->current.kind == TOK_LBRACE ? parse_struct_literal(p) : parse_expression(p);
+  }
+  expect(p, TOK_SEMI, "Expected ';' after AoSoA declaration");
+  // Avoid overflow when rounding up. The last block has full physical width.
+  u64 blocks = (u64)length / width + ((u64)length % width != 0);
+  b8 recursive = FALSE;
+  if (components) for (int i = 0; i < record->field_count; i++)
+    if (record->fields[i].type == TYPE_STRUCT) recursive = TRUE;
+  char* block_name = aosoa_tag(p, recursive ? "$aocnested_" :
+    components ? "$aocblock_" : "$aoblock_", width, 0, record->name);
+  char* storage_name = aosoa_tag(p, components ? "$aocstorage_" : "$aosoa_", width, (u64)length, record->name);
+  struct StructDef* block = p->soa_defs;
+  for (; block; block = block->next) if (strcmp(block->name, block_name) == 0) break;
+  if (!block && recursive) block = parser_recursive_columns(p, record, width, 0);
+  if (!block) block = parser_view_block(p, record, width, span, components);
+  struct StructDef* def = p->soa_defs;
+  for (; def; def = def->next) if (strcmp(def->name, storage_name) == 0) break;
+  if (!def) {
+    def = parser_array_alloc(p, 1, sizeof(*def));
+    def->name = storage_name;
+    def->span = span;
+    def->field_count = 1;
+    def->fields = parser_array_alloc(p, 1, sizeof(*def->fields));
+    def->fields[0].name = parser_string_copy(p, "blocks");
+    def->fields[0].span = span;
+    def->fields[0].type = TYPE_STRUCT;
+    def->fields[0].struct_name = block->name;
+    def->fields[0].struct_tagged = AGGREGATE_STRUCT;
+    def->fields[0].array_length = (i64)blocks;
+    def->aosoa_count = length;
+    def->next = p->soa_defs;
+    p->soa_defs = def;
+  }
+  struct Ast* node = parser_node(p);
+  node->kind = AST_STRUCT_VAR_DECL;
+  node->span = span;
+  node->struct_var.name = variable;
+  node->struct_var.struct_name = def->name;
+  node->struct_var.tagged = AGGREGATE_STRUCT;
+  node->struct_var.value = initializer;
+  node->uninitialized_storage = uninit;
   return node;
 }
 
@@ -1470,14 +2284,133 @@ internal b8 loop_hint_token(struct Token token) {
     token_is_name(token, "vectorize") || token_is_name(token, "novectorize");
 }
 
+// Contextual do requires a braced body, preserving ordinary identifiers.
+internal b8 do_loop_start(struct Parser* p) {
+  if (!token_is_name(p->current, "do")) return FALSE;
+  struct Lexer look = p->lexer;
+  return next_token(&look).kind == TOK_LBRACE;
+}
+
 internal b8 loop_hint_start(struct Parser* p) {
   if (p->current.kind != TOK_AT) return FALSE;
   struct Lexer look = p->lexer;
   return loop_hint_token(next_token(&look));
 }
 
+// Deferred actions have no declarations or control transfers of their own.
+internal b8 defer_action_allowed(struct Ast* node) {
+  switch (node->kind) {
+    case AST_ASSIGN: case AST_FIELD_ASSIGN: case AST_INDEX_ASSIGN:
+      return TRUE;
+    case AST_CALL: return node->call.asm_type == TYPE_INVALID;
+    case AST_BLOCK:
+      for (int i = 0; i < node->block.count; i++)
+        if (!defer_action_allowed(node->block.statements[i])) return FALSE;
+      return TRUE;
+    default: return FALSE;
+  }
+}
+
+// Recognize only the range header prefix; leave C-style for clauses unchanged.
+internal b8 array_iteration_start(struct Parser* p) {
+  struct Lexer look = p->lexer;
+  struct Token token = p->current;
+  if (token.kind == TOK_STAR) token = next_token(&look);
+  if (token.kind != TOK_IDENT) return FALSE;
+  token = next_token(&look);
+  if (token.kind == TOK_COMMA) {
+    if (next_token(&look).kind != TOK_IDENT) return FALSE;
+    token = next_token(&look);
+  }
+  return token.kind == TOK_COLON;
+}
+
+internal struct Ast* parse_array_iteration(struct Parser* p, struct SourceSpan span) {
+  struct Ast* node = parser_node(p);
+  node->kind = AST_FOR;
+  node->span = span;
+  node->for_stmt.iteration_pointer = match(p, TOK_STAR);
+  node->for_stmt.iteration_value = token_identifier(p, p->current);
+  advance(p);
+  if (match(p, TOK_COMMA)) {
+    if (p->current.kind != TOK_IDENT) error(p, "Expected iteration index name");
+    node->for_stmt.iteration_index = token_identifier(p, p->current);
+    advance(p);
+  }
+  expect(p, TOK_COLON, "Expected ':' in array iteration");
+  if (p->current.kind != TOK_IDENT) error(p, "Array iteration requires a named array or inline field");
+  struct Ast* source = parser_node(p);
+  source->kind = AST_IDENT;
+  source->span = p->current.span;
+  source->name = token_identifier(p, p->current);
+  advance(p);
+  // Restrict the source to stable named storage paths; no calls, computed
+  // indices or pointer dereferences that could change the selected array.
+  while (match(p, TOK_DOT)) {
+    if (p->current.kind != TOK_IDENT) error(p, "Expected iteration source field name");
+    struct Ast* field = parser_node(p);
+    field->kind = AST_FIELD;
+    field->span = source->span;
+    field->field.base = source;
+    field->field.field = token_identifier(p, p->current);
+    advance(p);
+    source = field;
+  }
+  node->for_stmt.iteration_source = source;
+  expect(p, TOK_RPAREN, "Array iteration requires a named array or inline field");
+  p->loop_depth++;
+  node->for_stmt.body = parse_statement(p);
+  p->loop_depth--;
+  return node;
+}
+
 static struct Ast* parse_statement_inner(struct Parser* p) {
   struct SourceSpan start_span = p->current.span;
+  // Labels are contextual: ordinary identifiers and functions named escape
+  // remain valid. A label can only prefix a loop, never a declaration.
+  if (p->current.kind == TOK_IDENT) {
+    struct Lexer look = p->lexer;
+    struct Token next = next_token(&look);
+    if (token_is_name(p->current, "fallthrough") && next.kind == TOK_SEMI)
+      error(p, "fallthrough must be the final direct statement of a non-final switch case");
+    if (token_is_name(p->current, "defer") &&
+        (next.kind == TOK_IDENT || next.kind == TOK_STAR || next.kind == TOK_LBRACE)) {
+      advance(p);
+      struct Ast* node = parser_node(p);
+      node->kind = AST_DEFER;
+      node->span = start_span;
+      node->escape_stmt.body = parse_statement(p);
+      if (!defer_action_allowed(node->escape_stmt.body))
+        error(p, "defer requires calls, assignments or blocks of deferred actions");
+      return node;
+    }
+    if (next.kind == TOK_COLON) {
+      struct Ast* label = parser_node(p);
+      label->kind = AST_LOOP_LABEL;
+      label->span = start_span;
+      label->escape_stmt.name = token_identifier(p, p->current);
+      advance(p);
+      expect(p, TOK_COLON, "Expected ':' after loop label");
+      struct Ast* loop = parse_statement(p);
+      if (loop->kind != AST_FOR && loop->kind != AST_WHILE)
+        error(p, "A loop label must prefix a for or while loop");
+      label->escape_stmt.body = loop;
+      return label;
+    }
+    if (token_is_name(p->current, "escape") && next.kind == TOK_INT)
+      error(p, "escape requires a named loop label, not a numeric level");
+    if (token_is_name(p->current, "escape") && next.kind == TOK_IDENT &&
+        next_token(&look).kind == TOK_SEMI) {
+      advance(p);
+      struct Ast* node = parser_node(p);
+      node->kind = AST_ESCAPE;
+      node->span = start_span;
+      node->escape_stmt.name = token_identifier(p, p->current);
+      advance(p);
+      expect(p, TOK_SEMI, "Expected ';' after escape target");
+      return node;
+    }
+  }
   if (loop_hint_start(p)) {
     u32 unroll = 0, vectorize = 0;
     while (loop_hint_start(p)) {
@@ -1502,8 +2435,8 @@ static struct Ast* parse_statement_inner(struct Parser* p) {
       advance(p);
       expect(p, TOK_RPAREN, "Expected ')' after loop optimization count");
     }
-    if (p->current.kind != TOK_FOR && p->current.kind != TOK_WHILE)
-      error(p, "Loop optimization attributes require a for or while loop");
+    if (p->current.kind != TOK_FOR && p->current.kind != TOK_WHILE && !do_loop_start(p))
+      error(p, "Loop optimization attributes require a for or while loop (including do-while)");
     struct Ast* loop = parse_statement_inner(p);
     loop->loop_unroll = unroll;
     loop->loop_vectorize = vectorize;
@@ -1517,14 +2450,18 @@ static struct Ast* parse_statement_inner(struct Parser* p) {
     struct Lexer look = p->lexer;
     if (is_type_token(p->current.kind) || (p->current.kind == TOK_STRUCT || p->current.kind == TOK_UNION) ||
         (p->current.kind == TOK_IDENT && next_token(&look).kind != TOK_EQUAL)) {
-      node->var_decl.type = parse_type_reference(p, &node->var_decl.struct_name, &node->var_decl.tagged);
-      node->var_decl.length = parse_array_length(p, FALSE, &node->var_decl.length_expr);
+      i64 base;
+      node->var_decl.type = parse_shaped_reference(p, &node->var_decl.struct_name, &node->var_decl.tagged, &base);
+      node->var_decl.length = parse_alias_extent(p, base, FALSE, &node->var_decl.length_expr);
+      if (shape_is_multi_array(node->var_decl.length) || shape_is_pointer_array(node->var_decl.length))
+        error(p, "This constant array shape is not supported");
       if (node->var_decl.length < 0) error(p, "const cannot declare a pointer");
     }
     if (p->current.kind != TOK_IDENT) error(p, "Expected constant name");
     node->var_decl.name = token_identifier(p, p->current);
     advance(p);
     expect(p, TOK_EQUAL, "Expected '=' after constant name");
+    if (take_uninitialized(p)) error(p, "uninitialized constants are not supported");
     if (node->var_decl.length > 0 && p->current.kind == TOK_LBRACE) {
       struct Ast* array = parse_array_initializer(p, node->var_decl.type, node->var_decl.name, start_span,
         node->var_decl.length, node->var_decl.length_expr, node->var_decl.struct_name, node->var_decl.tagged);
@@ -1590,60 +2527,25 @@ static struct Ast* parse_statement_inner(struct Parser* p) {
     return node;
   }
 
-  if (match(p, TOK_SWITCH)) {
+  if (match(p, TOK_SWITCH)) return parse_switch(p, start_span, FALSE);
+
+  // do { ... } while (condition); tests after the body scope has exited.
+  if (do_loop_start(p)) {
+    advance(p);
+    p->loop_depth++;
+    struct Ast* body = parse_statement(p);
+    p->loop_depth--;
+    expect(p, TOK_WHILE, "Expected while after do body");
+    expect(p, TOK_LPAREN, "Expected '(' after do-while");
+    struct Ast* condition = parse_expression(p);
+    expect(p, TOK_RPAREN, "Expected ')' after do-while condition");
+    expect(p, TOK_SEMI, "Expected ';' after do-while condition");
     struct Ast* node = parser_node(p);
-    node->kind = AST_SWITCH;
+    node->kind = AST_WHILE;
     node->span = start_span;
-    expect(p, TOK_LPAREN, "Expected '(' after switch");
-    node->switch_stmt.selector = parse_expression(p);
-    expect(p, TOK_RPAREN, "Expected ')' after switch selector");
-    expect(p, TOK_LBRACE, "Expected '{' after switch selector");
-    struct CompilerArenaMark mark = compiler_arena_mark(&p->builders);
-    struct Ast* inline_cases[PARSER_INLINE_POINTERS];
-    struct Ast** cases = inline_cases;
-    int count = 0, capacity = PARSER_INLINE_POINTERS;
-    b8 has_default = FALSE;
-    p->switch_depth++;
-    while (p->current.kind != TOK_RBRACE) {
-      struct Ast* arm = parser_node(p);
-      arm->kind = AST_SWITCH_CASE;
-      arm->span = p->current.span;
-      if (match(p, TOK_CASE)) arm->switch_case.label = parse_expression(p);
-      else if (match(p, TOK_DEFAULT)) {
-        if (has_default) error(p, "Duplicate default case");
-        has_default = TRUE;
-      } else error(p, "Expected case or default in switch");
-      expect(p, TOK_COLON, "Expected ':' after switch label");
-      struct CompilerArenaMark body_mark = compiler_arena_mark(&p->builders);
-      struct Ast* inline_body[PARSER_INLINE_POINTERS];
-      struct Ast** statements = inline_body;
-      int n = 0, cap = PARSER_INLINE_POINTERS;
-      while (p->current.kind != TOK_CASE && p->current.kind != TOK_DEFAULT && p->current.kind != TOK_RBRACE) {
-        if (p->current.kind == TOK_EOF) error(p, "Expected '}' after switch");
-        if (n == INT32_MAX) error(p, "Too many statements in switch case");
-        statements = parser_builder_grow(p, statements, n, &cap, INT32_MAX, sizeof(*statements));
-        statements[n++] = parse_statement(p);
-      }
-      struct Ast* body = parser_node(p);
-      body->kind = AST_BLOCK;
-      body->span = arm->span;
-      body->block.count = n;
-      body->block.statements = parser_array_finish(p, statements, (size_t)n, sizeof(*statements));
-      compiler_arena_rewind(&p->builders, body_mark);
-      arm->switch_case.body = body;
-      if (count == INT32_MAX) error(p, "Too many switch cases");
-      cases = parser_builder_grow(p, cases, count, &capacity, INT32_MAX, sizeof(*cases));
-      cases[count++] = arm;
-    }
-    p->switch_depth--;
-    expect(p, TOK_RBRACE, "Expected '}' after switch");
-    struct Ast* list = parser_node(p);
-    list->kind = AST_BLOCK;
-    list->span = start_span;
-    list->block.count = count;
-    list->block.statements = parser_array_finish(p, cases, (size_t)count, sizeof(*cases));
-    compiler_arena_rewind(&p->builders, mark);
-    node->switch_stmt.cases = list;
+    node->while_stmt.condition = condition;
+    node->while_stmt.body = body;
+    node->while_stmt.post_test = TRUE;
     return node;
   }
 
@@ -1662,6 +2564,7 @@ static struct Ast* parse_statement_inner(struct Parser* p) {
     node->span = start_span;
     node->while_stmt.condition = condition;
     node->while_stmt.body = body;
+    node->while_stmt.post_test = FALSE;
     return node;
   }
 
@@ -1669,6 +2572,7 @@ static struct Ast* parse_statement_inner(struct Parser* p) {
   // Any clause may be omitted. The initializer can declare a scoped variable.
   if (match(p, TOK_FOR)) {
     expect(p, TOK_LPAREN, "Expected '(' after for");
+    if (array_iteration_start(p)) return parse_array_iteration(p, start_span);
 
     struct Ast* initializer = NULL;
     if (!match(p, TOK_SEMI)) {
@@ -1735,17 +2639,23 @@ static struct Ast* parse_statement_inner(struct Parser* p) {
     return node;
   }
 
+  if (view_start(p)) return parse_view_variable(p);
+  if (aosoa_start(p)) return parse_aosoa_variable(p);
+  if (soa_start(p)) return parse_soa_variable(p);
+
   // Tagged struct declarations require `struct`; aliases use their own type name.
   if ((p->current.kind == TOK_STRUCT || p->current.kind == TOK_UNION))
     return parse_struct_variable(p);
   struct CallbackType* cb = parser_callback(p, p->current);
   struct EnumDef* en = parser_enum(p, p->current);
-  enum TypeKind named_type = cb ? cb->type : en ? en->type : TYPE_INVALID;
+  struct TypeAlias* named_alias = parser_alias(p, p->current);
+  enum TypeKind named_type = named_alias ? (named_alias->type == TYPE_STRUCT ? TYPE_INVALID : named_alias->type)
+    : cb ? cb->type : en ? en->type : parser_game_alias(p, p->current);
   if (named_type != TYPE_INVALID) {
     struct Lexer look = p->lexer;
     enum TokenKind next = next_token(&look).kind;
     if (next == TOK_LBRACKET) {
-      if (after_brackets(look) != TOK_IDENT) named_type = TYPE_INVALID;
+      if (after_array_brackets(look) != TOK_IDENT) named_type = TYPE_INVALID;
     } else if (next != TOK_IDENT && next != TOK_STAR) named_type = TYPE_INVALID;
   }
   if (p->current.kind == TOK_IDENT && named_type == TYPE_INVALID) {
@@ -1754,19 +2664,22 @@ static struct Ast* parse_statement_inner(struct Parser* p) {
     if (following.kind == TOK_IDENT || following.kind == TOK_STAR)
       return parse_struct_variable(p);
     if (following.kind == TOK_LBRACKET) {
-      if (after_brackets(lookahead) == TOK_IDENT)
+      if (after_array_brackets(lookahead) == TOK_IDENT)
         return parse_struct_variable(p);
     }
   }
 
   // Local declarations use a type-first syntax: i32 value or i32[5] values.
   if (is_type_token(p->current.kind) || named_type != TYPE_INVALID) {
-    enum TypeKind type;
-    if (named_type != TYPE_INVALID) { type = named_type; advance(p); }
-    else type = parse_type(p);
+    char* nominal;
+    b8 tagged;
+    i64 base;
+    enum TypeKind type = parse_shaped_reference(p, &nominal, &tagged, &base);
     struct Ast* bound = NULL;
-    i64 array_length = parse_array_length(p, FALSE, &bound);
-    if (type == TYPE_VOID && !shape_is_pointer(array_length))
+    i64 array_length = parse_pointer_array_suffix(p, parse_alias_extent(p, base, FALSE, &bound));
+    array_length = parse_multi_array_suffix(p, array_length, bound);
+    array_length = parse_array_pointer_suffix(p, array_length, bound);
+    if (type == TYPE_VOID && !shape_is_pointer(array_length) && !shape_is_pointer_array(array_length))
       error(p, "void is not allowed for variables");
 
     if (p->current.kind != TOK_IDENT)
@@ -1787,7 +2700,8 @@ static struct Ast* parse_statement_inner(struct Parser* p) {
 
     expect(p, TOK_EQUAL, "Expected '='");
 
-    struct Ast* value = type_is_vector(type) && p->current.kind == TOK_LBRACE
+    b8 uninit = take_uninitialized(p);
+    struct Ast* value = uninit ? NULL : type_is_vector(type) && p->current.kind == TOK_LBRACE
       ? parse_struct_literal(p) : parse_expression(p);
     expect(p, TOK_SEMI, "Expected ';'");
 
@@ -1797,6 +2711,7 @@ static struct Ast* parse_statement_inner(struct Parser* p) {
     node->var_decl.type = type;
     node->var_decl.name = name;
     node->var_decl.value = value;
+    node->uninitialized_storage = uninit;
 
     return node;
   }
@@ -1819,17 +2734,39 @@ static struct Ast* parse_statement_inner(struct Parser* p) {
     return node;
   }
 
-  if (p->current.kind == TOK_STAR) {
+  if (p->current.kind == TOK_STAR || p->current.kind == TOK_LPAREN) {
+    b8 bare_deref = p->current.kind == TOK_STAR;
     struct Ast* target = parse_unary(p);
-    expect(p, TOK_EQUAL, "Expected '=' after dereference");
-    struct Ast* value = parse_expression(p);
+    if (target->kind != AST_INDEX && target->kind != AST_FIELD && target->kind != AST_IDENT)
+      error(p, "Expected addressable assignment destination");
+    enum AssignOp op = parse_place_assign_operator(p, "Expected assignment after place");
+    // Postfix updates are statements, not C-style value expressions. Require
+    // parentheses to distinguish a pointee update from advancing the pointer.
+    if (bare_deref && (op == ASSIGN_INC || op == ASSIGN_DEC))
+      error(p, "Parenthesize dereference for postfix update: (*p)++");
+    struct Ast* value = op == ASSIGN_INC || op == ASSIGN_DEC ? NULL : parse_expression(p);
     expect(p, TOK_SEMI, "Expected ';' after assignment");
     struct Ast* node = parser_node(p);
-    node->kind = AST_INDEX_ASSIGN;
     node->span = target->span;
-    node->index_assign.base = target->index.base;
-    node->index_assign.offset = target->index.offset;
-    node->index_assign.value = value;
+    if (target->kind == AST_IDENT) {
+      node->kind = AST_ASSIGN;
+      node->assign.name = target->name;
+      node->assign.value = value;
+      node->assign.op = op;
+    } else if (target->kind == AST_FIELD) {
+      node->kind = AST_FIELD_ASSIGN;
+      node->field_assign.base = target->field.base;
+      node->field_assign.field = target->field.field;
+      node->field_assign.value = value;
+      node->field_assign.op = op;
+    } else {
+      node->kind = AST_INDEX_ASSIGN;
+      node->index_assign.base = target->index.base;
+      node->index_assign.offset = target->index.offset;
+      node->index_assign.explicit_deref = target->index.explicit_deref;
+      node->index_assign.value = value;
+      node->index_assign.op = op;
+    }
     return node;
   }
 
@@ -1853,9 +2790,9 @@ static struct Ast* parse_statement_inner(struct Parser* p) {
     }
     struct Ast* target = parse_postfix(p, base);
     if (target->kind == AST_FIELD || target->kind == AST_INDEX) {
-      expect(p, TOK_EQUAL, target->kind == AST_FIELD
+      enum AssignOp op = parse_place_assign_operator(p, target->kind == AST_FIELD
         ? "Expected '=' after struct field" : "Expected '=' after array index");
-      struct Ast* value = parse_expression(p);
+      struct Ast* value = op == ASSIGN_INC || op == ASSIGN_DEC ? NULL : parse_expression(p);
       expect(p, TOK_SEMI, "Expected ';' after assignment");
       struct Ast* node = parser_node(p);
       node->span = name_span;
@@ -1864,11 +2801,14 @@ static struct Ast* parse_statement_inner(struct Parser* p) {
         node->field_assign.base = target->field.base;
         node->field_assign.field = target->field.field;
         node->field_assign.value = value;
+        node->field_assign.op = op;
       } else {
         node->kind = AST_INDEX_ASSIGN;
         node->index_assign.base = target->index.base;
         node->index_assign.offset = target->index.offset;
+        node->index_assign.explicit_deref = target->index.explicit_deref;
         node->index_assign.value = value;
+        node->index_assign.op = op;
       }
       return node;
     }
@@ -1956,11 +2896,15 @@ internal struct Ast* parse_block(struct Parser* p) {
   return parse_function_block(p, FALSE);
 }
 
-internal void parse_attributes(struct Parser* p, b8* nodiscard, b8* expression, char** cpu_features, b8* naked, b8* inline_policy, b8* optimize_policy) {
+internal void parse_attributes(struct Parser* p, b8* nodiscard, b8* expression, char** cpu_features, b8* naked, b8* inline_policy, b8* optimize_policy, b8* symmetric) {
   while (match(p, TOK_AT)) {
     if (token_is_name(p->current, "nodiscard")) {
       if (*nodiscard) error(p, "Duplicate @nodiscard attribute");
       *nodiscard = TRUE;
+    } else if (token_is_name(p->current, "symmetric")) {
+      if (!symmetric) error(p, "@symmetric requires a custom operator");
+      if (*symmetric) error(p, "Duplicate @symmetric attribute");
+      *symmetric = TRUE;
     } else if (token_is_name(p->current, "expression")) {
       if (*expression) error(p, "Duplicate @expression attribute");
       *expression = TRUE;
@@ -2016,19 +2960,33 @@ static struct Ast* parse_function(struct Parser* p, char* owner) {
   b8 expression = FALSE;
   char* cpu_features = NULL;
   b8 naked = FALSE;
-  b8 inline_policy = 0, optimize_policy = 0;
-  parse_attributes(p, &nodiscard, &expression, &cpu_features, &naked, &inline_policy, &optimize_policy);
+  b8 inline_policy = 0, optimize_policy = 0, symmetric = FALSE;
+  parse_attributes(p, &nodiscard, &expression, &cpu_features, &naked, &inline_policy, &optimize_policy, &symmetric);
   b8 is_internal = match(p, TOK_INTERNAL);
-  if (is_internal) parse_attributes(p, &nodiscard, &expression, &cpu_features, &naked, &inline_policy, &optimize_policy);
+  if (is_internal) parse_attributes(p, &nodiscard, &expression, &cpu_features, &naked, &inline_policy, &optimize_policy, &symmetric);
   b8 is_external = match(p, TOK_EXTERN);
   if (is_internal && (is_external || owner))
     error(p, "internal requires a file-scope function definition");
   char* return_struct_name;
   b8 return_struct_tagged;
-  enum TypeKind return_type = parse_type_reference(p,
-    &return_struct_name, &return_struct_tagged);
+  enum TypeKind return_type;
   struct Ast* return_length_expr = NULL;
-  i64 return_shape = parse_array_length(p, FALSE, &return_length_expr);
+  i64 return_shape = 0;
+  if (view_start(p)) {
+    if (is_external || owner)
+      error(p, "view returns currently require a file-scope Ultima function");
+    struct StructDef* view = parse_view_type(p);
+    return_type = TYPE_STRUCT;
+    return_struct_name = view->name;
+    return_struct_tagged = AGGREGATE_STRUCT;
+  } else {
+    i64 base;
+    return_type = parse_shaped_reference(p, &return_struct_name, &return_struct_tagged, &base);
+    return_shape = parse_alias_extent(p, base, FALSE, &return_length_expr);
+    if (shape_is_multi_array(return_shape) || shape_is_pointer_array(return_shape))
+      error(p, "This array shape is not supported in function returns");
+    return_shape = parse_array_pointer_suffix(p, return_shape, return_length_expr);
+  }
 
   if (p->current.kind != TOK_IDENT)
     error(p, "Expected function name");
@@ -2040,6 +2998,46 @@ static struct Ast* parse_function(struct Parser* p, char* owner) {
   struct SourceSpan name_span = p->current.span;
   char* name = token_identifier(p, p->current);
   advance(p);
+  b8 custom_operator = owner && strcmp(name, "operator") == 0 && p->current.kind != TOK_LPAREN;
+  b8 index_setter = FALSE;
+  if (custom_operator) {
+    b8 comparison = FALSE;
+    switch (p->current.kind) {
+      case TOK_PLUS: name = "$operator_add"; break;
+      case TOK_MINUS: name = "$operator_sub"; break;
+      case TOK_STAR: name = "$operator_mul"; break;
+      case TOK_SLASH: name = "$operator_div"; break;
+      case TOK_LBRACKET:
+        advance(p);
+        if (p->current.kind != TOK_RBRACKET) error(p, "Expected ']' in custom indexing operator");
+        name = "$operator_index"; break;
+      case TOK_BANG: name = "$operator_not"; break;
+      case TOK_TILDE: name = "$operator_bit_not"; break;
+      case TOK_EQUAL_EQUAL: name = "$operator_eq"; comparison = TRUE; break;
+      case TOK_BANG_EQUAL: name = "$operator_ne"; comparison = TRUE; break;
+      case TOK_LESS: name = "$operator_lt"; comparison = TRUE; break;
+      case TOK_LESS_EQUAL: name = "$operator_le"; comparison = TRUE; break;
+      case TOK_GREATER: name = "$operator_gt"; comparison = TRUE; break;
+      case TOK_GREATER_EQUAL: name = "$operator_ge"; comparison = TRUE; break;
+      default: error(p, "unsupported custom operator");
+    }
+    advance(p);
+    if (!strcmp(name, "$operator_index") && match(p, TOK_EQUAL)) {
+      name = "$operator_index_set";
+      index_setter = TRUE;
+    }
+    if (index_setter && (return_type != TYPE_VOID || return_shape))
+      error(p, "custom indexing setter requires void return type");
+    if (comparison && (return_shape || return_type != TYPE_BOOL))
+      error(p, "custom comparison operator requires bool return type");
+    if (strcmp(name, "$operator_not") == 0 && (return_shape || return_type != TYPE_BOOL))
+      error(p, "custom logical not operator requires bool return type");
+    // Only indexing may return a pointer, denoting a writable element.
+    if ((return_shape && !(strcmp(name, "$operator_index") == 0 &&
+          return_shape == ARRAY_RAW_POINTER && !type_is_callback(return_type))) ||
+        (return_type == TYPE_VOID && !index_setter))
+      error(p, "custom operator requires a value return type (indexing may return a non-void element pointer)");
+  }
 
   if (!match(p, TOK_LPAREN))
     error(p, "Unexpected token after function");
@@ -2052,7 +3050,7 @@ static struct Ast* parse_function(struct Parser* p, char* owner) {
   if (owner) {
     if (is_external) error(p, "struct methods cannot be external");
     params = parser_builder_grow(p, params, count, &capacity, INT32_MAX, sizeof(*params));
-    params[count++] = (struct Parameter){.name = "$self", .array_length = ARRAY_RAW_POINTER,
+    params[count++] = (struct Parameter){.name = "$self", .array_length = custom_operator && !return_shape && !index_setter ? 0 : ARRAY_RAW_POINTER,
       .type = TYPE_STRUCT, .span = name_span, .struct_name = owner, .struct_tagged = TRUE};
   }
 
@@ -2063,10 +3061,24 @@ static struct Ast* parse_function(struct Parser* p, char* owner) {
 
       char* parameter_struct_name;
       b8 parameter_struct_tagged;
-      enum TypeKind type = parse_type_reference(p,
-        &parameter_struct_name, &parameter_struct_tagged);
+      enum TypeKind type;
       struct Ast* length_expr = NULL;
-      i64 array_length = parse_array_length(p, TRUE, &length_expr);
+      i64 array_length = 0;
+      if (view_start(p)) {
+        if (is_external) error(p, "view parameters require an Ultima function, not extern");
+        struct StructDef* view = parse_view_type(p);
+        type = TYPE_STRUCT;
+        parameter_struct_name = view->name;
+        parameter_struct_tagged = AGGREGATE_STRUCT;
+        if (match(p, TOK_STAR)) array_length = ARRAY_RAW_POINTER;
+      } else {
+        i64 base;
+        type = parse_shaped_reference(p, &parameter_struct_name, &parameter_struct_tagged, &base);
+        array_length = parse_alias_extent(p, base, TRUE, &length_expr);
+        if (shape_is_multi_array(array_length) || shape_is_pointer_array(array_length))
+          error(p, "This array shape is not supported in parameters");
+        array_length = parse_array_pointer_suffix(p, array_length, length_expr);
+      }
       if (type == TYPE_VOID && !shape_is_pointer(array_length))
         error(p, "void is not allowed for parameters");
       if (p->current.kind != TOK_IDENT)
@@ -2095,9 +3107,28 @@ static struct Ast* parse_function(struct Parser* p, char* owner) {
   }
 
   expect(p, TOK_RPAREN, "Expected ')' after parameters");
+  if (custom_operator) {
+    // Unary minus and binary subtraction have distinct qualified names.
+    if (count == 1 && strcmp(name, "$operator_sub") == 0) name = "$operator_neg";
+    b8 unary = strcmp(name, "$operator_neg") == 0 || strcmp(name, "$operator_not") == 0 ||
+      strcmp(name, "$operator_bit_not") == 0;
+    if (index_setter) {
+      if (count != 3 || params[1].array_length || params[2].array_length ||
+          !type_is_integer(params[1].type) || type_is_callback(params[2].type))
+        error(p, "custom indexing setter requires an integer index and one value parameter");
+    } else if (unary) {
+      if (count != 1) error(p, "custom unary operator requires no explicit parameters");
+    } else if (count != 2 || params[1].array_length || type_is_callback(params[1].type))
+      error(p, "custom binary operator requires one value parameter");
+    if (strcmp(name, "$operator_index") == 0 && !type_is_integer(params[1].type))
+      error(p, "custom indexing operator requires an integer index parameter");
+  }
   params = parser_array_finish(p, params, (size_t)count, sizeof(*params));
   compiler_arena_rewind(&p->builders, mark);
-  parse_attributes(p, &nodiscard, &expression, &cpu_features, &naked, &inline_policy, &optimize_policy);
+  parse_attributes(p, &nodiscard, &expression, &cpu_features, &naked, &inline_policy, &optimize_policy, &symmetric);
+  if (symmetric && (!custom_operator || (strcmp(name, "$operator_add") && strcmp(name, "$operator_mul")) ||
+      count != 2 || !type_is_numeric(params[1].type)))
+    error(p, "@symmetric requires a custom + or * operator with a numeric scalar parameter");
   b8 declaration = p->current.kind == TOK_SEMI;
   if ((inline_policy || optimize_policy) && (is_external || declaration))
     error(p, "Optimization attributes require a function definition");
@@ -2171,13 +3202,14 @@ static struct Ast* parse_function(struct Parser* p, char* owner) {
   fn->function.parameter_count = count;
   fn->function.body = body;
   fn->function.is_external = is_external;
-  fn->function.is_internal = is_internal;
+  fn->function.is_internal = is_internal || custom_operator;
   fn->function.merged_declaration = FALSE;
   fn->function.nodiscard = nodiscard;
   fn->function.cpu_features = cpu_features;
   fn->function.naked = naked;
   fn->function.inline_policy = inline_policy;
   fn->function.optimize_policy = optimize_policy;
+  fn->function.symmetric = symmetric;
   fn->function.next = NULL;
   return fn;
 }
@@ -2197,11 +3229,25 @@ internal b8 constant_initializer(struct Ast* value) {
   }
 }
 
+internal u32 parse_aggregate_alignment(struct Parser* p) {
+  if (!named_call_start(p, "align")) return 0;
+  advance(p);
+  expect(p, TOK_LPAREN, "Expected '(' after align");
+  u64 amount;
+  if (p->current.kind != TOK_INT || !token_integer(p->current, &amount) ||
+      !amount || amount > 4096 || (amount & (amount - 1)))
+    error(p, "aggregate alignment requires a literal power of two from 1 to 4096");
+  advance(p);
+  expect(p, TOK_RPAREN, "Expected ')' after aggregate alignment");
+  return (u32)amount;
+}
+
 internal struct StructDef* parse_struct_definition(struct Parser* p,
-    struct Ast** first_method, struct Ast** last_method) {
+    struct Ast** first_method, struct Ast** last_method, u32 alignment) {
   struct SourceSpan span = p->current.span;
   b8 is_union = match(p, TOK_UNION);
   if (!is_union) expect(p, TOK_STRUCT, "Expected 'struct'");
+  if (is_union && alignment) error(p, "explicit union alignment is not supported yet");
   if (p->current.kind != TOK_IDENT)
     error(p, "Expected struct name");
   char* name = token_identifier(p, p->current);
@@ -2211,6 +3257,7 @@ internal struct StructDef* parse_struct_definition(struct Parser* p,
     if (p->current.kind != TOK_IDENT)
       error(p, "Expected alias name after 'alias'");
     alias = token_identifier(p, p->current);
+    parser_shadow_game_alias(p, alias);
     advance(p);
   }
   expect(p, TOK_LBRACE, "Expected '{' after struct name or alias");
@@ -2221,10 +3268,23 @@ internal struct StructDef* parse_struct_definition(struct Parser* p,
   struct CompilerMemberIndex field_index = {0};
   struct StructField* fields = local_fields;
   int count = 0;
+  u32 alignment_prefix = 0;
   struct StructConstant* constants = local_constants;
   int constant_count = 0;
+  unsigned index_field = 0;
   while (p->current.kind != TOK_RBRACE) {
+    b8 designated = FALSE;
     if (p->current.kind == TOK_AT) {
+      struct Lexer look = p->lexer;
+      if (token_is_name(next_token(&look), "index")) {
+        if (is_union) error(p, "@index requires an ordinary struct");
+        if (index_field) error(p, "struct may designate only one @index field");
+        advance(p);
+        advance(p);
+        designated = TRUE;
+      }
+    }
+    if (!designated && p->current.kind == TOK_AT) {
       if (is_union) error(p, "Union methods are not supported yet");
       struct Ast* method = parse_function(p, name);
       if (*last_method) (*last_method)->function.next = method;
@@ -2233,6 +3293,7 @@ internal struct StructDef* parse_struct_definition(struct Parser* p,
       continue;
     }
     if (p->current.kind == TOK_CONST) {
+      if (designated) error(p, "@index requires an inline array field");
       if (is_union) error(p, "Union member constants are not supported yet");
       advance(p);
       if (p->current.kind != TOK_IDENT) error(p, "Expected struct constant name");
@@ -2247,6 +3308,8 @@ internal struct StructDef* parse_struct_definition(struct Parser* p,
       constants[constant_count++] = (struct StructConstant){constant_name, value, constant_span};
       continue;
     }
+    u32 field_alignment = parse_aggregate_alignment(p);
+    if (is_union && field_alignment) error(p, "explicit union field alignment is not supported yet");
     struct Lexer saved_lexer = p->lexer;
     struct Token saved_token = p->current;
     if (!is_type_token(p->current.kind) &&
@@ -2254,19 +3317,40 @@ internal struct StructDef* parse_struct_definition(struct Parser* p,
       error(p, "Expected struct field type");
     char* field_struct_name = NULL;
     b8 field_tagged = FALSE;
-    enum TypeKind type = parse_type_reference(p, &field_struct_name, &field_tagged);
+    i64 base;
+    enum TypeKind type;
+    if (view_start(p)) {
+      if (is_union) error(p, "embedded views require an ordinary struct");
+      struct StructDef* view = parse_view_type(p);
+      type = TYPE_STRUCT;
+      field_struct_name = view->name;
+      field_tagged = AGGREGATE_STRUCT;
+      base = 0;
+      if (p->current.kind == TOK_STAR || p->current.kind == TOK_LBRACKET)
+        error(p, "embedded view fields require a single descriptor");
+    } else type = parse_shaped_reference(p, &field_struct_name, &field_tagged, &base);
     i64 is_pointer = 0;
-    while (match(p, TOK_STAR)) is_pointer++;
     i64 array_length = 0;
+    if (base) {
+      base = parse_alias_extent(p, base, FALSE, NULL);
+      if (shape_is_array_pointer(base)) error(p, "Array pointer fields are not supported");
+      if (shape_is_pointer(base)) is_pointer = -base - 1;
+      else array_length = base;
+    }
+    while (match(p, TOK_STAR)) is_pointer++;
     if (p->current.kind == TOK_LBRACKET) {
-      if (!is_union) error(p, "Array fields are not supported yet");
-      if (is_pointer) error(p, "Arrays of pointer fields are not supported yet");
-      array_length = parse_array_length(p, FALSE, NULL);
+      if (is_pointer) {
+        array_length = parse_pointer_array_suffix(p, shape_pointer(is_pointer));
+        is_pointer = 0;
+      } else array_length = parse_multi_array_suffix(p, parse_array_length(p, FALSE, NULL), NULL);
     }
     if (p->current.kind != TOK_IDENT)
       error(p, "Expected struct field name");
     struct Lexer look = p->lexer;
-    if (next_token(&look).kind == TOK_LPAREN) {
+    enum TokenKind following = next_token(&look).kind;
+    if (following == TOK_LPAREN || (token_is_name(p->current, "operator") && following != TOK_SEMI && following != TOK_COMMA)) {
+      if (designated) error(p, "@index requires an inline array field");
+      if (field_alignment) error(p, "alignment applies to fields, not methods");
       if (is_union) error(p, "Union methods are not supported yet");
       // Rewind the token cursor, not the arena ownership.
       p->lexer = saved_lexer;
@@ -2277,8 +3361,13 @@ internal struct StructDef* parse_struct_definition(struct Parser* p,
       *last_method = method;
       continue;
     }
-    if (type == TYPE_VOID && !is_pointer)
+    if (type == TYPE_VOID && !is_pointer && !shape_is_pointer_array(array_length))
       error(p, "struct field cannot be void");
+    if (designated) {
+      if (array_length <= 0 || is_pointer) error(p, "@index requires an inline array field");
+      if (following == TOK_COMMA) error(p, "@index must designate a single named field");
+      index_field = (unsigned)count + 1;
+    }
     do {
       if (p->current.kind != TOK_IDENT) error(p, "Expected struct field name");
       struct SourceSpan field_span = p->current.span;
@@ -2287,8 +3376,9 @@ internal struct StructDef* parse_struct_definition(struct Parser* p,
       if (compiler_member_find(field_index, fields, sizeof(*fields), (unsigned)count, field_name) >= 0)
         error(p, "Duplicate struct field name");
       fields = parser_builder_grow(p, fields, count, &field_capacity, INT32_MAX, sizeof(*fields));
+      if (field_alignment) alignment_prefix++;
       fields[count++] = (struct StructField){field_name, type, field_span,
-        field_struct_name, field_tagged, is_pointer, array_length};
+        field_struct_name, field_tagged, is_pointer, array_length, field_alignment, alignment_prefix};
       if (!compiler_member_append(&p->builders, &field_index, fields, sizeof(*fields), (unsigned)count))
         error(p, "Out of memory indexing struct fields");
     } while (match(p, TOK_COMMA));
@@ -2304,7 +3394,8 @@ internal struct StructDef* parse_struct_definition(struct Parser* p,
   struct StructDef* def = parser_array_alloc(p, 1, sizeof(*def));
   *def = (struct StructDef){.name = name, .alias = alias, .fields = fields,
     .field_count = count, .span = span, .constants = constants,
-    .constant_count = constant_count, .is_union = is_union};
+    .constant_count = constant_count, .is_union = is_union, .explicit_alignment = alignment,
+    .index_field = index_field};
   if (!compiler_member_build(&p->arrays, &def->field_index, fields, sizeof(*fields), (unsigned)count) ||
       !compiler_member_build(&p->arrays, &def->constant_index, constants, sizeof(*constants), (unsigned)constant_count))
     error(p, "Out of memory indexing struct members");
@@ -2324,6 +3415,7 @@ internal void parse_enum_definition(struct Parser* p) {
   if (p->enum_count >= TYPE_ENUM_CAPACITY - TYPE_ENUM_BUILTINS) error(p, "Enum type ID range exhausted");
   struct EnumDef* def = parser_array_alloc(p, 1, sizeof(*def));
   def->name = token_identifier(p, p->current);
+  parser_shadow_game_alias(p, def->name);
   def->span = span;
   advance(p);
   expect(p, TOK_COLON, "Expected ':' before enum underlying integer type");
@@ -2374,7 +3466,7 @@ internal void parse_enum_definition(struct Parser* p) {
   compiler_arena_rewind(&p->builders, mark);
   def->next = p->enums;
   p->enums = def;
-  parser_type_insert(p, def->name, def, FALSE);
+  parser_type_insert(p, def->name, def, PARSER_ENUM);
 }
 
 // A callback declaration introduces a named native function-pointer type.
@@ -2384,17 +3476,21 @@ internal void parse_callback_type(struct Parser* p) {
   struct Ast* sig = parser_node(p);
   sig->kind = AST_FUNCTION;
   sig->span = span;
-  sig->function.return_type = parse_type_reference(p, &sig->function.return_struct_name,
-    &sig->function.return_struct_tagged);
+  i64 base;
+  sig->function.return_type = parse_shaped_reference(p, &sig->function.return_struct_name,
+    &sig->function.return_struct_tagged, &base);
   i64 depth = 0;
+  if (base) base = parse_alias_extent(p, base, FALSE, NULL);
   while (match(p, TOK_STAR)) depth++;
-  sig->function.return_shape = shape_pointer(depth);
+  if (base && (!shape_is_pointer(base) || shape_is_array_pointer(base))) error(p, "Unsupported callback alias shape");
+  sig->function.return_shape = base ? base : shape_pointer(depth);
   if (p->current.kind != TOK_IDENT) error(p, "Expected callback type name");
   if (parser_callback(p, p->current) || parser_enum(p, p->current) || token_is_name(p->current, "print") ||
       token_is_name(p->current, "size") || token_is_name(p->current, "alignment") ||
       token_is_name(p->current, "offset") || token_is_name(p->current, "align") ||
       token_is_name(p->current, "callback")) error(p, "Duplicate or reserved callback type name");
   sig->function.name = token_identifier(p, p->current);
+  parser_shadow_game_alias(p, sig->function.name);
   advance(p);
   expect(p, TOK_LPAREN, "Expected '(' after callback type name");
   struct CompilerArenaMark mark = compiler_arena_mark(&p->builders);
@@ -2406,17 +3502,19 @@ internal void parse_callback_type(struct Parser* p) {
     params = parser_builder_grow(p, params, sig->function.parameter_count, &capacity, INT32_MAX, sizeof(*params));
     struct Parameter* param = &params[sig->function.parameter_count++];
     param->span = p->current.span;
-    param->type = parse_type_reference(p, &param->struct_name, &param->struct_tagged);
+    param->type = parse_shaped_reference(p, &param->struct_name, &param->struct_tagged, &base);
     depth = 0;
+    if (base) base = parse_alias_extent(p, base, FALSE, NULL);
     while (match(p, TOK_STAR)) depth++;
-    param->array_length = shape_pointer(depth);
+    if (base && (!shape_is_pointer(base) || shape_is_array_pointer(base))) error(p, "Unsupported callback alias shape");
+    param->array_length = base ? base : shape_pointer(depth);
     if (p->current.kind == TOK_IDENT) { param->name = token_identifier(p, p->current); advance(p); }
   } while (match(p, TOK_COMMA));
   expect(p, TOK_RPAREN, "Expected ')' after callback parameters");
   sig->function.parameters = parser_array_finish(p, params, (size_t)sig->function.parameter_count, sizeof(*params));
   compiler_arena_rewind(&p->builders, mark);
   b8 expression = FALSE;
-  parse_attributes(p, &sig->function.nodiscard, &expression, NULL, NULL, NULL, NULL);
+  parse_attributes(p, &sig->function.nodiscard, &expression, NULL, NULL, NULL, NULL, NULL);
   if (expression) error(p, "@expression requires a function body");
   expect(p, TOK_SEMI, "Expected ';' after callback declaration");
   if (p->callback_count >= TYPE_CALLBACK_CAPACITY) error(p, "Callback type ID range exhausted");
@@ -2426,7 +3524,7 @@ internal void parse_callback_type(struct Parser* p) {
   cb->type = type_callback((unsigned)p->callback_count++);
   cb->next = p->callbacks;
   p->callbacks = cb;
-  parser_type_insert(p, cb->name, cb, TRUE);
+  parser_type_insert(p, cb->name, cb, PARSER_CALLBACK);
 }
 
 struct IncludeIdentity {
@@ -2585,6 +3683,54 @@ internal void enter_conditional_block(struct Parser* p, struct ConditionalFrame*
   *frames = frame;
 }
 
+// Predeclare matrix aliases in the same aggregate namespace as user structs.
+// Build a separate prefix list: conditional semantic analysis can inspect it
+// without mutating the user's declaration list or leaking definitions into a
+// later branch. Explicit user aliases, enums and callbacks take precedence.
+internal struct StructDef* parser_matrix_definitions(struct Parser* p,
+    struct StructDef* user_defs) {
+  // Copy private definitions for each prefix; never splice the parser-owned
+  // list into the user list (a later conditional may add more definitions).
+  for (struct StructDef* src = p->soa_defs; src; src = src->next) {
+    struct StructDef* copy = parser_array_alloc(p, 1, sizeof(*copy));
+    *copy = *src;
+    copy->next = user_defs;
+    user_defs = copy;
+  }
+  if (!p->matrix_names_seen) return user_defs;
+  const char* aliases[] = {"mat2", "mat3", "mat4", "dmat2", "dmat3", "dmat4"};
+  // '$' cannot be part of an Ultima identifier, so these tags cannot collide
+  // with a source-level struct tag (including an unaliased struct mat3).
+  const char* tags[] = {"$mat2", "$mat3", "$mat4", "$dmat2", "$dmat3", "$dmat4"};
+  const char* columns[] = {"c0", "c1", "c2", "c3"};
+  struct StructDef* first = user_defs;
+  for (int i = 5; i >= 0; i--) {
+    if (!(p->matrix_names_seen & (1u << i))) continue;
+    const char* alias = aliases[i];
+    if (parser_type_lookup(p, alias, strlen(alias))) continue;
+    b8 shadowed = FALSE;
+    for (struct StructDef* def = user_defs; def; def = def->next)
+      if (def->alias && strcmp(def->alias, alias) == 0) { shadowed = TRUE; break; }
+    if (shadowed) continue;
+    unsigned width = (unsigned)(i % 3 + 2);
+    enum TypeKind column = type_vector(i < 3 ? TYPE_R32 : TYPE_R64, width);
+    struct StructDef* def = parser_array_alloc(p, 1, sizeof(*def));
+    def->name = parser_string_copy(p, tags[i]);
+    def->alias = parser_string_copy(p, alias);
+    def->span = p->current.span;
+    def->fields = parser_array_alloc(p, width, sizeof(*def->fields));
+    def->field_count = (int)width;
+    for (unsigned c = 0; c < width; c++) {
+      def->fields[c].name = parser_string_copy(p, columns[c]);
+      def->fields[c].type = column;
+      def->fields[c].span = def->span;
+    }
+    def->next = first;
+    first = def;
+  }
+  return first;
+}
+
 // Return the first function, linked to later declarations via function.next.
 // This also preserves compatibility with existing single-main parser tests.
 struct Ast* parse_program(struct Parser* p) {
@@ -2647,9 +3793,10 @@ struct Ast* parse_program(struct Parser* p) {
       struct AstProgram lists = {0};
       prefix.function.program = &lists;
       prefix.function.program->globals = first_global;
-      prefix.function.program->struct_defs = first_struct;
+      prefix.function.program->struct_defs = parser_matrix_definitions(p, first_struct);
       prefix.function.program->callbacks = p->callbacks;
       prefix.function.program->enums = p->enums;
+      prefix.function.program->type_aliases = p->type_aliases;
       b8 selected;
       if (condition->kind == AST_BOOL) selected = condition->bool_value;
       else if (!p->condition(p->condition_context, &prefix, condition, &selected)) exit(1);
@@ -2661,6 +3808,7 @@ struct Ast* parse_program(struct Parser* p) {
       continue;
     }
     if (token_is_name(p->current, "include")) { include_file(p, &seen, &frames); continue; }
+    if (p->current.kind == TOK_ALIAS) { parse_alias_definition(p); continue; }
     if (token_is_name(p->current, "callback")) { parse_callback_type(p); continue; }
     if (p->current.kind == TOK_ENUM) { parse_enum_definition(p); continue; }
     if (p->current.kind == TOK_CONST) {
@@ -2685,18 +3833,23 @@ struct Ast* parse_program(struct Parser* p) {
       last_global = decl;
       continue;
     }
+    u32 aggregate_alignment = parse_aggregate_alignment(p);
+    if (aggregate_alignment && p->current.kind != TOK_STRUCT && p->current.kind != TOK_UNION)
+      error(p, "file-scope align requires a struct definition");
     if ((p->current.kind == TOK_STRUCT || p->current.kind == TOK_UNION)) {
       struct Lexer lookahead = p->lexer;
       next_token(&lookahead);
       struct Token after_name = next_token(&lookahead);
       if (after_name.kind == TOK_LBRACE || after_name.kind == TOK_ALIAS) {
-        struct StructDef* def = parse_struct_definition(p, &first, &last);
+        struct StructDef* def = parse_struct_definition(p, &first, &last, aggregate_alignment);
         if (last_struct) last_struct->next = def;
         else first_struct = def;
         last_struct = def;
+        p->record_defs = first_struct;
         continue;
       }
     }
+    if (aggregate_alignment) error(p, "file-scope align requires a struct definition");
     if (!is_type_token(p->current.kind) &&
         p->current.kind != TOK_STRUCT && p->current.kind != TOK_UNION && p->current.kind != TOK_IDENT &&
         p->current.kind != TOK_EXTERN && p->current.kind != TOK_AT &&
@@ -2720,9 +3873,10 @@ struct Ast* parse_program(struct Parser* p) {
   }
 
   first->function.program = parser_array_alloc(p, 1, sizeof(struct AstProgram));
-  first->function.program->struct_defs = first_struct;
+  first->function.program->struct_defs = parser_matrix_definitions(p, first_struct);
   first->function.program->globals = first_global;
   first->function.program->callbacks = p->callbacks;
   first->function.program->enums = p->enums;
+  first->function.program->type_aliases = p->type_aliases;
   return first;
 }

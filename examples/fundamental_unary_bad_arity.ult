@@ -1,0 +1,2 @@
+struct A alias A { i32 x; bool operator !(i32 rhs) {return x==rhs;} }
+i64 main(){return 0;}

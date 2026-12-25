@@ -1,0 +1,32 @@
+struct Particle alias Particle { vec3 position; }
+global i32 calls = 0;
+i32 index_once() @noinline { calls += 1; return 1; }
+vec2 rhs_once(vec3* p) @noinline {
+  calls += 10;
+  p->z = 99.0;
+  return p->yx;
+}
+bool verify() {
+  vec3 v = {1.0,2.0,3.0};
+  vec2 pair = v.xz;
+  vec4 repeated = v.zzxx;
+  v.xy = v.yx;
+  v.yz += v.zy;
+  v.xz *= 2.0;
+  return pair.x == 1.0 && pair.y == 3.0 && repeated.x == 3.0 && repeated.w == 1.0
+    && v.x == 4.0 && v.y == 4.0 && v.z == 8.0;
+}
+const VERIFIED = verify();
+i64 main() {
+  if (!VERIFIED || !verify()) return 1;
+  Particle[2] p = {{{1.0,2.0,3.0}},{{4.0,5.0,6.0}}};
+  p[index_once()].position.xy = rhs_once(&p[1].position);
+  if (calls != 11 || p[1].position.x != 5.0 || p[1].position.y != 4.0 || p[1].position.z != 99.0) return 2;
+  p[index_once()].position.xy += rhs_once(&p[1].position);
+  if (calls != 22 || p[1].position.x != 9.0 || p[1].position.y != 9.0 || p[1].position.z != 99.0) return 3;
+  vec3* ptr = &p[0].position;
+  ptr->xz = ptr->zx;
+  if (ptr->x != 3.0 || ptr->y != 2.0 || ptr->z != 1.0) return 4;
+  print(42);
+  return 0;
+}

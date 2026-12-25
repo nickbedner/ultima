@@ -1,0 +1,59 @@
+alias simd f32[2] V2;
+alias V2 VectorAlias;
+struct Matrix alias Matrix {
+  V2[2] columns;
+  Matrix operator *(f32 rhs) {
+    Matrix r={{columns[0]*rhs,columns[1]*rhs}};
+    return r;
+  }
+  V2 operator *(V2 rhs) @expression {
+    columns[0]*rhs.x+columns[1]*rhs.y;
+  }
+  Matrix operator *(Matrix rhs) {
+    Matrix r={{columns[0]*rhs.columns[0].x+columns[1]*rhs.columns[0].y,
+               columns[0]*rhs.columns[1].x+columns[1]*rhs.columns[1].y}};
+    return r;
+  }
+}
+struct Key alias Key {
+  i32 value;
+  i32 operator +(i32 rhs) @expression { value+rhs; }
+  i32 operator +(i64 rhs) @expression { value+100+(i32)rhs; }
+  bool operator ==(Key rhs) @expression { value==rhs.value; }
+  bool operator ==(i32 rhs) @expression { value==rhs; }
+}
+struct Other alias Other {
+  i32 value;
+  i32 operator +(i64 rhs) @expression { value+200+(i32)rhs; }
+  i32 operator +(i32 rhs) @expression { value+300+rhs; }
+}
+alias Matrix MatAlias;
+Matrix make() { Matrix m={{V2(1,2),V2(3,4)}}; return m; }
+i32 verify() {
+  Matrix m=make();
+  MatAlias scaled=m*2.0;
+  if (scaled.columns[1].y!=8 || m.columns[1].y!=4) return 1;
+  VectorAlias v=V2(2,3);
+  V2 transformed=m*v;
+  if (transformed.x!=11 || transformed.y!=16) return 2;
+  Matrix combined=m*m;
+  if (combined.columns[0].x!=7 || combined.columns[0].y!=10 ||
+      combined.columns[1].x!=15 || combined.columns[1].y!=22) return 3;
+  V2 chain=make()*2.0*V2(2,3);
+  if (chain.x!=22 || chain.y!=32) return 4;
+  Key k={7}; Key same={7};
+  if (k+(i32)3!=10 || k+(i64)3!=110 || !(k==same) || !(k==(i32)7)) return 5;
+  Other o={7};
+  if (o+(i32)3!=310 || o+(i64)3!=210) return 6;
+  return 42;
+}
+const VERIFIED=verify();
+global i32 effects=0;
+Matrix left() { effects=effects*10+1; return make(); }
+V2 right() { effects=effects*10+2; return V2(2,3); }
+i64 main() {
+  if (VERIFIED!=42 || verify()!=42) return 1;
+  V2 r=left()*right();
+  if (effects!=12 || r.x!=11 || r.y!=16) return 2;
+  print(42); return 0;
+}

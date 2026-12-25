@@ -1,0 +1,45 @@
+struct Particle alias Particle {
+  vec3 position;
+  f32 lifetime;
+  bool active;
+}
+
+internal i32 next(i32* counter) {
+  *counter = *counter + 1;
+  return 1;
+}
+Particle copy(Particle p) { return p; }
+
+Particle read_record(i32 i) {
+  soa Particle[3] p;
+  p[i].position = vec3(3, 4, 5);
+  p[i].lifetime = 8.0;
+  return p[i];
+}
+
+i64 main() {
+  soa Particle[3] p;
+  Particle original = {vec3(1,2,3), 7.0, true};
+  i32 calls = 0;
+  p[next(&calls)] = original;
+  Particle snapshot = copy(p[next(&calls)]);
+  p[2] = p[1];
+  p[next(&calls)].lifetime += 3.0;
+  p[next(&calls)].position.xy = p[1].position.yx;
+  p[1].position.z += 4.0;
+  p[1] = p[1];
+  f32* life = &p[1].lifetime;
+  *life = 11.0;
+  print(calls);
+  print(snapshot.position.x);
+  print(snapshot.lifetime);
+  if (snapshot.active) { print(1); }
+  print(p[2].lifetime);
+  print(p.position[1].x);
+  print(p[1].position.z);
+  print(p.lifetime[1]);
+  Particle result = read_record(2);
+  print(result.position.z);
+  print(result.lifetime);
+  return 0;
+}

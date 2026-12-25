@@ -1,0 +1,69 @@
+i32 fallthrough() { return 2; }
+i32 classify(i32 n) {
+  switch (n) {
+    case 0, 1: fallthrough;
+    default: fallthrough;
+    case 2..4: return 7;
+  }
+}
+i32 check(i32 n) {
+  i32 result = 0;
+  switch (n) {
+    case 0:
+      defer result += 1;
+      defer result *= 2;
+      result = 3;
+      fallthrough;
+    case 1, 2:
+      if (result != 7 && n == 0) return -1;
+      result += 10;
+      defer result += 2;
+      fallthrough;
+    default:
+      result += 21;
+    case 3:
+      result = 99;
+  }
+  return result;
+}
+i32 verify() {
+  if (classify(0)!=7 || classify(100)!=7 || classify(3)!=7) return -1;
+  if (check(0)!=40 || check(1)!=33 || check(5)!=21 || check(3)!=99) return -2;
+  i32 total = 0;
+  outer: for (i32 i=0;i<5;i++) {
+    switch(i) {
+      case 0: defer total += 1; continue; fallthrough;
+      case 1: defer total += 2; break; fallthrough;
+      case 2: defer total += 4; escape outer; fallthrough;
+      default: total += 100;
+    }
+    total += 10;
+  }
+  if (total!=17) return -3;
+  switch (0) {
+    case 0:
+      i32 local = 1;
+      defer total += local;
+      switch (1) { case 1: fallthrough; case 2: total += 2; }
+      fallthrough;
+    case 1:
+      i32 local = 20;
+      total += local;
+  }
+  return total + fallthrough();
+}
+const VERIFIED = verify();
+i32 selector(i32* calls) { *calls += 1; return 1; }
+i64 main() {
+  if (VERIFIED!=42 || verify()!=42) return 1;
+  i32 calls=0;
+  i32 result=0;
+  switch (selector(&calls)) {
+    case 0..1: defer result += 2; result=10; fallthrough;
+    default: result *= 3; fallthrough;
+    case 2: result += 6;
+  }
+  if (calls!=1 || result!=42) return 2;
+  print(result);
+  return 0;
+}

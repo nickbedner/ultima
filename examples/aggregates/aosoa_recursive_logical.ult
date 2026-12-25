@@ -1,0 +1,39 @@
+struct Motion alias Motion { vec3 position; dvec2 uv; i32 code; }
+struct Transform alias Transform { Motion local; struct Motion previous; bool dirty; }
+struct Entity alias Entity { Transform transform; u32 flags; ivec4 ids; }
+i32 next(i32[1] calls) { calls[0]+=1; return 4; }
+bool verify() {
+  aosoa_components(4) Entity[5] entities;
+  i32[1] calls=0;
+  for(i32 i=0;i<5;i++) {
+    entities.transform.local.position.x[i]=(f32)i;
+    entities.transform.local.uv.y[i]=(f64)(i+20);
+    entities.transform.previous.code[i]=i+100;
+    entities.flags[i]=(u32)(i+50);
+    entities.ids.w[i]=i+30;
+  }
+  entities.transform.local.position.x[next(calls)]+=3.0;
+  entities.transform.previous.position.z[next(calls)]=9.0;
+  entities.transform.dirty[next(calls)]=true;
+  entities.blocks[1].transform.local.position.y[1]=99.0;
+  if(calls[0]!=3 || entities.transform.local.position.x[3]!=3.0 || entities.transform.local.position.x[4]!=7.0) return false;
+  if(entities.blocks[1].transform.local.position.x[0]!=7.0 || entities.blocks[1].transform.previous.position.z[0]!=9.0 || !entities.transform.dirty[4]) return false;
+  if(entities.transform.local.uv.y[4]!=24.0 || entities.transform.previous.code[4]!=104 || entities.flags[4]!=54 || entities.ids.w[4]!=34) return false;
+  if(entities.transform.local.position.y[4]!=0.0 || entities.blocks[1].transform.local.position.y[1]!=99.0) return false;
+  aosoa_components(1) Entity[2] narrow;
+  narrow.transform.previous.uv.x[1]=2.5;
+  aosoa_components(64) Entity[65] wide;
+  wide.transform.local.position.z[63]=12.0;
+  wide.transform.local.position.z[64]=13.0;
+  return narrow.blocks[1].transform.previous.uv.x[0]==2.5 && wide.blocks[0].transform.local.position.z[63]==12.0 && wide.blocks[1].transform.local.position.z[0]==13.0;
+}
+const OK=verify();
+i64 main() {
+  aosoa_components(4) Entity[5] entities;
+  f32* address=&entities.transform.local.position.x[4];
+  *address=2.0;
+  bool* dirty=&entities.transform.dirty[4];
+  *dirty=true;
+  if(!OK || !verify() || entities.blocks[1].transform.local.position.x[0]!=2.0 || !entities.blocks[1].transform.dirty[0]) return 1;
+  print(42);return 0;
+}

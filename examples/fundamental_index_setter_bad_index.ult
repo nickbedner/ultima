@@ -1,0 +1,2 @@
+struct A alias A {i32 x; void operator []=(f32 i,i32 v){x=v;}}
+i64 main(){return 0;}

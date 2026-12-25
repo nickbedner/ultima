@@ -1,0 +1,2 @@
+struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} 
+i64 main(){aosoa_components(4) Entity[5] x;i32 lane=4;x.blocks[1].motion.pos.x[lane]=2.0;return 0;}

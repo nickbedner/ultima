@@ -4,8 +4,65 @@ The language keyword is `simd`, replacing the former `vector` spelling.
 For example, `simd f32[8]` is an eight-lane floating-point SIMD value.
 The old keyword is no longer reserved. Existing `vector_load_*` and
 `vector_store_*` intrinsics retain their names, as do masks and `@vectorize`.
-Built-in `vec2`, `vec3`, and `vec4` game-math aliases remain planned, not yet
-available. Native three-lane values are now supported directly.
+For native square matrices built from SIMD columns, see [matrix types](matrices.md).
+
+## Built-in game-math aliases
+
+For each width N in 2, 3, and 4, `vecN` is identical to `simd f32[N]`,
+`dvecN` to `simd f64[N]`, `ivecN` to `simd i32[N]`, and `uvecN` to
+`simd u32[N]`. These are exact aliases, not wrapper structs: assignments,
+function parameters, return values, arrays and casts require no conversion
+between the two spellings. All existing SIMD operations and layout rules apply.
+
+```ultima
+vec3 add(vec3 a, simd f32[3] b) { return a + b; }
+i64 main() {
+  vec3 a = {1.0, 2.0, 3.0};
+  vec3 b = (vec3)2.0;
+  vec3 c = add(a, b);
+  print(c[2]);
+  return 0;
+}
+```
+
+The aliases are contextual identifiers, not lexer keywords. A struct/union
+with an explicit alias, an enum, or a callback type of the same name takes
+precedence when declared before the first built-in type use in a translation
+unit (including headers). A later conflicting nominal declaration is rejected;
+move it earlier or use the explicit `simd T[N]` spelling for native values.
+A bare struct tag alone does not shadow an alias: `struct vec3` and `vec3`
+can refer to distinct types. Bare `size`/`alignment` names retain value-first
+resolution. As with other contextual type names, a parenthesized alias followed
+by a unary operand can be interpreted as a cast; avoid using a built-in type
+name as a value name in ambiguous expressions.
+
+Single named components and multi-component swizzles are supported on stored
+and temporary numeric vectors with two, three or four lanes.
+
+### Vector constructors
+
+All twelve game-math aliases support constructor calls in expressions:
+
+```ultima
+vec3 zero = vec3(0.0);
+vec2 uv = vec2(0.5, 0.25);
+vec3 position = vec3(uv, 1.0);
+vec4 homogeneous = vec4(position, 1.0);
+vec3 xyz = vec3(homogeneous);
+ivec3 integer = ivec3(position);
+```
+
+One numeric scalar broadcasts to every lane. One vector with at least the
+requested width supplies its leading lanes. Multiple arguments must supply
+exactly the requested number of lanes, flattened in argument order. Numeric
+conversions follow explicit cast rules, including checked float-to-integer
+conversion; discarded trailing lanes are not converted. Masks, pointers and
+nominal aggregates are not accepted. Arguments execute once, left to right.
+Constructors also work at compile time, and their results must be used.
+A user function, callable local or field, or explicit nominal type alias with
+that name takes precedence. Constructor call names use ordinary call lookup;
+they are not reserved keywords. Braced initializers retain their existing
+strict implicit conversion rules.
 
 A vector is a fixed-width numeric value, distinct from a fixed-size array and
 from a structure. Its element type and lane count are part of its type.
@@ -34,11 +91,79 @@ Boolean, character, pointer, enum, structure and vector elements are excluded.
 A braced initializer must provide exactly one scalar expression per lane.
 Each expression follows ordinary implicit scalar conversion rules.
 
-Except for shift counts, binary operands must have identical vector types. Addition, subtraction and
-multiplication operate independently on all lanes. Floating-point vectors
-also support division. Integer vectors support bitwise AND, OR and XOR.
-Integer arithmetic wraps independently per lane at the element width.
-There is no implicit broadcasting or vector conversion except for uniform shift counts.
+Two numeric vector operands must have identical types (except for shift
+counts). Addition, subtraction and multiplication operate independently on
+all lanes. Floating-point vectors also support division. Integer vectors
+support bitwise AND, OR and XOR. Integer arithmetic wraps independently per
+lane at the element width.
+
+A numeric scalar on either side of a supported arithmetic, bitwise or
+comparison operator is implicitly broadcast to the vector's lanes. The scalar
+expression is evaluated once in the context of the vector's element type,
+using ordinary implicit scalar conversion rules. For example:
+
+```ultima
+vec3 advance(vec3 p, vec3 v, f32 dt) { return p + v * dt; }
+vec3 scale(vec3 v) { return 2.0 * v; }
+mask[3] positive(vec3 v) { return v > 0.0; }
+```
+
+The result retains the vector type, or is a mask for comparisons. This does
+not promote vectors or permit narrowing, boolean/mask broadcasting, or mixed
+vector element types. Shifts keep their existing count rules. Assignment,
+initialization from a single scalar, function arguments and intrinsic operands
+still require explicit casts when a vector is expected.
+
+## Compound assignments
+
+```ultima
+vec3 position = {0.0, 10.0, 0.0};
+vec3 velocity = {1.0, 2.0, 3.0};
+position += velocity * 0.5;
+velocity *= 0.98;
+
+uvec3 flags = {1, 2, 3};
+flags <<= 1;
+flags |= 4;
+```
+
+Whole-vector compound assignments use the corresponding binary operator's
+conversion and lane rules: `+=`, `-=`, `*=` for numeric vectors, `/=` for
+floating-point vectors, and `&=`, `|=`, `^=`, `<<=`, `>>=` for integer
+vectors. Masks support `&=`, `|=` and `^=` with matching masks only.
+The destination address and its original value are evaluated before the
+right operand, exactly once; the result is then stored back. This also
+works on whole-vector struct fields, indexed vector array elements and
+raw vector pointer dereferences. Owned mutable vector storage supports
+these updates in compile-time functions as well. `++`, `--`, integer
+vector `/=` and `%=` remain unsupported. Ordinary scalar struct fields and scalar array elements do not support
+compound updates. Numeric SIMD lanes support scalar compound updates through
+indexing or named components (see below). Mask lane compound updates are not
+supported.
+
+## Named components
+
+```ultima
+vec3 position = {1.0, 2.0, 3.0};
+f32 height = position.y;
+position.x = 10.0;
+position.z += 5.0;
+vec4 color = {1.0, 0.5, 0.25, 1.0};
+color.a = 0.8;
+```
+
+`x/y/z/w` and `r/g/b/a` refer to lanes 0/1/2/3. They are interchangeable
+names; the lane must exist in the vector. The same rules apply to `simd`
+values of two, three or four numeric lanes, including integer and double
+precision values. Larger vectors and masks use indexing or intrinsics.
+Named components are scalar places in native storage; they support ordinary
+reads, assignment, address-of (for mutable storage), and scalar compound
+operators with the usual numeric conversion and arithmetic checks. The
+address and old value are evaluated once before the right operand of a
+compound update. Array elements, struct fields, vector pointers and owned
+compile-time values work without changing the SIMD ABI. Constants remain
+immutable. Temporary vector expressions and component increment/decrement
+are not supported yet.
 
 ## Explicit broadcasts and conversions
 
@@ -84,7 +209,8 @@ assignments using zero-based indexing. Lane indices are checked like array
 indices. Literal out-of-range indices are compilation errors; dynamic
 out-of-range indices cause a runtime bounds error. A lane address may be
 obtained with `&`; the ordinary pointer lifetime and alignment rules apply.
-A vector returned as a temporary must first be stored before indexing it.
+Temporary vectors and swizzle results also support checked read-only indexing.
+No address can be taken of a temporary lane.
 
 `size` and `alignment` use the native LLVM target layout. For example,
 `size(simd f32[4])` is 16 bytes. Alignment may depend on the target.
@@ -108,8 +234,8 @@ mask[4] greater = a > b;
 simd f32[4] maximum = select(greater, a, b);
 ```
 
-Numeric vectors of identical types support `==`, `!=`, `<`, `<=`, `>` and
-`>=`. Each comparison produces one boolean lane per input lane. Signed
+Numeric vectors of identical types, or a numeric vector and a compatible
+scalar, support `==`, `!=`, `<`, `<=`, `>` and `>=`. Each comparison produces one boolean lane per input lane. Signed
 and unsigned integers compare according to their element type. Floating
 comparisons follow scalar IEEE behavior: comparisons with NaN are false
 except for `!=`, which is true. Positive and negative zero compare equal.
@@ -137,6 +263,41 @@ or from masks are not supported; `select` can explicitly map true and
 false lanes to numeric values.
 
 ## Shuffling and swizzling
+
+A stored numeric vector with two, three or four lanes supports selecting
+multiple lanes by name. The result has the same element type and the number
+of selected lanes. Use either `xyzw` or `rgba` in a selection, never a mixture.
+All named lanes must exist in the source. Reads may repeat lanes.
+
+```ultima
+vec3 position = {1.0, 2.0, 3.0};
+vec2 horizontal = position.xz;
+vec3 reversed = position.zyx;
+vec4 repeated = position.xxzz;
+position.xy = position.yx;
+position.xz *= 2.0;
+```
+
+Assignment and compound assignment require distinct destination lanes.
+The destination storage address is evaluated once; for compound operators
+the old selected lanes are captured before evaluating the right operand.
+The complete RHS is evaluated before any lane is written. Only the selected
+lanes are modified, including when an RHS call changes other lanes. Normal
+SIMD typing, broadcasting and operator restrictions apply. Multi-lane
+swizzles have no address and cannot be used as inline assembly memory
+operands. Constant storage is read-only. Array elements, struct fields,
+pointer-dereferenced vectors and owned compile-time values are supported.
+Temporary expressions, chained swizzles and direct indexing of swizzle results
+are supported for reads. These selections are values, not assignment targets.
+The base is evaluated once, before the index (if any). For example:
+
+```ultima
+vec2 horizontal = (position + velocity * dt).xz;
+f32 height = calculate_position().y;
+vec2 reversed = color.rgb.gr;
+f32 lane = color.bgr[i];
+```
+Masks and wider SIMD types continue to use the `shuffle` intrinsic.
 
 ```ultima
 simd f32[4] a = {1.0, 2.0, 3.0, 4.0};
@@ -199,7 +360,7 @@ integer bit manipulation, precise mathematical intrinsics and FMA can execute du
 Bitcasts, hardware-dependent estimates and raw vector memory operations
 are still runtime-only.
 Layout queries on vector types and static literal initializers remain available. Vector integer division,
-numeric unary operators and compound assignments are not yet implemented. Existing arrays retain their original
+numeric unary operators and integer vector remainder are not yet implemented. Existing arrays retain their original
 semantics; ordinary user-defined `vec3` and `vec4` structures are not vector types.
 
 ## Explicit vector memory access
@@ -367,6 +528,92 @@ libraries at the operand precision (`fmaf` for `f32`, `fma` for `f64`).
 Use a `const` declaration or `@comptime` to evaluate it for static initialization.
 Unevaluated layout queries may inspect its result type.
 
+## Geometric intrinsics
+
+| Intrinsic | Result |
+| --- | --- |
+| `length_squared(v)` | `dot(v, v)` |
+| `length(v)` | `sqrt(dot(v, v))` |
+| `distance(a, b)` | `length(a - b)` |
+| `normalize(v)` | `v / length(v)` |
+| `cross(a, b)` | Right-handed three-dimensional cross product |
+
+```c
+vec3 direction = normalize(vec3(3.0, 0.0, 4.0));
+f32 distance_to_origin = length(vec3(3.0, 0.0, 4.0));
+vec3 normal = cross(vec3(1, 0, 0), vec3(0, 1, 0));
+```
+
+These accept native floating-point SIMD values (`f32` and `f64`), including
+mathematical aliases. Two operands must have identical types; `cross` requires
+exactly three lanes. The magnitude operations return the element type;
+`normalize` and `cross` return the original vector type. All evaluate their
+arguments once in source order, support compile-time execution, are `@nodiscard`,
+and follow ordinary intrinsic shadowing rules.
+
+The operations use the existing adjacent-pair sum, with rounding at the element
+precision, no implicit FMA or fast-math flags, and ordinary IEEE division and
+square root. They are not scaled overflow/underflow-resistant norms. A zero
+vector normalizes to NaN lanes; callers must guard zero or near-zero lengths
+where a fallback direction is needed. Do not depend on NaN payload bits.
+
+## Reflection, refraction and interpolation
+
+`reflect(I, N)` computes `I - (2 * dot(I, N)) * N`.
+`refract(I, N, eta)` uses `k = 1 - eta*eta * (1 - dot(I,N)*dot(I,N))`;
+if `k < 0`, it returns an all-positive-zero vector (total internal reflection).
+Otherwise it returns `eta*I - (eta*dot(I,N) + sqrt(k))*N`.
+For physical reflection/refraction, pass unit directions and a unit normal;
+`eta` is the ratio of incident to transmitted refractive indices. No automatic
+normalization is performed. NaN `k` propagates rather than triggering the
+zero fallback.
+
+`lerp(a, b, t)` computes `a + (b - a) * t` without clamping `t`.
+This is the ordinary floating-point formula, not an overflow-resistant
+interpolation or a guarantee of exact endpoints for arbitrary inputs.
+
+All three require matching floating-point SIMD vector operands, including
+wide SIMD and the mathematical aliases. `eta` is a numeric scalar implicitly
+convertible to the element type. `t` may be such a scalar or a matching
+vector for lane-wise interpolation. Results preserve the vector type.
+Arguments are evaluated once in source order; the intrinsics support
+compile-time evaluation and are `@nodiscard`. There are no implicit
+fast-math flags or fused multiply-add operations.
+
+```c
+vec3 bounce = reflect(vec3(0, -1, 0), vec3(0, 1, 0));
+vec3 transmitted = refract(vec3(0, -1, 0), vec3(0, 1, 0), 0.75);
+vec3 midpoint = lerp(vec3(0), vec3(10), 0.5);
+```
+
+## Component-wise numeric limits
+
+`min(a, b)` and `max(a, b)` return the smaller or larger value per lane.
+`clamp(x, lo, hi)` is exactly `min(max(x, lo), hi)`; reversed bounds
+therefore select the upper bound (unless a NaN propagates).
+`saturate(x)` is `clamp(x, 0, 1)` with constants of the element type.
+
+All numeric scalar and SIMD element types are supported, including integers.
+A vector argument determines the result type; all vector arguments must have
+identical types, and any numeric scalar arguments broadcast after safe implicit
+conversion to the element type. Scalar-only calls require matching typed
+operands; literals adopt that type when representable. All-literal calls use
+f64 if any argument is decimal, otherwise the common integer type. Masks,
+booleans and unsafe conversions are rejected.
+
+Floating-point extrema propagate NaNs, choose negative zero for min and
+positive zero for max when both signs of zero occur. No implicit fast-math
+flags are introduced. Arguments are evaluated once in source order and the
+operations are available at compile time. Results are `@nodiscard`.
+
+```c
+vec3 lower = min(a, b);
+vec3 upper = max(a, b);
+vec3 constrained = clamp(position, lower, upper);
+vec4 color = saturate(hdr_color);
+f32 opacity = clamp(alpha, 0.0, 1.0);
+```
+
 ## Mathematical intrinsics
 
 The following operations preserve their operand type and apply independently to
@@ -415,6 +662,52 @@ User-defined callables of the same names take precedence. The six precise
 intrinsics also execute during compilation; hardware-dependent approximation
 intrinsics remain runtime-only. The existing system math-library fallback
 linking applies where LLVM needs scalar math calls.
+
+## Trigonometric, exponential and logarithmic intrinsics
+
+These operations accept `f32` and `f64` scalars or numeric SIMD vectors with
+floating-point lanes, including the built-in game-math aliases.
+
+| Intrinsic | Operation |
+| --- | --- |
+| `sin(x)`, `cos(x)`, `tan(x)` | Trigonometry (radians) |
+| `asin(x)`, `acos(x)`, `atan(x)` | Inverse trigonometry (radians) |
+| `atan2(y, x)` | Quadrant-aware angle in radians |
+| `radians(x)`, `degrees(x)` | Degrees/radians conversion |
+| `exp(x)`, `exp2(x)` | Natural and base-2 exponential |
+| `log(x)`, `log2(x)` | Natural and base-2 logarithm |
+| `pow(x, y)` | Power |
+
+```ultima
+f32 heading = radians((f32)45.0);
+vec2 forward = vec2(cos(heading), sin(heading));
+vec3 corrected = pow(vec3(0.25, 0.5, 1.0), 2.2);
+f32 angle = atan2(forward.y, forward.x);
+```
+
+Unary operations preserve the operand type. Binary operations require matching
+vector types, and a scalar may broadcast to that vector's element type using
+normal implicit conversion rules. Scalar-only binary operations require
+matching typed precisions; decimal literals adopt the other operand's
+precision, or default to `f64` if both are literals. Integer operands require
+an explicit floating-point conversion. Arguments are evaluated once in source
+order; results are `@nodiscard`.
+
+All operations support compile-time evaluation. Angle conversion lowers to a
+multiply by a precision-specific rounded constant. The remaining operations
+use precision-specific C math library functions, called through reserved
+runtime wrappers; vector calls currently scalarize by lane. No fast-math flags
+or approximate hardware instructions are assumed. Domain errors follow the
+platform math library (e.g. `log(-1)` produces NaN on IEEE platforms).
+Compile-time and runtime results can differ in the last bits on different
+math libraries or targets. NaN payloads, errno and floating-point exception
+flags are not part of the portable contract.
+
+File-local `internal` functions may shadow these names; `extern` declarations
+can still explicitly access C functions. Exported Ultima definitions with the
+native C symbols used here (e.g. `sin`, `sinf`, `pow`, `powf`) are rejected to
+avoid interposing on runtime calls from other units. Native C link inputs must
+also avoid redefining those symbols with incompatible semantics or signatures.
 
 ## Runtime CPU feature detection
 
@@ -528,7 +821,7 @@ before narrowing; an invalid count triggers the existing arithmetic runtime
 error. Counts never silently wrap or mask. Valid constant counts can have
 their checks eliminated by LLVM. The operations lower to LLVM vector shifts;
 actual instruction selection depends on the configured CPU. Compile-time
-vector evaluation and whole-vector compound shifts remain unsupported.
+vector shifts and whole-vector compound shifts use the same count rules.
 
 ## Saturating integer arithmetic
 

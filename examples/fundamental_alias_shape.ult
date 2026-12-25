@@ -1,0 +1,1 @@
+alias i32[4] Row; i64 main(){Row[2] p=0; return 0;}

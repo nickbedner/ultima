@@ -1,0 +1,1 @@
+view i32[] prefix(view i32[] v){v.length=1;return v;} i64 main(){i32[2] a=0;view i32[] v={a,2};view i32[] w=prefix(v);return w[1];}

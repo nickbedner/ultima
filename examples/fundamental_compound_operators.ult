@@ -1,0 +1,45 @@
+alias simd f32[2] V2;
+struct Number alias Number {
+  i32 value;
+  Number operator +(Number rhs) { Number r={value+rhs.value}; return r; }
+  Number operator +(i32 rhs) { Number r={value+rhs}; return r; }
+  Number operator -(i32 rhs) { Number r={value-rhs}; return r; }
+  Number operator *(i32 rhs) { Number r={value*rhs}; return r; }
+  Number operator /(i32 rhs) { Number r={value/rhs}; return r; }
+}
+struct Matrix alias Matrix {
+  V2[2] columns;
+  Matrix operator *(f32 rhs) { Matrix r={{columns[0]*rhs,columns[1]*rhs}}; return r; }
+  Matrix operator *(Matrix rhs) { Matrix r={{columns[0]*rhs.columns[0].x+columns[1]*rhs.columns[0].y,columns[0]*rhs.columns[1].x+columns[1]*rhs.columns[1].y}}; return r; }
+  V2 operator *(V2 rhs) @expression { columns[0]*rhs.x+columns[1]*rhs.y; }
+}
+struct Holder alias Holder { Number n; }
+struct Table alias Table { Number[2] items; Number* operator [](usize i) { return &items[i]; } }
+i32 verify() {
+  Number n={10}; Number other={5}; n+=other; n+=2; n-=3; n*=3; n/=2;
+  if(n.value!=21 || other.value!=5)return 1;
+  n+=n;
+  if(n.value!=42)return 2;
+  Holder h={n}; h.n-=2; if(h.n.value!=40)return 3;
+  Number[2] arr={n,other}; usize i=1; arr[i]+=7;
+  if(arr[0].value!=42 || arr[1].value!=12)return 4;
+  Matrix m={{V2(1,2),V2(3,4)}}; m*=2.0; m*=m;
+  if(m.columns[0].x!=28 || m.columns[1].y!=88)return 5;
+  return 42;
+}
+const VERIFIED=verify();
+global i32 effects=0;
+Table* receiver(Table* t) { effects=effects*10+1; return t; }
+usize index() { effects=effects*10+2; return 1; }
+i32 rhs(Number* p) { effects=effects*10+3; p->value=100; return 5; }
+i64 main() {
+  if(VERIFIED!=42 || verify()!=42)return 1;
+  Table t={{{10},{20}}};
+  (*receiver(&t))[index()]+=rhs(&t.items[1]);
+  if(effects!=123 || t[1].value!=25 || t[0].value!=10)return 2;
+  Number* p=&t.items[0]; (*p)*=3;
+  if(p->value!=30)return 3;
+  Holder h={{10}}; Holder* hp=&h; hp->n+=2;
+  if(h.n.value!=12)return 4;
+  print(42); return 0;
+}

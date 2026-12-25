@@ -1,7 +1,10 @@
 # Structs
 
 Struct tags and aliases are different namespaces. A declaration without an alias
-must use `struct S`. An optional alias enables a bare type name:
+must use `struct S`. An optional alias enables a bare type name. The custom
+`vec3` in the following examples intentionally shadows the predeclared native
+vector alias; declare it before any built-in use of that name. For ordinary game
+math, use the [built-in vectors](vectors.md) instead.
 
 ```c
 struct vec3 alias vec3 {
@@ -57,9 +60,70 @@ all of its fields. Struct members of other structs are copied by value too.
 Immutable `str` fields copy references to static UTF-8 text.
 
 Structs cannot be printed directly or used in numeric arithmetic. Print
-individual fields instead. Field compound assignments (`p.health += 1`),
-array fields inside structs, arbitrary aggregate equality, and member-access
-chaining on function call results are not implemented yet.
+individual fields instead. Whole-vector fields support compound updates
+(`p.position += velocity * dt`); numeric scalar fields support arithmetic,
+integer bitwise and shift updates, and postfix `++`/`--` statements. Arbitrary aggregate equality is not implemented yet.
+
+## Temporary aggregate access
+
+```ult
+struct Samples alias Samples { vec3 origin; i32[4] values; }
+Samples make() { Samples s = {vec3(1,2,3), {1,2,3,4}}; return s; }
+f32 y = make().origin.y;
+i32 value = make().values[2];
+i32[4] copy = make().values;
+```
+
+Returned ordinary aggregate values support read-only field selection, nested
+record copying, vector swizzles and checked inline-array indexing. The receiver
+is evaluated once per selection, before index expressions. Owned array copies
+do not borrow the temporary. The backend may materialize a temporary in automatic
+stack storage; no heap allocation is introduced. Compile-time access uses the
+existing bounded aggregate evaluator.
+
+Temporary fields are not writable places: address-of, pointer decay, mutable
+array borrowing and method receivers are rejected. Pointer-valued member reads
+and direct indexing of standalone array returns remain unsupported. Split
+collection and view temporaries are not part of this feature.
+
+## Inline fixed-size array fields
+
+```ult
+struct Chunk alias Chunk {
+  u16[4096] blocks;
+  u8[4096] lighting;
+  u32 flags;
+}
+Chunk chunk = {0, 0, 0};
+chunk.blocks[3] = 7;
+chunk.lighting[3]++;
+```
+
+Arrays are stored inline, with target ABI element stride and alignment. A field
+extent must be a positive integer literal. Scalar, SIMD and named value-struct
+arrays are supported. In a struct initializer, a braced array-field list must
+have exactly the declared number of elements; an unbraced element expression
+fills the array after evaluating once, and a same-type, same-length array copies
+its elements. Nested structure element lists use another level of braces.
+
+Indexing checks the declared field extent; individual elements can be addressed
+or updated, including through a struct pointer. Bounded array parameters can
+borrow inline fields without copying. `chunk.blocks = 0` fills the field and
+`chunk.blocks = other.blocks` copies an equal-sized array. Copying the containing
+struct copies its inline arrays by value. Compile-time aggregate evaluation and
+constant initializers also support these fields subject to existing evaluator
+and persistent-storage restrictions.
+
+Whole-field compound assignment, braced assignment outside initializers,
+splitting array fields into
+native data-oriented layouts remain unsupported. Raw pointers, as before,
+are not compile-time evaluator storage.
+
+Inline fields may also contain single-level raw pointers, e.g. `Node*[2] links;`.
+These are pointer slots rather than nested value containment, so a record can
+refer to its own type this way. Pointer-array fields support exact braced lists,
+null or pointer fills and matching field copies; their pointees are never copied.
+See [Arrays](arrays.md) for limitations.
 
 ## Pointer fields and recursive structs
 
@@ -88,15 +152,16 @@ struct tag/alias rules.
 
 Copying a struct copies each pointer address, not the pointed-to object. The
 copies can therefore refer to the same object. Reassigning a pointer field in
-one copy does not reassign the field in the other copy.
+one copy does not reassign the field in the other copy. Pointer fields support
+`+=`, `-=`, `++` and `--` with offsets scaled by the pointed-to type; arithmetic
+on a `void*` is rejected.
 
 Raw pointers can compare for equality or inequality with a compatible raw
 pointer or `null`. Dereferences and pointer arithmetic are unchecked. Null,
 dangling, and out-of-range accesses are not valid. Do not use a pointer after
 its target's lifetime ends. There is no automatic allocation or lifetime
 tracking. Pointer fields can have multiple levels of indirection, and
-functions can return pointers. Compound field updates and heap allocation
-remain unsupported. See [Arrays and pointers](arrays.md).
+functions can return pointers. The language introduces no heap allocation. See [Arrays and pointers](arrays.md).
 
 ## Grouped fields, constants and methods
 
@@ -138,9 +203,31 @@ copy, vtable, heap allocation or runtime dispatch is introduced. Dot calls
 require an addressable struct value; arrow calls use a raw pointer to a struct.
 A receiver expression is evaluated once. Parameters and local declarations
 shadow unqualified field names. Plain field assignment writes through the
-receiver; compound field assignments are not yet supported. A method can
+receiver; scalar, pointer and whole-vector field compound assignments also work through it. A method can
 accept arguments or return any currently supported function result type.
 Bare calls to other instance methods are not yet resolved implicitly. Methods
 on temporary struct values, external methods, overloads, and static methods
 are not supported. Ordinary functions and explicit by-value struct arguments
 retain their existing semantics.
+
+## Data-oriented storage
+
+A fixed-size local `soa` collection derives contiguous columns from an earlier
+logical struct definition with supported scalar or SIMD fields. See
+[Native data-oriented layouts](data-layouts.md) for the current subset and
+planned AoSoA. Ordinary struct and array layouts remain unchanged.
+
+### Multidimensional inline fields
+
+```ult
+struct Grid alias Grid {
+  i32[2][3] cells;
+  vec3[2][2] points;
+}
+
+Grid g = {{{1,2,3},{4,5,6}}, vec3(0)};
+g.cells[1][2] += 5;
+```
+
+Each dimension is inline, contiguous, and independently bounds checked. See
+[arrays](arrays.md) for literal extent limits, initializer and row-copy rules.

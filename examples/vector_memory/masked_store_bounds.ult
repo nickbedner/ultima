@@ -1,0 +1,1 @@
+i64 main(){i32[2] a=0;simd i32[4] v={1,2,3,4};vector_store_masked(a,v,tail_mask(4,3));return 0;}

@@ -1,0 +1,6 @@
+i32 invalid_index() { return 2; }
+i64 main() {
+  i32*[2] pointers = null;
+  pointers[invalid_index()] = null;
+  return 0;
+}

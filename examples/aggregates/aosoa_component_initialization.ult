@@ -1,0 +1,28 @@
+struct P alias P {vec3 pos;i32 n;dvec2 uv;bool active;ivec4 ids;}
+P make(i32[1] calls){calls[0]+=1;P p={vec3(1,2,3),7,dvec2(4,5),true,ivec4(6,7,8,9)};return p;}
+const P SEED={vec3(9),10,dvec2(11),true,ivec4(12)};
+bool verify(){
+  i32[1] calls=0;
+  aosoa_components(4) P[5] p=make(calls);
+  if(calls[0]!=1)return false;
+  for(i32 i=0;i<5;i++){
+    if(p[i].pos.x!=1.0 || p[i].pos.y!=2.0 || p[i].pos.z!=3.0 || p[i].n!=7 || p[i].uv.y!=5.0 || !p[i].active || p[i].ids.w!=9)return false;
+  }
+  if(p.blocks[1].pos.z[1]!=0.0 || p.blocks[1].n[2]!=0 || p.blocks[1].uv.y[3]!=0.0 || p.blocks[1].active[1] || p.blocks[1].ids.w[3]!=0)return false;
+  aosoa_components(2) P[3] q={vec3(4),8,dvec2(6),true,ivec4(2)};
+  aosoa_components(64) P[65] w=SEED;
+  aosoa_components(1) P[2] n=p[4];
+  P[2] aos=SEED;soa P[2] soa_source=SEED;aosoa(2) P[2] blocked=SEED;
+  aosoa_components(4) P[3] from_aos=aos[1];
+  aosoa_components(4) P[3] from_soa=soa_source[1];
+  aosoa_components(4) P[3] from_blocked=blocked[1];
+  p.blocks[1].pos.x[3]=99.0;
+  aosoa_components(4) P[5] copy=p;
+  p[4].n=88;copy[4].pos.x=77.0;
+  return q[2].pos.z==4.0 && q[2].n==8 && !q.blocks[1].active[1] &&
+    w[63].n==10 && w[64].ids.x==12 && w.blocks[1].ids.x[63]==0 &&
+    n[1].n==7 && p[4].n==88 && copy[4].n==7 && p[4].pos.x==1.0 && copy[4].pos.x==77.0 &&
+    copy.blocks[1].pos.x[3]==99.0 && from_aos[2].n==10 && from_soa[2].uv.y==11.0 && from_blocked[2].ids.z==12;
+}
+const OK=verify();
+i64 main(){if(!OK || !verify())return 1;print(42);return 0;}

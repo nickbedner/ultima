@@ -1,0 +1,42 @@
+struct P alias P {u8 tag;vec3 pos;dvec2 d;ivec4 ids;f32 mass;}
+global i32 calls=0;
+i32 next(){calls+=1;return 4;}
+vec3 twice(vec3 x){return x*2.0;}
+i64 main(){
+  view aosoa_components(4) P[] p;
+  align(32) u8[1024] raw=0;
+  if(!layout_bind(&p,raw,size(raw),5))return 1;
+  for(i32 i=0;i<5;i++){p.pos[i]=vec3(i,i+1,i+2);p.mass[i]=(f32)i;}
+  vec3 v=p.pos[next()];
+  p.pos[next()]=twice(v);
+  p.pos[next()]+=vec3(1,2,3);
+  p.pos[next()].y+=2.0;
+  p.pos[next()].xz=p.pos[4].zx;
+  p.pos[next()].xy+=vec2(1,2);
+  p.pos[4].r+=2.0;
+  if(calls!=6||v.x!=4.0||v.y!=5.0||v.z!=6.0)return 2;
+  if(p.pos[4].x!=18.0||p.pos[4].y!=16.0||p.pos[4].z!=9.0)return 3;
+  i32 lane=2;
+  if(p.pos[4][lane]!=9.0||p.blocks[1].pos.x[0]!=18.0||p.pos.y[4]!=16.0)return 4;
+  f32* y=&p.pos[next()].y;
+  if(calls!=7||y!=&p.blocks[1].pos.y[0])return 5;
+  *y=20.0;
+  p.d[4]=dvec2(3,4);p.d[4]*=2.0;
+  p.ids[4]=ivec4(1,2,3,4);p.ids[4]<<=1;
+  p.blocks[1].pos.z[1]=99.0;
+  view aosoa_components(4) P[] q=p;
+  q.pos[0]=p.pos[4];p.pos[4]=q.pos[4];
+  if(p.pos[0].y!=20.0||p.blocks[1].pos.z[1]!=99.0||p.d[4].y!=8.0||p.ids[4].w!=8||p.mass[4]!=4.0)return 6;
+  if(!layout_bind(&p,raw,size(raw),9)||y!=&p.pos[4].y||p.pos[5].z!=99.0)return 7;
+  view aosoa_components(1) P[] one;
+  align(32) u8[256] small=0;
+  if(!layout_bind(&one,small,size(small),2))return 8;
+  one.pos[1]=vec3(1,2,3);
+  if(one.blocks[1].pos.z[0]!=3.0)return 9;
+  view aosoa_components(64) P[] wide;
+  align(32) u8[8192] big=0;
+  if(!layout_bind(&wide,big,size(big),65))return 10;
+  wide.pos[64]=vec3(4,5,6);
+  if(wide.blocks[1].pos.y[0]!=5.0)return 11;
+  print(42);return 0;
+}

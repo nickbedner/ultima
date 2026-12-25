@@ -5,6 +5,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { find_compiler } = require('./diagnostics');
+const { managedCompiler } = require('./toolchain');
 
 function file_exists(file) {
   try { return fs.statSync(file).isFile(); } catch { return false; }
@@ -44,10 +45,10 @@ function string_array(value, label) {
 
 // Only documented driver options are accepted here. In particular a launch
 // cannot silently override -g, -o, the compiler path, or the selected sources.
-function build_options(values, root, active) {
+function build_options(values, root, active, extra_switches = []) {
   const path_options = new Set(['--link', '--object-cache', '--header-cache', '--link-cache', '--link-cache-stamp', '--thinlto-cache']);
   const value_options = new Set(['--cpu', '--features', '--library']);
-  const switch_options = new Set(['--object-cache-stats', '--header-cache-stats', '--runtime-source', '--lto', '--lto=thin']);
+  const switch_options = new Set(['--object-cache-stats', '--header-cache-stats', '--runtime-source', '--lto', '--lto=thin', ...extra_switches]);
   const result = [];
   const args = string_array(values, 'buildArgs');
   for (let i = 0; i < args.length; i++) {
@@ -156,7 +157,7 @@ function create_debugger(vscode, context, dependencies = {}) {
         if (config.build !== false) {
           const resource = owner?.uri ?? (active && vscode.Uri.file(active));
           const configured = vscode.workspace.getConfiguration('ultima.diagnostics', resource).get('compilerPath', '');
-          compiler = find_compiler(owner ? [owner] : [], context.extensionPath, configured ? resolve_path(configured, root, active) : '', active || '');
+          compiler = find_compiler(owner ? [owner] : [], context.extensionPath, configured ? resolve_path(configured, root, active) : '', active || '', process.env, managedCompiler(context));
           const configured_builder = vscode.workspace.getConfiguration('ultima.debug', resource).get('builderPath', '');
           builder = configured_builder ? resolve_path(configured_builder, root, active) : compiler && path.join(path.dirname(compiler), platform === 'win32' ? 'UltimaBuild.exe' : 'UltimaBuild');
           if (!builder || !file_exists(builder)) builder = undefined;
@@ -205,4 +206,4 @@ function create_debugger(vscode, context, dependencies = {}) {
   return provider;
 }
 
-module.exports = { make_plan, create_debugger, run_build };
+module.exports = { make_plan, create_debugger, run_build, resolve_path, string_array, build_options };

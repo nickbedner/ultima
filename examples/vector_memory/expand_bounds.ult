@@ -1,0 +1,1 @@
+i64 main(){i32[2] a=0;ivec4 v=vector_expand_load(a,tail_mask(4,3));return (i64)v[0];}

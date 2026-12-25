@@ -104,11 +104,23 @@ LLVMMetadataRef compiler_debug_shape_sized(struct CompilerDebug* d, LLVMMetadata
   if (!d->builder) return NULL;
   // A NULL base is meaningful only for a genuine void pointer. Do not
   // misrepresent unsupported nominal/SIMD pointees as void.
+  if (shape_is_array_pointer(shape)) {
+    if (!base || !pointer_bits) return NULL;
+    base = compiler_debug_shape_sized(d, base, FALSE, shape_deref(shape), FALSE, pointer_bits, element_bits);
+    if (!base) return NULL;
+    return LLVMDIBuilderCreatePointerType(d->builder, base, pointer_bits, 0, 0, "", 0);
+  }
   if (shape_is_pointer(shape)) {
     if ((!base && !void_base) || !pointer_bits) return NULL;
     for (; shape_is_pointer(shape); shape = shape_deref(shape))
       base = LLVMDIBuilderCreatePointerType(d->builder, base, pointer_bits, 0, 0, "", 0);
     return base;
+  }
+  if (shape_is_pointer_array(shape)) {
+    if ((!base && !void_base) || !pointer_bits) return NULL;
+    base = LLVMDIBuilderCreatePointerType(d->builder, base, pointer_bits, 0, 0, "", 0);
+    element_bits = pointer_bits;
+    shape = shape_array_count(shape);
   }
   if (!base) return NULL;
   if (borrowed && shape != ARRAY_SCALAR) {
@@ -117,6 +129,23 @@ LLVMMetadataRef compiler_debug_shape_sized(struct CompilerDebug* d, LLVMMetadata
   }
   if (shape == ARRAY_SCALAR) return base;
   if (shape < 0) return NULL;
+  if (shape_is_multi_array(shape)) {
+    i64 child = shape_deref(shape);
+    // Build innermost dimensions first to preserve the physical row stride.
+    i64 dims[3]; unsigned count = 0;
+    dims[count++] = shape_array_count(shape);
+    if (shape_is_multi_array(child)) { dims[count++] = shape_array_count(child); child = shape_deref(child); }
+    dims[count++] = child;
+    if (!element_bits) element_bits = LLVMDITypeGetSizeInBits(base);
+    while (count) {
+      i64 extent = dims[--count];
+      if (!element_bits || (u64)extent > UINT64_MAX / element_bits) return NULL;
+      LLVMMetadataRef range = LLVMDIBuilderGetOrCreateSubrange(d->builder, 0, extent);
+      element_bits *= (u64)extent;
+      base = LLVMDIBuilderCreateArrayType(d->builder, element_bits, 0, base, &range, 1);
+    }
+    return base;
+  }
   // Supported scalar elements occupy their full debug size in native memory
   // (including bool, which uses a one-byte slot despite LLVM's i1 type).
   if (!element_bits) element_bits = LLVMDITypeGetSizeInBits(base);

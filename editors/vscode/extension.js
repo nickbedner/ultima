@@ -161,6 +161,7 @@ function format_ultima(source, newline) {
   return result.join(newline);
 }
 
+let languageClient;
 function activate(context) {
   const { create_checker } = require('./checker');
   const provider = vscode.languages.registerDocumentFormattingEditProvider(
@@ -187,8 +188,23 @@ function activate(context) {
   );
 
   context.subscriptions.push(provider);
-  create_checker(vscode, context);
+  require('./editing').register_editing(vscode, context);
+  languageClient = require('./client/providers').createClient(vscode, context);
+  require('./navigation').register_navigation(vscode, context, languageClient.route);
+  require('./client/structure').register_structure(vscode, context, languageClient.session);
+  require('./assistance').register_assistance(vscode, context, languageClient.route);
+  require('./client/compiler-inlay').register_inlay(vscode, context, languageClient.session);
+  require('./client/compiler-hierarchy').register_hierarchy(vscode, context, languageClient.session);
+  require('./client/compiler-codelens').register_codelens(vscode, context, languageClient.session);
+  require('./client/semantic').register_semantic(vscode, context, languageClient.session);
+  require('./client/occurrences').register_occurrences(vscode, context, languageClient.session);
+  require('./client/workspace').register_workspace(vscode, context, languageClient.session);
+  const refreshChecks = create_checker(vscode, context, languageClient.session.compilerQueries);
+  require('./toolchain').register_toolchain(vscode, context, refreshChecks);
   require('./debugger').create_debugger(vscode, context);
+  require('./build-run').register_build(vscode, context);
+  require('./projects').register_projects(vscode, context);
 }
 
-module.exports = { activate };
+async function deactivate() { await languageClient?.session.dispose(); languageClient = undefined; }
+module.exports = { activate, deactivate };

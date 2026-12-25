@@ -1,0 +1,1 @@
+i64 main(){while(true){escape 2;}return 0;}

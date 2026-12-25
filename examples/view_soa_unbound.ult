@@ -1,0 +1,2 @@
+struct P alias P {u8 tag;i32 value;}
+i64 main(){view soa P[] v;v.length=1;return v.value[0];}

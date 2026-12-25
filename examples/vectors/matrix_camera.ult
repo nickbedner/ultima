@@ -1,0 +1,56 @@
+global i32 calls = 0;
+vec3 next_eye() { calls = calls * 10 + 1; return vec3(1,2,3); }
+vec3 next_target() { calls = calls * 10 + 2; return vec3(1,2,2); }
+vec3 next_up() { calls = calls * 10 + 3; return vec3(0,1,0); }
+bool verify_camera() {
+  vec3 eye = vec3(1,2,3);
+  vec3 target = vec3(1,2,2);
+  vec3 up = vec3(0,1,0);
+  mat4 rh = look_at_rh(eye, target, up);
+  mat4 lh = look_at_lh(eye, target, up);
+  vec4 p = rh * vec4(eye,1);
+  if (p.x!=0 || p.y!=0 || p.z!=0 || p.w!=1) return false;
+  p = lh * vec4(eye,1);
+  if (p.x!=0 || p.y!=0 || p.z!=0 || p.w!=1) return false;
+  if ((rh * vec4(target,1)).z!=-1 || (lh * vec4(target,1)).z!=1) return false;
+  if ((rh * vec4(1,0,0,0)).x!=1 || (lh * vec4(1,0,0,0)).x!=-1) return false;
+  if (rh[3].x!=-1 || rh[3].y!=-2 || rh[3].z!=-3) return false;
+  if (lh[3].x!=1 || lh[3].y!=-2 || lh[3].z!=3) return false;
+  vec3 e = vec3(3,-2,5);
+  vec3 t = vec3(-1,4,2);
+  vec3 u = vec3(0,3,1);
+  mat4 r = look_at_rh(e,t,u);
+  mat4 l = look_at_lh(e,t,u);
+  if (length((r*vec4(e,1)).xyz)>0.00001 || length((l*vec4(e,1)).xyz)>0.00001) return false;
+  vec4 tr = r*vec4(t,1);
+  vec4 tl = l*vec4(t,1);
+  f32 d = distance(e,t);
+  if (abs(tr.x)>0.00001 || abs(tr.y)>0.00001 || abs(tr.z+d)>0.00001 || tr.w!=1) return false;
+  if (abs(tl.x)>0.00001 || abs(tl.y)>0.00001 || abs(tl.z-d)>0.00001 || tl.w!=1) return false;
+  mat3 basis = mat3(r);
+  mat3 ident = basis * transpose(basis);
+  for (i32 c=0;c<3;c++) { for (i32 j=0;j<3;j++) {
+    f32 want=0; if(c==j) want=1;
+    if(abs(ident[c][j]-want)>0.00001) return false;
+  }}
+  if(abs(determinant(basis)-1)>0.00001 || abs(determinant(mat3(l))-1)>0.00001) return false;
+  dvec3 de = dvec3(e); dvec3 dt = dvec3(t); dvec3 du = dvec3(u);
+  dmat4 dr = look_at_rh(de,dt,du);
+  dmat4 dl = look_at_lh(de,dt,du);
+  if(length((dr*dvec4(de,1)).xyz)>0.000000000001 || length((dl*dvec4(de,1)).xyz)>0.000000000001) return false;
+  if(abs((dr*dvec4(dt,1)).z+distance(de,dt))>0.000000000001) return false;
+  if(abs((dl*dvec4(dt,1)).z-distance(de,dt))>0.000000000001) return false;
+  mat4 bad = look_at_rh(eye,eye,up);
+  if (bad[0][0] == bad[0][0]) return false;
+  bad = look_at_lh(eye,target,vec3(0,0,1));
+  if (bad[0][0] == bad[0][0]) return false;
+  return true;
+}
+const VERIFIED = verify_camera();
+const mat4 CT_VIEW = look_at_rh(vec3(1,2,3),vec3(1,2,2),vec3(0,1,0));
+i64 main() {
+  if(!VERIFIED || !verify_camera() || CT_VIEW[3].z!=-3) return 1;
+  mat4 view = look_at_rh(next_eye(),next_target(),next_up());
+  if(calls!=123 || view[3].z!=-3) return 2;
+  print(42); return 0;
+}

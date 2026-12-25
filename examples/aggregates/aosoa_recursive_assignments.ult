@@ -1,0 +1,55 @@
+struct Motion alias Motion {vec3 pos; dvec2 uv; i32 code;}
+struct Transform alias Transform {Motion local; struct Motion previous; bool dirty;}
+struct Entity alias Entity {Transform transform; ivec4 ids; u32 flags;}
+const Entity[5] SEEDS={
+  {{{vec3(1,2,3),dvec2(4,5),6},{vec3(7,8,9),dvec2(10,11),12},true},ivec4(13,14,15,16),17},
+  {{{vec3(2,3,4),dvec2(5,6),7},{vec3(8,9,10),dvec2(11,12),13},false},ivec4(14,15,16,17),18},
+  {{{vec3(3,4,5),dvec2(6,7),8},{vec3(9,10,11),dvec2(12,13),14},true},ivec4(15,16,17,18),19},
+  {{{vec3(4,5,6),dvec2(7,8),9},{vec3(10,11,12),dvec2(13,14),15},false},ivec4(16,17,18,19),20},
+  {{{vec3(5,6,7),dvec2(8,9),10},{vec3(11,12,13),dvec2(14,15),16},true},ivec4(17,18,19,20),21}
+};
+bool motion_equal(Motion a,Motion b){return a.pos.x==b.pos.x && a.pos.y==b.pos.y && a.pos.z==b.pos.z && a.uv.x==b.uv.x && a.uv.y==b.uv.y && a.code==b.code;}
+bool equal(Entity a,Entity b){return motion_equal(a.transform.local,b.transform.local) && motion_equal(a.transform.previous,b.transform.previous) && a.transform.dirty==b.transform.dirty && a.ids.x==b.ids.x && a.ids.y==b.ids.y && a.ids.z==b.ids.z && a.ids.w==b.ids.w && a.flags==b.flags;}
+bool verify(){
+  Entity[5] aos=SEEDS;
+  Entity[5] result=SEEDS;
+  aosoa_components(4) Entity[5] narrow;
+  aosoa_components(8) Entity[5] wide;
+  aosoa_components(64) Entity[5] wider;
+  aosoa_components(1) Entity[5] single;
+  aosoa_components(4) Entity[5] physical;
+  for(i32 cycle=0;cycle<2;cycle++){
+    narrow.blocks[1].transform.local.pos.x[3]=99.0;
+    narrow.blocks[1].transform.dirty[2]=true;
+    narrow=aos;
+    if(narrow.blocks[1].transform.local.pos.x[3]!=0.0 || narrow.blocks[1].transform.dirty[2])return false;
+    narrow[4].transform.local.pos.y+=10.0;
+    narrow[4].transform.previous.uv.x+=20.0;
+    narrow[4].ids.w+=30;
+    narrow.blocks[1].transform.local.pos.x[1]=99.0;
+    narrow.blocks[1].transform.previous.uv.y[2]=88.0;
+    narrow.blocks[1].transform.dirty[3]=true;
+    narrow.blocks[1].ids.w[3]=77;
+    narrow.blocks[1].flags[3]=66;
+    physical=narrow;physical=physical;
+    if(physical.blocks[1].transform.local.pos.x[1]!=99.0 || physical.blocks[1].transform.previous.uv.y[2]!=88.0 || !physical.blocks[1].transform.dirty[3] || physical.blocks[1].ids.w[3]!=77 || physical.blocks[1].flags[3]!=66)return false;
+    wide.blocks[0].transform.previous.code[7]=123;
+    wide.blocks[0].transform.dirty[5]=true;
+    wide=narrow;wider=wide;single=wider;result=single;
+    for(i32 i=0;i<5;i++){
+      Entity expected=SEEDS[i];
+      if(i==4){expected.transform.local.pos.y+=10.0;expected.transform.previous.uv.x+=20.0;expected.ids.w+=30;}
+      if(!equal(result[i],expected) || !equal(wide[i],expected) || !equal(physical[i],expected) || !equal(single[i],expected))return false;
+    }
+    if(wide.blocks[0].transform.previous.code[7]!=0 || wide.blocks[0].transform.dirty[5] || wider.blocks[0].flags[63]!=0 || narrow.blocks[1].transform.local.pos.x[1]!=99.0)return false;
+    result[0].transform.local.code=55;
+    narrow=result;
+    if(narrow[0].transform.local.code!=55 || wide[0].transform.local.code!=6 || narrow.blocks[1].transform.local.pos.x[1]!=0.0)return false;
+    narrow=SEEDS;
+    for(i32 i=0;i<5;i++){if(!equal(narrow[i],SEEDS[i]))return false;}
+  }
+  return equal(aos[0],SEEDS[0]) && equal(aos[4],SEEDS[4]);
+}
+void borrowed(Entity[5] input){aosoa_components(4) Entity[5] split;split=input;split[4].transform.local.code+=10;input=split;}
+const OK=verify();
+i64 main(){Entity[5] input=SEEDS;borrowed(input);if(!OK || !verify() || input[4].transform.local.code!=20 || !equal(input[0],SEEDS[0]))return 1;print(42);return 0;}

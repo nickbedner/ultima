@@ -1,0 +1,38 @@
+global i32 calls = 0;
+vec3 next_vector() { calls += 1; return vec3(2, 3, 4); }
+bool verify_transforms() {
+  vec3 offset = vec3(10, 20, 30);
+  mat4 t = translate(offset);
+  mat4 s = scale(vec3(2, 3, 4));
+  for (i32 c = 0; c < 4; c++) {
+    for (i32 r = 0; r < 4; r++) {
+      f32 expected_t = 0;
+      f32 expected_s = 0;
+      if (c == r) { expected_t = 1; expected_s = 1; }
+      if (c == 3 && r < 3) expected_t = offset[r];
+      if (c == r && r < 3) expected_s = (f32)(r + 2);
+      if (t[c][r] != expected_t || s[c][r] != expected_s) return false;
+    }
+  }
+  vec4 p = t * s * vec4(1, 2, 3, 1);
+  if (p.x != 12 || p.y != 26 || p.z != 42 || p.w != 1) return false;
+  vec4 d = t * s * vec4(1, 2, 3, 0);
+  if (d.x != 2 || d.y != 6 || d.z != 12 || d.w != 0) return false;
+  vec4 q = s * t * vec4(1, 2, 3, 1);
+  if (q.x != 22 || q.y != 66 || q.z != 132 || q.w != 1) return false;
+  dmat4 wide = translate(dvec3(1, -2, 3)) * scale(dvec3(-2, 0, 4));
+  dvec4 w = wide * dvec4(2, 3, 4, 1);
+  if (w.x != -3 || w.y != -2 || w.z != 19 || w.w != 1) return false;
+  if (translate(vec3(3, 4, 5))[3].z != 5 || scale(vec3(7))[1][1] != 7) return false;
+  return true;
+}
+const VERIFIED = verify_transforms();
+const mat4 CT_TRANSLATION = translate(vec3(8, 9, 10));
+i64 main() {
+  if (!VERIFIED || !verify_transforms() || CT_TRANSLATION[3].y != 9) return 1;
+  mat4 t = translate(next_vector());
+  mat4 s = scale(next_vector());
+  if (calls != 2 || t[3].x != 2 || s[2][2] != 4) return 2;
+  print(42);
+  return 0;
+}

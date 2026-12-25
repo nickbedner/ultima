@@ -1,0 +1,23 @@
+struct Particle alias Particle {vec3 position; i32 life;}
+global i32 calls=0;
+usize extent(){calls+=1;return 7;}
+i64 main(){
+  view i32[] values;
+  if(layout_size(values,extent())!=28 || calls!=1)return 1;
+  if(layout_alignment(values)!=alignment(i32))return 2;
+  if(layout_size(values,0)!=0)return 3;
+  usize maximum=(usize)-1;
+  if(layout_size(values,maximum)!=0)return 4;
+  usize limit=maximum/2/size(i32);
+  if(layout_size(values,limit)!=limit*size(i32))return 5;
+  if(layout_size(values,limit+1)!=0)return 6;
+  view Particle[] particles;
+  if(layout_size(particles,7)!=7*size(Particle))return 7;
+  if(layout_alignment(particles)!=alignment(Particle))return 8;
+  view vec3[] positions;
+  if(layout_size(positions,7)!=7*size(vec3))return 9;
+  if(layout_alignment(positions)!=alignment(vec3))return 10;
+  i32[2] backing={1,2};values.data=backing;values.length=2;
+  if(layout_size(values,7)!=28 || values.length!=2 || backing[0]!=1)return 11;
+  print(42);return 0;
+}

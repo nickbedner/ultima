@@ -1,0 +1,48 @@
+struct P alias P { vec3 p; i32 n; bool alive; }
+struct T alias T { vec3 p; f64 mass; }
+struct E alias E { T t; u32 n; }
+bool transfer(view soa P[] dest, view aosoa_components(4) P[] src) { return layout_copy(dest, src); }
+i64 main() {
+  P init={vec3(1,2,3),7,true}; P[6] records=init;
+  view P[] a; if(!layout_bind(&a,records,size(records),6))return 1;
+  align(32) u8[1024] r1=0; align(32) u8[1024] r2=0; align(32) u8[1024] r3=0;
+  view soa P[] s; view aosoa(4) P[] b; view aosoa_components(4) P[] c;
+  if(!layout_bind(&s,r1,size(r1),6)||!layout_bind(&b,r2,size(r2),6)||!layout_bind(&c,r3,size(r3),6))return 2;
+  for(i32 i=0;i<6;i++){a[i].n=i+10; a[i].p=vec3((f32)i,2,3);}
+  b.blocks[1].n[2]=99; c.blocks[1].p.x[3]=88.0;
+  if(!layout_copy(s,a)||!layout_copy(b,s)||!layout_copy(c,b))return 3;
+  if(c[5].n!=15||c[4].p.x!=4.0||!c[2].alive||b.blocks[1].n[2]!=99||c.blocks[1].p.x[3]!=88.0)return 4;
+  c[4].n=42; if(!transfer(s,c)||!layout_copy(a,s))return 5;
+  if(a[4].n!=42||b[4].n!=14||c.length!=6||s.length!=6)return 6;
+  if(!layout_copy(c,c)||!layout_copy(a,a))return 7;
+  s.length=4; if(layout_copy(s,a)||s[3].n!=13)return 8;
+  a.length=4; a[3].n=44; if(!layout_copy(s,a))return 9;
+  s.length=6; if(s[3].n!=44||s[4].n!=42)return 10;
+  s.length=7; if(layout_copy(s,s))return 11;
+  s.length=6; a.length=6;
+  view aosoa(4) P[] overlapping; if(!layout_bind(&overlapping,r1,size(r1),6))return 12;
+  if(layout_copy(overlapping,s)||s[4].n!=42)return 13;
+  view aosoa_components(8) P[] wider; align(32) u8[1024] r4=0;
+  if(!layout_bind(&wider,r4,size(r4),6))return 14;
+  wider.blocks[0].n[6]=123; if(!layout_copy(wider,c)||wider[4].n!=42||wider.blocks[0].n[6]!=123)return 15;
+  if(!layout_copy(a,wider)||a[4].n!=42)return 16;
+  // Exercise the other layout directions and identical-layout nonoverlap.
+  if(!layout_copy(b,a)||!layout_copy(c,a)||!layout_copy(a,b)||!layout_copy(s,b)||!layout_copy(c,s)||!layout_copy(b,c))return 20;
+  view soa P[] other_s; align(32) u8[1024] r6=0;
+  if(!layout_bind(&other_s,r6,size(r6),8))return 21;
+  other_s[7].n=333;other_s.length=6;
+  if(!layout_copy(other_s,s)||other_s[4].n!=42)return 22;
+  other_s.length=8;if(other_s[7].n!=333)return 23;
+  view aosoa(4) P[] other_b;align(32) u8[1024] r7=0;
+  if(!layout_bind(&other_b,r7,size(r7),6)||!layout_copy(other_b,b)||other_b[4].n!=42)return 24;
+  view aosoa_components(4) P[] other_c;align(32) u8[1024] r8=0;
+  if(!layout_bind(&other_c,r8,size(r8),6)||!layout_copy(other_c,c)||other_c[4].n!=42)return 25;
+
+  E e={{vec3(4,5,6),7.0},8}; E[5] es=e; view E[] ea;
+  if(!layout_bind(&ea,es,size(es),5))return 17;
+  view aosoa_components(4) E[] en; align(32) u8[1024] r5=0;
+  if(!layout_bind(&en,r5,size(r5),5)||!layout_copy(en,ea))return 18;
+  en[4].t.mass=9.0; en[4].t.p.y=12.0;
+  if(!layout_copy(ea,en)||ea[4].t.mass!=9.0||ea[4].t.p.y!=12.0||ea[0].n!=8)return 19;
+  print(42);return 0;
+}

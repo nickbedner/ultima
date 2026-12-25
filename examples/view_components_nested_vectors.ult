@@ -1,0 +1,42 @@
+struct T alias T{vec3 pos;f64 mass;} struct M alias M{T t;dvec2 uv;bool active;} struct E alias E{M m;u32 tag;ivec4 ids;}
+global i32 calls=0;
+i32 next(){calls+=1;return 4;}
+vec3 twice(vec3 x){return x*2.0;}
+i64 main(){
+  view aosoa_components(4) E[] v;
+  align(32) u8[2048] raw=0;
+  if(!layout_bind(&v,raw,size(raw),5))return 1;
+  for(i32 i=0;i<5;i++){v.m.t.pos[i]=vec3(i,i+1,i+2);v.m.t.mass[i]=(f64)i;}
+  vec3 p=v.m.t.pos[next()];
+  v.m.t.pos[next()]=twice(p);
+  v.m.t.pos[next()]+=vec3(1,2,3);
+  v.m.t.pos[next()].y+=2.0;
+  v.m.t.pos[next()].xz=v.m.t.pos[4].zx;
+  v.m.t.pos[next()].xy+=vec2(1,2);
+  v.m.t.pos[4].r+=2.0;
+  if(calls!=6||p.x!=4.0||p.y!=5.0||p.z!=6.0)return 2;
+  if(v.m.t.pos[4].x!=18.0||v.m.t.pos[4].y!=16.0||v.m.t.pos[4].z!=9.0)return 3;
+  i32 lane=2;
+  if(v.m.t.pos[4][lane]!=9.0||v.blocks[1].m.t.pos.x[0]!=18.0||v.m.t.pos.y[4]!=16.0)return 4;
+  f32* y=&v.m.t.pos[next()].y;
+  if(calls!=7||y!=&v.blocks[1].m.t.pos.y[0])return 5;
+  *y=20.0;
+  v.m.uv[4]=dvec2(3,4);v.m.uv[4]*=2.0;
+  v.ids[4]=ivec4(1,2,3,4);v.ids[4]<<=1;
+  v.blocks[1].m.t.pos.z[1]=99.0;
+  view aosoa_components(4) E[] w=v;
+  w.m.t.pos[0]=v.m.t.pos[4];v.m.t.pos[4]=w.m.t.pos[4];
+  if(v.m.t.pos[0].y!=20.0||v.blocks[1].m.t.pos.z[1]!=99.0||v.m.uv[4].y!=8.0||v.ids[4].w!=8||v.m.t.mass[4]!=4.0)return 6;
+  if(!layout_bind(&v,raw,size(raw),9)||y!=&v.m.t.pos[4].y||v.m.t.pos[5].z!=99.0)return 7;
+  view aosoa_components(1) E[] one;
+  align(32) u8[256] small=0;
+  if(!layout_bind(&one,small,size(small),2))return 8;
+  one.m.t.pos[1]=vec3(1,2,3);
+  if(one.blocks[1].m.t.pos.z[0]!=3.0)return 9;
+  view aosoa_components(64) E[] wide;
+  align(32) u8[16384] big=0;
+  if(!layout_bind(&wide,big,size(big),65))return 10;
+  wide.m.t.pos[64]=vec3(4,5,6);
+  if(wide.blocks[1].m.t.pos.y[0]!=5.0)return 11;
+  print(42);return 0;
+}

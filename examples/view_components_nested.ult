@@ -1,0 +1,36 @@
+struct Motion alias Motion { vec3 position; dvec2 uv; i32 code; }
+struct Transform alias Transform { Motion local; struct Motion previous; bool dirty; }
+struct Entity alias Entity { Transform transform; u32 flags; ivec4 ids; }
+global i32 calls=0;
+i32 next(){calls+=1;return 1;}
+void step(f32[4] x,f32[4] y){simd f32[4] p=vector_load_unaligned(x,4);vector_store_unaligned(y,p+1.0);}
+i64 main(){
+  view aosoa_components(4) Entity[] v;
+  aosoa_components(4) Entity[5] fixed;
+  align(32) u8[2048] raw=0;
+  usize bytes=layout_size(v,5);
+  if(bytes!=size(fixed)||layout_alignment(v)!=alignment(fixed)||layout_size(v,0)!=0||layout_size(v,(usize)-1)!=0)return 1;
+  if(!layout_bind(&v,raw,size(raw),5))return 2;
+  for(i32 l=0;l<4;l++)v.blocks[1].transform.local.position.x[l]=(f32)l;
+  step(v.blocks[next()].transform.local.position.x,v.blocks[next()].transform.local.position.y);
+  if(calls!=2||v.blocks[1].transform.local.position.y[3]!=4.0)return 3;
+  v.blocks[1].transform.previous.uv.y[0]=3.0;
+  v.blocks[1].transform.previous.code[3]=17;
+  v.blocks[1].transform.dirty[0]=true;
+  v.blocks[1].ids.w[0]=9;
+  v.blocks[1].flags[0]=7;
+  fixed.blocks[1]=v.blocks[1];
+  if(fixed.blocks[1].transform.local.position.y[3]!=4.0||fixed.blocks[1].transform.previous.uv.y[0]!=3.0||fixed.blocks[1].transform.previous.code[3]!=17||!fixed.blocks[1].transform.dirty[0]||fixed.blocks[1].ids.w[0]!=9||fixed.blocks[1].flags[0]!=7)return 4;
+  if((usize)&v.blocks[1].transform.previous.uv.y[0]-(usize)&raw[0]!=(usize)&fixed.blocks[1].transform.previous.uv.y[0]-(usize)&fixed.blocks[0].transform.local.position.x[0])return 5;
+  f32* before=&v.blocks[1].transform.local.position.x[0];
+  if(layout_bind(&v,raw,bytes-1,5)||v.length!=5||v.blocks[1].transform.local.position.y[3]!=4.0)return 6;
+  if(!layout_bind(&v,raw,size(raw),9)||before!=&v.blocks[1].transform.local.position.x[0])return 7;
+  view aosoa_components(4) Entity[] alias_view=v;
+  alias_view.length=5;
+  alias_view.blocks[1].transform.local.position.z[3]=99.0;
+  if(v.length!=9||v.blocks[1].transform.local.position.z[3]!=99.0)return 8;
+  v.blocks[0]=fixed.blocks[1];
+  if(v.blocks[0].transform.previous.code[3]!=17)return 9;
+  if(!layout_bind(&v,null,0,0)||v.length!=0)return 10;
+  print(42);return 0;
+}

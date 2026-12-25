@@ -1,0 +1,84 @@
+enum Kind : u8 { A, B, C, D, E }
+
+i32 classify(i32 n) {
+  switch (n) {
+    default: return 0;
+    case -100..-10, 0, 10..20: return 1;
+    case -9..-1, 21..21: return 2;
+    case 100..2000000000: return 3;
+  }
+}
+
+i32 small(i8 n) {
+  const i8 LOW = -128;
+  switch (n) {
+    case LOW..-1: return 1;
+    case 0..127: return 2;
+    default: return 3;
+  }
+}
+
+i32 wide(u64 n) {
+  switch (n) {
+    case 0..9223372036854775807: return 1;
+    case 9223372036854775808..18446744073709551615: return 2;
+    default: return 0;
+  }
+}
+
+i32 signed_wide(i64 n) {
+  switch (n) {
+    case -9223372036854775808..-1: return 1;
+    case 0..9223372036854775807: return 2;
+    default: return 0;
+  }
+}
+
+i32 enums(Kind k) {
+  switch (k) {
+    case Kind.A..Kind.C: return 1;
+    case Kind.D, Kind.E: return 2;
+    default: return 0;
+  }
+}
+
+i32 twice(i32 n) { return n*2; }
+
+i32 verify_ranges() {
+  if (classify(-100)!=1 || classify(-10)!=1 || classify(-9)!=2 || classify(-1)!=2) return -1;
+  if (classify(0)!=1 || classify(9)!=0 || classify(10)!=1 || classify(20)!=1 || classify(21)!=2 || classify(22)!=0) return -2;
+  if (classify(100)!=3 || classify(2000000000)!=3 || classify(2000000001)!=0) return -3;
+  if (small(-128)!=1 || small(-1)!=1 || small(0)!=2 || small(127)!=2) return -4;
+  if (wide(0)!=1 || wide(9223372036854775807)!=1 || wide(9223372036854775808)!=2 || wide(18446744073709551615)!=2) return -5;
+  if (signed_wide(-9223372036854775808)!=1 || signed_wide(-1)!=1 || signed_wide(0)!=2 || signed_wide(9223372036854775807)!=2) return -6;
+  if (enums(Kind.B)!=1 || enums(Kind.C)!=1 || enums(Kind.D)!=2) return -7;
+  i32 count = 0;
+  outer: for (i32 i=0;i<8;i++) {
+    switch (i) {
+      case 0..1: defer count += 1; continue;
+      case 2..3: defer count += 2; break;
+      case 4..5: defer count += 4; escape outer;
+      default: count += 1000;
+    }
+    count += 16;
+  }
+  switch (5) { case @comptime(twice(2))..@comptime(twice(3)): break; default: return -8; }
+  switch (7) { case 0..6: return -9; }
+  return count;
+}
+const VERIFIED = verify_ranges();
+
+i32 selector(i32* calls) { *calls += 1; return 12; }
+
+i64 main() {
+  if (VERIFIED!=42 || verify_ranges()!=42) return 1;
+  i32 calls = 0;
+  i32 result = 0;
+  switch (selector(&calls)) {
+    case 1, 10..20: defer result += 2; result = 40;
+    default: result = 99;
+  }
+  if (calls!=1 || result!=42) return 2;
+  print(result);
+  return 0;
+}

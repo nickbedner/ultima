@@ -1,0 +1,3 @@
+struct P alias P{vec3 p;i32 n;}
+struct T alias T{vec3 p;} struct E alias E{T t;i32 n;}
+view aosoa_components(4) E[] empty(){view aosoa_components(4) E[] v;return v;} i64 main(){view aosoa_components(4) E[] v=empty();return (i64)v[0].n;}

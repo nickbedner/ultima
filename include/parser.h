@@ -34,7 +34,12 @@ struct Parser {
   int enum_count;
   struct EnumDef* builtin_enums;
   struct ParserTypeName* type_names;
+  struct TypeAlias* type_aliases;
   size_t type_name_count, type_name_capacity;
+  u64 game_alias_shadowed, game_alias_used;
+  struct StructDef* record_defs; // Earlier source records, for local SoA declarations.
+  struct StructDef* soa_defs; // Private column-storage types.
+  unsigned matrix_names_seen; // Only materialize referenced built-in matrix spellings.
   const char* input_path;
   b8 allow_empty_unit;
   ParserCondition condition;

@@ -1,0 +1,3 @@
+struct P alias P {vec3 pos;}
+void put(i32 i){aosoa_components(4) P[5] p;P x={vec3(1)};p[i]=x;}
+i64 main(){put(-1);return 0;}

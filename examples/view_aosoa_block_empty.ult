@@ -1,0 +1,2 @@
+struct P alias P{i32 x;f64 y;}
+i64 main(){view aosoa(4) P[] v;align(16) u8[256] a=0;if(!layout_bind(&v,a,size(a),9))return 1;v.length=0;return v.blocks[0].x[0];}

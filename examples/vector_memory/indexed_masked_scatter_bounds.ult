@@ -1,0 +1,1 @@
+i64 main(){i32[2] a=0;mask[4] m={true,false,true,false};vector_scatter_masked(a,ivec4(0,-1,2,99),ivec4(1),m);return 0;}

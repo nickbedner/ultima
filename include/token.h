@@ -49,6 +49,7 @@ enum TokenKind {
   TOK_SEMI,
   TOK_COMMA,
   TOK_DOT,
+  TOK_RANGE, // Inclusive switch interval delimiter.
   TOK_ARROW,
   TOK_EQUAL,
   TOK_PLUS,

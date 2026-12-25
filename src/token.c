@@ -274,7 +274,7 @@ static struct Token number(struct Lexer* l, bool leading_dot) {
   bool floating = leading_dot;
   scan_digits(l);
 
-  if (!leading_dot && peek(l) == '.') {
+  if (!leading_dot && peek(l) == '.' && l->current[1] != '.') {
     floating = true;
     advance(l);
     scan_digits(l);
@@ -376,6 +376,10 @@ static struct Token lex_token(struct Lexer* l) {
     }
 
     case '.': {
+      if (peek(l) == '.') {
+        advance(l);
+        return make_token(l, TOK_RANGE);
+      }
       return make_token(l, TOK_DOT);
     }
 

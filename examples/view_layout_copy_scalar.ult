@@ -1,0 +1,15 @@
+i64 main(){
+  i32[6] a=0; i32[6] b=0;
+  view i32[] x={a,4}; view i32[] y={b,4};
+  x[0]=3;x[3]=9;y[0]=1;b[4]=77;
+  if(!layout_copy(y,x)||y[0]!=3||y[3]!=9||b[4]!=77)return 1;
+  view i32[] alias_x=x; if(!layout_copy(alias_x,x))return 2;
+  view i32[] overlap={&a[1],4}; if(layout_copy(overlap,x)||a[1]!=0)return 3;
+  y.length=3;if(layout_copy(y,x)||y[0]!=3)return 4;
+  view i32[] empty;view i32[] empty2;if(!layout_copy(empty,empty2))return 5;
+  empty.length=4;if(layout_copy(y,empty)||layout_copy(empty,empty))return 6;
+  y.length=4;view i32[] malformed={(i32*)((u8*)&b[0]+1),4};
+  if(layout_copy(y,malformed)||layout_copy(malformed,x)||b[0]!=3)return 7;
+  view i32[] huge={a,(usize)-1};if(layout_copy(huge,huge))return 8;
+  print(42);return 0;
+}

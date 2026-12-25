@@ -9,7 +9,7 @@
     {
       "name": "string.quoted.double.ultima",
       "begin": "\"",
-      "end": "\"",
+      "end": "\"|$",
       "patterns": [
         {
           "name": "constant.character.escape.ultima",
@@ -20,22 +20,29 @@
     {
       "name": "string.quoted.single.ultima",
       "begin": "'",
-      "end": "'",
+      "end": "'|$",
       "patterns": [
-        {"name": "constant.character.escape.ultima", "match": "\\\\."}
+        {
+          "name": "constant.character.escape.ultima",
+          "match": "\\\\."
+        }
       ]
     },
     {
       "name": "storage.modifier.attribute.ultima",
-      "match": "@(?:nodiscard|expression|comptime|cpu|pure|naked|inline|noinline|optimize|unroll|nounroll|vectorize|novectorize)\\b"
+      "match": "@[A-Za-z_][A-Za-z0-9_]*\\b"
     },
     {
       "name": "storage.type.ultima",
-      "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64|usize|isize|r32|r64|f32|f64|char|str|bool|void)\\b"
+      "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64|usize|isize|r32|r64|f32|f64|char|str|bool|void|simd|mask)\\b"
+    },
+    {
+      "name": "support.type.ultima",
+      "match": "\\b(?:[diu]?vec[234]|d?mat[234])\\b"
     },
     {
       "name": "keyword.control.ultima",
-      "match": "\\b(return|if|else|while|for|switch|case|default|break|continue|struct|union|enum|simd|mask|alias|extern|const|global|internal|persist|thread_local|callback|include)\\b"
+      "match": "\\b(return|if|else|while|for|switch|case|default|break|continue|struct|union|enum|alias|extern|const|global|internal|persist|thread_local|callback|include)\\b"
     },
     {
       "name": "keyword.control.ultima",

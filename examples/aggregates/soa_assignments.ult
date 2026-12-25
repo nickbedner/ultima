@@ -1,0 +1,37 @@
+struct Particle alias Particle {
+  vec3 position;
+  i32 lifetime;
+  bool active;
+}
+void update(Particle[3] records) {
+  soa Particle[3] columns;
+  columns = records;
+  columns[1].position.y += 10.0;
+  columns[2].lifetime += 3;
+  records = columns;
+}
+i64 main() {
+  Particle[3] original = {{vec3(1,2,3),4,false}, {vec3(5,6,7),8,true}, {vec3(9,10,11),12,false}};
+  soa Particle[3] particles;
+  Particle[3] result = original;
+  particles = original;
+  particles[1].position.y += 10.0;
+  result = particles;
+  particles[1].lifetime = 99;
+  print(result[1].position.y);
+  print(result[1].lifetime);
+  print(original[1].position.y);
+  const Particle[3] fixed = {{vec3(2),1,true}, {vec3(4),2,false}, {vec3(6),3,true}};
+  for (i32 i=0; i<2; i++) {
+    particles = fixed;
+    result = particles;
+    particles[0].lifetime = 99;
+  }
+  print(result[0].lifetime);
+  if (result[0].active) { print(1); }
+  print(particles[0].lifetime);
+  update(original);
+  print(original[1].position.y);
+  print(original[2].lifetime);
+  return 0;
+}

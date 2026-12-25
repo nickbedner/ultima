@@ -1,0 +1,70 @@
+struct Motion alias Motion { vec3 position; u32 flags; }
+struct Particle alias Particle { Motion motion; vec3 velocity; }
+struct Body alias Body { vec3 position; f32 mass; }
+struct System alias System {
+  view i32[] ids;
+  view soa Body[] columns;
+  view aosoa(4) Body[] blocked;
+  view aosoa_components(4) Particle[] particles;
+  usize count;
+}
+struct World alias World { System system; }
+struct BlockOwner alias BlockOwner { view aosoa(4) Body[] blocks; }
+global i32 calls = 0;
+i32 pick() { calls++; return 1; }
+void update(System* s) {
+  s->particles[1].motion.position.x += 2.0;
+  s->blocked.position[1].y += 1.0;
+  s->ids[0] += 1;
+}
+i64 main() {
+  view i32[] ids;
+  view soa Body[] columns;
+  view aosoa(4) Body[] blocked;
+  view aosoa_components(4) Particle[] particles;
+  System s = {ids, columns, blocked, particles, 0};
+  World w = {s};
+  i32[8] ints = 0;
+  align(64) u8[1024] bytes = 0;
+  align(64) u8[1024] bytes2 = 0;
+  align(64) u8[1024] bytes3 = 0;
+  if (!layout_bind(&w.system.ids, ints, size(ints), 8)) return 1;
+  if (!layout_bind(&w.system.columns, bytes, size(bytes), 5)) return 2;
+  if (!layout_bind(&w.system.blocked, bytes2, size(bytes2), 5)) return 3;
+  if (!layout_bind(&w.system.particles, bytes3, size(bytes3), 5)) return 4;
+  if (layout_size(w.system.particles, 5) != layout_size(particles, 5)) return 5;
+  if (layout_alignment(w.system.blocked) != layout_alignment(blocked)) return 6;
+  w.system.ids[0] = 10;
+  w.system.columns.position[1] = vec3(1,2,3);
+  w.system.columns[1].mass = 9.0;
+  if (!layout_copy(w.system.blocked, w.system.columns)) return 7;
+  w.system.particles.blocks[0].motion.position.x[1] = 5.0;
+  w.system.particles.motion.position.y[1] = 6.0;
+  w.system.particles.motion.position[1].z = 7.0;
+  update(&w.system);
+  Particle p = w.system.particles[1];
+  if (p.motion.position.x != 7.0 || p.motion.position.y != 6.0 || p.motion.position.z != 7.0) return 8;
+  Motion m = w.system.particles.motion[1];
+  m.flags = 4;
+  w.system.particles[2].motion = m;
+  if (w.system.particles[2].motion.flags != 4) return 9;
+  if (w.system.blocked[1].position.y != 3.0 || ints[0] != 11) return 10;
+  System copy = w.system;
+  copy.particles.length = 2;
+  if (w.system.particles.length != 5) return 11;
+  copy.particles[1].motion.flags = 9;
+  if (w.system.particles[1].motion.flags != 9) return 12;
+  System[2] systems = s;
+  systems[1] = w.system;
+  systems[pick()].particles[1].motion.position.y += 1.0;
+  if (calls != 1 || w.system.particles[1].motion.position.y != 7.0) return 13;
+  if (layout_size(systems[pick()].particles, 5) != layout_size(particles, 5) || calls != 1) return 14;
+  BlockOwner holder = {w.system.blocked};
+  holder.blocks[1].mass += 1.0;
+  holder.blocks.blocks[0].mass[1] += 1.0;
+  if (holder.blocks.mass[1] != 11.0) return 15;
+  if (layout_bind(&w.system.blocked, null, 1, 5)) return 16;
+  if (w.system.blocked.length != 5) return 17;
+  print(42);
+  return 0;
+}

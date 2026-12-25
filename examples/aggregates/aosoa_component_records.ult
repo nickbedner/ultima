@@ -1,0 +1,40 @@
+struct P alias P {vec3 pos;i32 n;dvec2 uv;bool active;ivec4 blocks;}
+P identity(P p){return p;}
+i32 next(i32[1] calls){calls[0]+=1;return 4;}
+bool verify(){
+  aosoa_components(4) P[5] p;
+  i32[1] calls=0;
+  P x={vec3(1,2,3),7,dvec2(4,5),true,ivec4(1,2,3,4)};
+  p.blocks[1].pos.x[1]=99.0;
+  p[next(calls)]=x;
+  P y=identity(p[next(calls)]);
+  p[3]=p[4];
+  p[next(calls)].pos+=vec3(2,3,4);
+  p[next(calls)].pos.y+=1.0;
+  p[4].pos.xz=p[4].pos.zx;
+  p[4].blocks.w+=2;
+  p[4].blocks.xy=ivec2(8,9);
+  p[4].n+=3;
+  p[4].uv*=2.0;
+  p[4]=p[4];
+  P zero=p[0];
+  aosoa_components(1) P[2] narrow;narrow[1]=x;
+  aosoa_components(64) P[65] wide;wide[64]=x;
+  return calls[0]==4 && y.n==7 && y.active && y.pos.z==3.0 && y.blocks.w==4 &&
+    p[3].n==7 && p[3].pos.x==1.0 && p[4].n==10 && p[4].pos.x==7.0 &&
+    p[4].pos.y==6.0 && p[4].pos.z==3.0 && p[4].blocks.w==6 &&
+    p[4].blocks.x==8 && p[4].blocks.y==9 && p[4].uv.y==10.0 &&
+    p.blocks[1].pos.x[1]==99.0 && p.blocks[1].blocks.w[0]==6 &&
+    !zero.active && zero.n==0 && zero.pos.z==0.0 && narrow[1].pos.z==3.0 && wide[64].uv.y==5.0;
+}
+const OK=verify();
+i64 main(){
+  if(!OK || !verify())return 1;
+  aosoa_components(4) P[5] p;
+  f32* y=&p[4].pos.y;*y=7.0;
+  i32* n=&p[4].n;*n=8;
+  i32* w=&p[4].blocks.w;*w=9;
+  P a=p[4];
+  if(a.pos.y!=7.0 || a.n!=8 || a.blocks.w!=9)return 2;
+  print(42);return 0;
+}

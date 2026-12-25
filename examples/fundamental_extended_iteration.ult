@@ -1,0 +1,40 @@
+struct Grid alias Grid {
+  i32 marker;
+  @index i32[2][3] cells;
+}
+struct Outer alias Outer { Grid grid; i32[2] extra; }
+i32 verify() {
+  Grid grid = {9, {{1,2,3},{4,5,6}}};
+  Outer outer = {grid, {7,8}};
+  i32 total = 0;
+  for (row, index : outer.grid.cells) {
+    for (v : row) total += v;
+    row[0] = 99;
+    index = 99;
+  }
+  if (outer.grid.cells[0][0] != 1 || total != 21) return 0;
+  for (row : outer.grid) total += row[1];
+  for (v : outer.extra) total += v;
+  i32[2][2][2] volume = 1;
+  for (plane : volume) {
+    for (row : plane) {
+      for (v : row) total += v;
+    }
+  }
+  if (total != 51) return 0;
+  return total;
+}
+const VERIFIED = verify();
+i64 main() {
+  if (VERIFIED != 51 || verify() != 51) return 1;
+  Grid grid = {9, {{1,2,3},{4,5,6}}};
+  for (*row, index : grid) {
+    (*row)[1] += (i32)index + 10;
+  }
+  if (grid.cells[0][1] != 12 || grid.cells[1][1] != 16) return 2;
+  Outer outer = {grid, {7,8}};
+  for (*v : outer.extra) *v += 10;
+  if (outer.extra[0] != 17 || outer.extra[1] != 18) return 3;
+  print(42);
+  return 0;
+}

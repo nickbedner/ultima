@@ -1,0 +1,87 @@
+i32 defer(i32 n) { return n + 1; }
+
+i32 cleanup_return(i32[2] state) {
+  defer state[0] += 100;
+  defer { state[0] *= 2; state[1] += 1; }
+  state[0] = 7;
+  return state[0];
+}
+
+i32 check_cleanup() {
+  i32[2] state = 0;
+  i32 result = cleanup_return(state);
+  if (result != 7 || state[0] != 114 || state[1] != 1) return -1;
+  i32 x = 1;
+  i32 y = 2;
+  {
+    defer x += y;
+    defer x *= 3;
+    y = 4;
+  }
+  if (x != 7) return -2;
+  if (true) defer x += 2;
+  if (false) defer x += 1000;
+  if (x != 9) return -3;
+  i32 count = 0;
+  for (i32 i = 0; i < 4; i++) {
+    defer count += 1;
+    if (i == 0) continue;
+    switch (i) {
+      case 1: defer count += 10; break;
+      case 2: defer count += 20; continue;
+      default: defer count += 30;
+    }
+    if (i == 3) break;
+    count += 100;
+  }
+  if (count != 164) return -4;
+  outer: while (true) {
+    defer count += 1000;
+    while (true) {
+      defer count += 2000;
+      escape outer;
+    }
+    count += 10000;
+  }
+  if (count != 3164) return -5;
+  i32 shadow = 2;
+  {
+    defer state[0] += shadow;
+    {
+      i32 shadow = 90;
+      defer state[1] += shadow;
+    }
+  }
+  if (state[0] != 116 || state[1] != 91) return -6;
+  @comptime if (true) { defer x += 1; }
+  if (x != 10) return -7;
+  return defer(41);
+}
+const VERIFIED = check_cleanup();
+
+void append(i32* value, i32 digit) {
+  *value = *value * 10 + digit;
+}
+void falloff(i32* value) {
+  defer append(value, 1);
+  defer append(value, 2);
+}
+i32 shadow_exit(i32* value) {
+  i32 x = 3;
+  defer append(value, x);
+  {
+    i32 x = 9;
+    defer append(value, x);
+    return x;
+  }
+}
+i64 main() {
+  if (VERIFIED != 42 || check_cleanup() != 42) return 1;
+  i32 value = 0;
+  falloff(&value);
+  if (value != 21) return 2;
+  i32 returned = shadow_exit(&value);
+  if (returned != 9 || value != 2193) return 3;
+  print(42);
+  return 0;
+}

@@ -1,0 +1,175 @@
+name: Ultima VS Code
+on:
+  pull_request:
+    paths:
+      - 'editors/vscode/**'
+      - '.github/workflows/ultima-vscode.yml'
+  push:
+    branches: ['**']
+    paths:
+      - 'editors/vscode/**'
+      - '.github/workflows/ultima-vscode.yml'
+    tags: ['vscode-v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6.3.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm test
+      - run: python -m unittest discover -s test -p 'test_release.py'
+      - name: Test native CMake modules (POSIX)
+        if: runner.os != 'Windows'
+        run: python -m unittest discover -s test -p 'test_cmake_module.py'
+      - run: python tools/release.py check
+  package:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6.3.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check release tag
+        if: github.ref_type == 'tag'
+        run: python tools/release.py check --tag "$GITHUB_REF_NAME"
+      - run: npm run package
+      - uses: actions/upload-artifact@v5.0.0
+        with:
+          name: ultima-vscode
+          path: |
+            editors/vscode/dist/*.vsix
+            editors/vscode/dist/*.vsix.sha256
+          if-no-files-found: error
+  editor-test:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6.3.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v5.0.0
+        with:
+          name: ultima-vscode
+          path: editors/vscode/dist
+      - name: Stage exact packaged extension
+        run: python test/e2e/stage.py dist packaged-e2e
+      - name: Install test runner (development only)
+        run: npm install --no-save --package-lock=false --ignore-scripts @vscode/test-electron@3.1.0
+      - name: Run editor tests (Linux)
+        if: runner.os == 'Linux'
+        env:
+          ULTIMA_E2E_EXTENSION_PATH: packaged-e2e
+        run: xvfb-run -a npm run test:e2e
+      - name: Run editor tests (Windows and macOS)
+        if: runner.os != 'Linux'
+        env:
+          ULTIMA_E2E_EXTENSION_PATH: packaged-e2e
+        run: npm run test:e2e
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'vscode-v')
+    needs: [package, editor-test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: ultima-vscode-release-${{ github.ref_name }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v5.0.0
+        with:
+          name: ultima-vscode
+          path: dist
+      - name: Publish extension release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#vscode-v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          asset="ultima-language-$version.vsix"
+          cd dist
+          sha256sum --check "$asset.sha256"
+          gh release create "$GITHUB_REF_NAME" "$asset" "$asset.sha256" \
+            --verify-tag --latest=false --title "Ultima VS Code $version" \
+            --notes "Universal VS Code extension. Install the VSIX using Extensions: Install from VSIX. Compiler binaries are distributed separately."
+  marketplace:
+    if: >-
+      github.event_name == 'push' && github.ref_type == 'tag' &&
+      startsWith(github.ref_name, 'vscode-v') &&
+      github.repository == 'nickbedner/ultima' &&
+      vars.ULTIMA_MARKETPLACE_ENABLED == 'true' &&
+      vars.ULTIMA_MARKETPLACE_PUBLISHER != ''
+    needs: [package, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: vscode-marketplace
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: ultima-vscode-marketplace
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6.3.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@v5.0.0
+        with:
+          name: ultima-vscode
+          path: marketplace-dist
+      - name: Validate and publish the exact GitHub release package
+        env:
+          CONFIRMED_PUBLISHER: ${{ vars.ULTIMA_MARKETPLACE_PUBLISHER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#vscode-v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          asset="marketplace-dist/ultima-language-$version.vsix"
+          python editors/vscode/tools/release.py marketplace-check \
+            --tag "$GITHUB_REF_NAME" --archive "$asset" --publisher "$CONFIRMED_PUBLISHER"
+          unset VSCE_PAT
+          npx --yes --package @vscode/vsce@4.1.1 -- vsce publish --oidc --packagePath "$asset"

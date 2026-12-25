@@ -1,8 +1,32 @@
 #include <inttypes.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 #include "../include/ultima_base.h"
+
+// Stable scalar C ABI for the portable real-math lowering. No target-specific
+// vector library or fast-math semantics are required.
+#define RT_REAL_UNARY(name) \
+  r32 rt_math_##name##_f32(r32 x) { return name##f(x); } \
+  r64 rt_math_##name##_f64(r64 x) { return name(x); }
+#define RT_REAL_BINARY(name) \
+  r32 rt_math_##name##_f32(r32 x, r32 y) { return name##f(x, y); } \
+  r64 rt_math_##name##_f64(r64 x, r64 y) { return name(x, y); }
+RT_REAL_UNARY(sin)
+RT_REAL_UNARY(cos)
+RT_REAL_UNARY(tan)
+RT_REAL_UNARY(asin)
+RT_REAL_UNARY(acos)
+RT_REAL_UNARY(atan)
+RT_REAL_UNARY(exp)
+RT_REAL_UNARY(exp2)
+RT_REAL_UNARY(log)
+RT_REAL_UNARY(log2)
+RT_REAL_BINARY(atan2)
+RT_REAL_BINARY(pow)
+#undef RT_REAL_UNARY
+#undef RT_REAL_BINARY
 
 void rt_print_i32(i32 value) {
   printf("%" PRId32 "\n", value);
@@ -46,6 +70,8 @@ void rt_arithmetic_error(i32 reason) {
     fputs("runtime error: signed division overflow\n", stderr);
   else if (reason == 4)
     fputs("runtime error: shift count out of range\n", stderr);
+  else if (reason == 5)
+    fputs("runtime error: unmatched value in exhaustive enum switch\n", stderr);
   else
     fputs("runtime error: floating-point cast out of range\n", stderr);
   exit(1);

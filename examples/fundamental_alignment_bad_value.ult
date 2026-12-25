@@ -1,0 +1,1 @@
+align(3) struct A alias A {i32 x;} i64 main(){return 0;}

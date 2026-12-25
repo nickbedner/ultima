@@ -1,0 +1,39 @@
+alias simd f32[2] V2;
+struct Matrix alias Matrix {
+  u32 marker;
+  @index V2[2] columns;
+  Matrix operator *(f32 s) { Matrix m={marker,{columns[0]*s,columns[1]*s}}; return m; }
+}
+struct Grid alias Grid { @index i32[2][3] rows; }
+struct Entry alias Entry { i32 value; }
+struct Table alias Table { @index Entry[2] items; }
+struct Holder alias Holder { Table table; }
+Matrix make_matrix() { Matrix m={7,{V2(1,2),V2(3,4)}}; return m; }
+i32 verify() {
+  Matrix m=make_matrix();
+  m[0]=V2(5,6); m[1].x+=2.0; m[0][1]=9.0;
+  m[1]+=V2(1); m*=2.0;
+  if(m.marker!=7 || m.columns[0].y!=18 || m[1].x!=12 || m[1].y!=10) return 1;
+  Grid g={0}; g[1][2]=42; g[0]=g[1];
+  i32[3] row=g[0]; if(row[2]!=42) return 2;
+  Holder h={{{{1},{2}}}}; h.table[1].value+=40;
+  if(h.table[1].value!=42) return 3;
+  if(make_matrix()[1].y!=4) return 4;
+  return 42;
+}
+const VERIFIED=verify();
+global i32 effects=0;
+Table* receiver(Table* t){effects=effects*10+1;return t;}
+usize index(){effects=effects*10+2;return 1;}
+i32 rhs(){effects=effects*10+3;return 40;}
+void fill(i32[3] row){row[0]=42;}
+i64 main(){
+  if(VERIFIED!=42 || verify()!=42) return 1;
+  Table t={{{1},{2}}};
+  (*receiver(&t))[index()].value+=rhs();
+  if(effects!=123 || t[1].value!=42)return 2;
+  Entry* e=&t[0]; e->value=42; if(t.items[0].value!=42)return 3;
+  Grid g={0}; fill(g[1]); if(g[1][0]!=42)return 4;
+  Matrix m=make_matrix(); V2* c=&m[0]; *c=V2(42); if(m[0].x!=42)return 5;
+  print(42);return 0;
+}
