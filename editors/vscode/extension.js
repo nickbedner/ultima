@@ -251,6 +251,7 @@ function activate(context) {
   require('./projects').register_projects(vscode, context);
   require('./testing').register_testing(vscode, context);
   require('./benchmarks').register_benchmarks(vscode, context);
+  require('./code-inspection').register_inspection(vscode, context);
 }
 
 async function deactivate() { await languageClient?.session.dispose(); languageClient = undefined; }

@@ -83,8 +83,7 @@ For each of `matrix2`, `matrix3`, `matrix4`, `dmatrix2`, `dmatrix3` and
 The algorithms use explicit fixed-size cofactor formulas and ordinary
 scalar and SIMD arithmetic. The inverse uses adjugate divided by the
 computed determinant. It requires a finite nonzero determinant and
-finite intermediate results; it is not a robust linear solver. No
-checked inverse, epsilon threshold or automatic allocation is provided.
+finite intermediate results; it is not a robust linear solver. No epsilon threshold or automatic allocation is provided.
 
 ```ultima
 include "lib/matrix_algorithms.hult";
@@ -99,6 +98,25 @@ not directions (w=0); scale is diagonal. Negative and zero scale
 factors are allowed, but zero scale produces a singular matrix.
 These algorithms can be evaluated at compile time. Legacy native
 matrix functions and their names are unchanged.
+
+### Checked inversion and rotation
+
+For all six source-defined matrix types, append `_try_inverse(m, &out)`
+to the corresponding function prefix (for example `matrix4_try_inverse`).
+It rejects null output pointers, non-finite input, zero or non-finite
+computed determinants and non-finite inverse elements, leaving output
+unchanged on failure. The pointer must otherwise be valid and writable.
+Input and output may alias. No epsilon or conditioning test is used.
+Checked inversion is runtime-only; unchecked inversion remains available
+at compile time. The finite test assumes ordinary IEEE floating-point
+semantics (no fast-math assumptions).
+
+`matrix4_rotate_x`, `matrix4_rotate_y`, `matrix4_rotate_z` and
+`matrix4_rotate(axis, angle)` construct right-handed homogeneous rotations
+in radians; `dmatrix4_` provides the double-precision equivalents. The
+axis-angle form requires a unit axis, without implicit normalization.
+Both precisions support compile-time execution. These use ordinary SIMD
+columns and scalar `sin`/`cos`, not native matrix intrinsics.
 
 ## Orthographic projection
 

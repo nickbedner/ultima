@@ -1,0 +1,319 @@
+include "../lib/matrix_algorithms.hult";
+
+bool verify_matrix2_checked(f32 zero) {
+  Matrix2 m = matrix2_identity() * 2;
+  Matrix2 output = matrix2_identity();
+  if (!matrix2_try_inverse(m, &output))
+    return false;
+  for (usize c = 0; c < 2; c++) {
+    for (usize row = 0; row < 2; row++) {
+      f32 expected = 0;
+      if (c == row)
+        expected = 0.5;
+      if (output[c][row] != expected)
+        return false;
+    }
+  }
+  Matrix2 singular = matrix2_identity();
+  singular[0] = singular[1];
+  if (matrix2_try_inverse(singular, &output))
+    return false;
+  if (matrix2_try_inverse(m, null))
+    return false;
+  Matrix2 invalid = m;
+  invalid[0][0] = 1 / zero;
+  if (matrix2_try_inverse(invalid, &output))
+    return false;
+  invalid[0][0] = zero / zero;
+  if (matrix2_try_inverse(invalid, &output))
+    return false;
+  for (usize c = 0; c < 2; c++) {
+    for (usize row = 0; row < 2; row++) {
+      f32 expected = 0;
+      if (c == row)
+        expected = 0.5;
+      if (output[c][row] != expected)
+        return false;
+    }
+  }
+  if (!matrix2_try_inverse(m, &m))
+    return false;
+  return m[0][0] == 0.5;
+}
+
+bool verify_matrix3_checked(f32 zero) {
+  Matrix3 m = matrix3_identity() * 2;
+  Matrix3 output = matrix3_identity();
+  if (!matrix3_try_inverse(m, &output))
+    return false;
+  for (usize c = 0; c < 3; c++) {
+    for (usize row = 0; row < 3; row++) {
+      f32 expected = 0;
+      if (c == row)
+        expected = 0.5;
+      if (output[c][row] != expected)
+        return false;
+    }
+  }
+  Matrix3 singular = matrix3_identity();
+  singular[0] = singular[1];
+  if (matrix3_try_inverse(singular, &output))
+    return false;
+  if (matrix3_try_inverse(m, null))
+    return false;
+  Matrix3 invalid = m;
+  invalid[0][0] = 1 / zero;
+  if (matrix3_try_inverse(invalid, &output))
+    return false;
+  invalid[0][0] = zero / zero;
+  if (matrix3_try_inverse(invalid, &output))
+    return false;
+  for (usize c = 0; c < 3; c++) {
+    for (usize row = 0; row < 3; row++) {
+      f32 expected = 0;
+      if (c == row)
+        expected = 0.5;
+      if (output[c][row] != expected)
+        return false;
+    }
+  }
+  if (!matrix3_try_inverse(m, &m))
+    return false;
+  return m[0][0] == 0.5;
+}
+
+bool verify_matrix4_checked(f32 zero) {
+  Matrix4 m = matrix4_identity() * 2;
+  Matrix4 output = matrix4_identity();
+  if (!matrix4_try_inverse(m, &output))
+    return false;
+  for (usize c = 0; c < 4; c++) {
+    for (usize row = 0; row < 4; row++) {
+      f32 expected = 0;
+      if (c == row)
+        expected = 0.5;
+      if (output[c][row] != expected)
+        return false;
+    }
+  }
+  Matrix4 singular = matrix4_identity();
+  singular[0] = singular[1];
+  if (matrix4_try_inverse(singular, &output))
+    return false;
+  if (matrix4_try_inverse(m, null))
+    return false;
+  Matrix4 invalid = m;
+  invalid[0][0] = 1 / zero;
+  if (matrix4_try_inverse(invalid, &output))
+    return false;
+  invalid[0][0] = zero / zero;
+  if (matrix4_try_inverse(invalid, &output))
+    return false;
+  for (usize c = 0; c < 4; c++) {
+    for (usize row = 0; row < 4; row++) {
+      f32 expected = 0;
+      if (c == row)
+        expected = 0.5;
+      if (output[c][row] != expected)
+        return false;
+    }
+  }
+  if (!matrix4_try_inverse(m, &m))
+    return false;
+  return m[0][0] == 0.5;
+}
+
+bool verify_matrix4_rotation() {
+  f32 angle = radians((f32)90);
+  Matrix4 rx = matrix4_rotate_x(angle);
+  Matrix4 ry = matrix4_rotate_y(angle);
+  Matrix4 rz = matrix4_rotate_z(angle);
+  vec4 a = rx * vec4(0, 1, 0, 1);
+  vec4 b = ry * vec4(0, 0, 1, 1);
+  vec4 c = rz * vec4(1, 0, 0, 1);
+  if (!all(abs(a - vec4(0, 0, 1, 1)) <= 0.000001))
+    return false;
+  if (!all(abs(b - vec4(1, 0, 0, 1)) <= 0.000001))
+    return false;
+  if (!all(abs(c - vec4(0, 1, 0, 1)) <= 0.000001))
+    return false;
+  Matrix4 axis = matrix4_rotate(vec3(0, 0, 1), angle);
+  Matrix4 arbitrary = matrix4_rotate(vec3(0.6, 0.8, 0), angle);
+  Matrix4 product = matrix4_transpose(arbitrary) * arbitrary;
+  Matrix4 identity = matrix4_identity();
+  for (usize i = 0; i < 4; i++) {
+    if (!all(abs(axis[i] - rz[i]) <= 0.000001))
+      return false;
+    if (!all(abs(product[i] - identity[i]) <= 0.000001))
+      return false;
+  }
+  return ultima_matrix4_finite(arbitrary);
+}
+
+bool verify_dmatrix2_checked(f64 zero) {
+  DMatrix2 m = dmatrix2_identity() * 2;
+  DMatrix2 output = dmatrix2_identity();
+  if (!dmatrix2_try_inverse(m, &output))
+    return false;
+  for (usize c = 0; c < 2; c++) {
+    for (usize row = 0; row < 2; row++) {
+      f64 expected = 0;
+      if (c == row)
+        expected = 0.5;
+      if (output[c][row] != expected)
+        return false;
+    }
+  }
+  DMatrix2 singular = dmatrix2_identity();
+  singular[0] = singular[1];
+  if (dmatrix2_try_inverse(singular, &output))
+    return false;
+  if (dmatrix2_try_inverse(m, null))
+    return false;
+  DMatrix2 invalid = m;
+  invalid[0][0] = 1 / zero;
+  if (dmatrix2_try_inverse(invalid, &output))
+    return false;
+  invalid[0][0] = zero / zero;
+  if (dmatrix2_try_inverse(invalid, &output))
+    return false;
+  for (usize c = 0; c < 2; c++) {
+    for (usize row = 0; row < 2; row++) {
+      f64 expected = 0;
+      if (c == row)
+        expected = 0.5;
+      if (output[c][row] != expected)
+        return false;
+    }
+  }
+  if (!dmatrix2_try_inverse(m, &m))
+    return false;
+  return m[0][0] == 0.5;
+}
+
+bool verify_dmatrix3_checked(f64 zero) {
+  DMatrix3 m = dmatrix3_identity() * 2;
+  DMatrix3 output = dmatrix3_identity();
+  if (!dmatrix3_try_inverse(m, &output))
+    return false;
+  for (usize c = 0; c < 3; c++) {
+    for (usize row = 0; row < 3; row++) {
+      f64 expected = 0;
+      if (c == row)
+        expected = 0.5;
+      if (output[c][row] != expected)
+        return false;
+    }
+  }
+  DMatrix3 singular = dmatrix3_identity();
+  singular[0] = singular[1];
+  if (dmatrix3_try_inverse(singular, &output))
+    return false;
+  if (dmatrix3_try_inverse(m, null))
+    return false;
+  DMatrix3 invalid = m;
+  invalid[0][0] = 1 / zero;
+  if (dmatrix3_try_inverse(invalid, &output))
+    return false;
+  invalid[0][0] = zero / zero;
+  if (dmatrix3_try_inverse(invalid, &output))
+    return false;
+  for (usize c = 0; c < 3; c++) {
+    for (usize row = 0; row < 3; row++) {
+      f64 expected = 0;
+      if (c == row)
+        expected = 0.5;
+      if (output[c][row] != expected)
+        return false;
+    }
+  }
+  if (!dmatrix3_try_inverse(m, &m))
+    return false;
+  return m[0][0] == 0.5;
+}
+
+bool verify_dmatrix4_checked(f64 zero) {
+  DMatrix4 m = dmatrix4_identity() * 2;
+  DMatrix4 output = dmatrix4_identity();
+  if (!dmatrix4_try_inverse(m, &output))
+    return false;
+  for (usize c = 0; c < 4; c++) {
+    for (usize row = 0; row < 4; row++) {
+      f64 expected = 0;
+      if (c == row)
+        expected = 0.5;
+      if (output[c][row] != expected)
+        return false;
+    }
+  }
+  DMatrix4 singular = dmatrix4_identity();
+  singular[0] = singular[1];
+  if (dmatrix4_try_inverse(singular, &output))
+    return false;
+  if (dmatrix4_try_inverse(m, null))
+    return false;
+  DMatrix4 invalid = m;
+  invalid[0][0] = 1 / zero;
+  if (dmatrix4_try_inverse(invalid, &output))
+    return false;
+  invalid[0][0] = zero / zero;
+  if (dmatrix4_try_inverse(invalid, &output))
+    return false;
+  for (usize c = 0; c < 4; c++) {
+    for (usize row = 0; row < 4; row++) {
+      f64 expected = 0;
+      if (c == row)
+        expected = 0.5;
+      if (output[c][row] != expected)
+        return false;
+    }
+  }
+  if (!dmatrix4_try_inverse(m, &m))
+    return false;
+  return m[0][0] == 0.5;
+}
+
+bool verify_dmatrix4_rotation() {
+  f64 angle = radians((f64)90);
+  DMatrix4 rx = dmatrix4_rotate_x(angle);
+  DMatrix4 ry = dmatrix4_rotate_y(angle);
+  DMatrix4 rz = dmatrix4_rotate_z(angle);
+  dvec4 a = rx * dvec4(0, 1, 0, 1);
+  dvec4 b = ry * dvec4(0, 0, 1, 1);
+  dvec4 c = rz * dvec4(1, 0, 0, 1);
+  if (!all(abs(a - dvec4(0, 0, 1, 1)) <= 0.000000000001))
+    return false;
+  if (!all(abs(b - dvec4(1, 0, 0, 1)) <= 0.000000000001))
+    return false;
+  if (!all(abs(c - dvec4(0, 1, 0, 1)) <= 0.000000000001))
+    return false;
+  DMatrix4 axis = dmatrix4_rotate(dvec3(0, 0, 1), angle);
+  DMatrix4 arbitrary = dmatrix4_rotate(dvec3(0.6, 0.8, 0), angle);
+  DMatrix4 product = dmatrix4_transpose(arbitrary) * arbitrary;
+  DMatrix4 identity = dmatrix4_identity();
+  for (usize i = 0; i < 4; i++) {
+    if (!all(abs(axis[i] - rz[i]) <= 0.000000000001))
+      return false;
+    if (!all(abs(product[i] - identity[i]) <= 0.000000000001))
+      return false;
+  }
+  return ultima_dmatrix4_finite(arbitrary);
+}
+
+bool verify() {
+  return verify_matrix4_rotation() && verify_dmatrix4_rotation();
+}
+const VERIFIED = verify();
+i64 main() {
+  if (!VERIFIED || !verify())
+    return 1;
+  if (!(verify_matrix2_checked(0) &&
+    verify_matrix3_checked(0) &&
+    verify_matrix4_checked(0) &&
+    verify_dmatrix2_checked(0) &&
+    verify_dmatrix3_checked(0) &&
+    verify_dmatrix4_checked(0)))
+    return 2;
+  print(42);
+  return 0;
+}

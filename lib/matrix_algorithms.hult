@@ -227,3 +227,289 @@ internal DMatrix4 dmatrix4_scale(dvec3 factors) @nodiscard {
     dvec4(0, 0, factors.z, 0), dvec4(0, 0, 0, 1)}};
   return result;
 }
+
+// IEEE finite check: a finite value minus itself is zero.
+internal bool ultima_matrix2_finite(Matrix2 m) {
+  for (usize c = 0; c < 2; c++) {
+    for (usize row = 0; row < 2; row++) {
+      f32 x = m[c][row];
+      if (!(x - x == 0))
+        return false;
+    }
+  }
+  return true;
+}
+
+// The output is written only after all validation succeeds.
+internal bool matrix2_try_inverse(Matrix2 m, Matrix2* output) @nodiscard {
+  if (output == null || !ultima_matrix2_finite(m))
+    return false;
+
+  Matrix2 adj = matrix2_adjugate(m);
+  f32 det = m[0][0] * adj[0][0] + m[1][0] * adj[0][1];
+  if (det == 0 || !(det - det == 0))
+    return false;
+
+  Matrix2 candidate = adj / det;
+  if (!ultima_matrix2_finite(candidate))
+    return false;
+
+  *output = candidate;
+  return true;
+}
+
+// IEEE finite check: a finite value minus itself is zero.
+internal bool ultima_matrix3_finite(Matrix3 m) {
+  for (usize c = 0; c < 3; c++) {
+    for (usize row = 0; row < 3; row++) {
+      f32 x = m[c][row];
+      if (!(x - x == 0))
+        return false;
+    }
+  }
+  return true;
+}
+
+// The output is written only after all validation succeeds.
+internal bool matrix3_try_inverse(Matrix3 m, Matrix3* output) @nodiscard {
+  if (output == null || !ultima_matrix3_finite(m))
+    return false;
+
+  Matrix3 adj = matrix3_adjugate(m);
+  f32 det = m[0][0] * adj[0][0] + m[1][0] * adj[0][1] + m[2][0] * adj[0][2];
+  if (det == 0 || !(det - det == 0))
+    return false;
+
+  Matrix3 candidate = adj / det;
+  if (!ultima_matrix3_finite(candidate))
+    return false;
+
+  *output = candidate;
+  return true;
+}
+
+// IEEE finite check: a finite value minus itself is zero.
+internal bool ultima_matrix4_finite(Matrix4 m) {
+  for (usize c = 0; c < 4; c++) {
+    for (usize row = 0; row < 4; row++) {
+      f32 x = m[c][row];
+      if (!(x - x == 0))
+        return false;
+    }
+  }
+  return true;
+}
+
+// The output is written only after all validation succeeds.
+internal bool matrix4_try_inverse(Matrix4 m, Matrix4* output) @nodiscard {
+  if (output == null || !ultima_matrix4_finite(m))
+    return false;
+
+  Matrix4 adj = matrix4_adjugate(m);
+  f32 det = m[0][0] * adj[0][0] + m[1][0] * adj[0][1] + m[2][0] * adj[0][2] + m[3][0] * adj[0][3];
+  if (det == 0 || !(det - det == 0))
+    return false;
+
+  Matrix4 candidate = adj / det;
+  if (!ultima_matrix4_finite(candidate))
+    return false;
+
+  *output = candidate;
+  return true;
+}
+
+internal Matrix4 matrix4_rotate_x(f32 angle) @nodiscard {
+  f32 c = cos(angle);
+  f32 s = sin(angle);
+  Matrix4 result = {{
+    vec4(1, 0, 0, 0),
+    vec4(0, c, s, 0),
+    vec4(0, -s, c, 0),
+    vec4(0, 0, 0, 1)
+  }};
+  return result;
+}
+
+internal Matrix4 matrix4_rotate_y(f32 angle) @nodiscard {
+  f32 c = cos(angle);
+  f32 s = sin(angle);
+  Matrix4 result = {{
+    vec4(c, 0, -s, 0),
+    vec4(0, 1, 0, 0),
+    vec4(s, 0, c, 0),
+    vec4(0, 0, 0, 1)
+  }};
+  return result;
+}
+
+internal Matrix4 matrix4_rotate_z(f32 angle) @nodiscard {
+  f32 c = cos(angle);
+  f32 s = sin(angle);
+  Matrix4 result = {{
+    vec4(c, s, 0, 0),
+    vec4(-s, c, 0, 0),
+    vec4(0, 0, 1, 0),
+    vec4(0, 0, 0, 1)
+  }};
+  return result;
+}
+
+// Right-handed Rodrigues rotation. The caller supplies a unit axis.
+internal Matrix4 matrix4_rotate(vec3 axis, f32 angle) @nodiscard {
+  f32 c = cos(angle);
+  f32 s = sin(angle);
+  f32 t = 1 - c;
+  f32 x = axis.x;
+  f32 y = axis.y;
+  f32 z = axis.z;
+  Matrix4 result = {{
+    vec4(c + x*x*t, y*x*t + z*s, z*x*t - y*s, 0),
+    vec4(x*y*t - z*s, c + y*y*t, z*y*t + x*s, 0),
+    vec4(x*z*t + y*s, y*z*t - x*s, c + z*z*t, 0),
+    vec4(0, 0, 0, 1)
+  }};
+  return result;
+}
+
+// IEEE finite check: a finite value minus itself is zero.
+internal bool ultima_dmatrix2_finite(DMatrix2 m) {
+  for (usize c = 0; c < 2; c++) {
+    for (usize row = 0; row < 2; row++) {
+      f64 x = m[c][row];
+      if (!(x - x == 0))
+        return false;
+    }
+  }
+  return true;
+}
+
+// The output is written only after all validation succeeds.
+internal bool dmatrix2_try_inverse(DMatrix2 m, DMatrix2* output) @nodiscard {
+  if (output == null || !ultima_dmatrix2_finite(m))
+    return false;
+
+  DMatrix2 adj = dmatrix2_adjugate(m);
+  f64 det = m[0][0] * adj[0][0] + m[1][0] * adj[0][1];
+  if (det == 0 || !(det - det == 0))
+    return false;
+
+  DMatrix2 candidate = adj / det;
+  if (!ultima_dmatrix2_finite(candidate))
+    return false;
+
+  *output = candidate;
+  return true;
+}
+
+// IEEE finite check: a finite value minus itself is zero.
+internal bool ultima_dmatrix3_finite(DMatrix3 m) {
+  for (usize c = 0; c < 3; c++) {
+    for (usize row = 0; row < 3; row++) {
+      f64 x = m[c][row];
+      if (!(x - x == 0))
+        return false;
+    }
+  }
+  return true;
+}
+
+// The output is written only after all validation succeeds.
+internal bool dmatrix3_try_inverse(DMatrix3 m, DMatrix3* output) @nodiscard {
+  if (output == null || !ultima_dmatrix3_finite(m))
+    return false;
+
+  DMatrix3 adj = dmatrix3_adjugate(m);
+  f64 det = m[0][0] * adj[0][0] + m[1][0] * adj[0][1] + m[2][0] * adj[0][2];
+  if (det == 0 || !(det - det == 0))
+    return false;
+
+  DMatrix3 candidate = adj / det;
+  if (!ultima_dmatrix3_finite(candidate))
+    return false;
+
+  *output = candidate;
+  return true;
+}
+
+// IEEE finite check: a finite value minus itself is zero.
+internal bool ultima_dmatrix4_finite(DMatrix4 m) {
+  for (usize c = 0; c < 4; c++) {
+    for (usize row = 0; row < 4; row++) {
+      f64 x = m[c][row];
+      if (!(x - x == 0))
+        return false;
+    }
+  }
+  return true;
+}
+
+// The output is written only after all validation succeeds.
+internal bool dmatrix4_try_inverse(DMatrix4 m, DMatrix4* output) @nodiscard {
+  if (output == null || !ultima_dmatrix4_finite(m))
+    return false;
+
+  DMatrix4 adj = dmatrix4_adjugate(m);
+  f64 det = m[0][0] * adj[0][0] + m[1][0] * adj[0][1] + m[2][0] * adj[0][2] + m[3][0] * adj[0][3];
+  if (det == 0 || !(det - det == 0))
+    return false;
+
+  DMatrix4 candidate = adj / det;
+  if (!ultima_dmatrix4_finite(candidate))
+    return false;
+
+  *output = candidate;
+  return true;
+}
+
+internal DMatrix4 dmatrix4_rotate_x(f64 angle) @nodiscard {
+  f64 c = cos(angle);
+  f64 s = sin(angle);
+  DMatrix4 result = {{
+    dvec4(1, 0, 0, 0),
+    dvec4(0, c, s, 0),
+    dvec4(0, -s, c, 0),
+    dvec4(0, 0, 0, 1)
+  }};
+  return result;
+}
+
+internal DMatrix4 dmatrix4_rotate_y(f64 angle) @nodiscard {
+  f64 c = cos(angle);
+  f64 s = sin(angle);
+  DMatrix4 result = {{
+    dvec4(c, 0, -s, 0),
+    dvec4(0, 1, 0, 0),
+    dvec4(s, 0, c, 0),
+    dvec4(0, 0, 0, 1)
+  }};
+  return result;
+}
+
+internal DMatrix4 dmatrix4_rotate_z(f64 angle) @nodiscard {
+  f64 c = cos(angle);
+  f64 s = sin(angle);
+  DMatrix4 result = {{
+    dvec4(c, s, 0, 0),
+    dvec4(-s, c, 0, 0),
+    dvec4(0, 0, 1, 0),
+    dvec4(0, 0, 0, 1)
+  }};
+  return result;
+}
+
+// Right-handed Rodrigues rotation. The caller supplies a unit axis.
+internal DMatrix4 dmatrix4_rotate(dvec3 axis, f64 angle) @nodiscard {
+  f64 c = cos(angle);
+  f64 s = sin(angle);
+  f64 t = 1 - c;
+  f64 x = axis.x;
+  f64 y = axis.y;
+  f64 z = axis.z;
+  DMatrix4 result = {{
+    dvec4(c + x*x*t, y*x*t + z*s, z*x*t - y*s, 0),
+    dvec4(x*y*t - z*s, c + y*y*t, z*y*t + x*s, 0),
+    dvec4(x*z*t + y*s, y*z*t - x*s, c + z*z*t, 0),
+    dvec4(0, 0, 0, 1)
+  }};
+  return result;
+}

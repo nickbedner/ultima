@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.40.0
+
+- Inspect native object disassembly and full-LTO pre-link LLVM IR in immutable editor documents.
+- Compare optimization levels in the VS Code diff editor with isolated compiler outputs.
+
 ## 0.39.0
 
 - Add opt-in standalone executable benchmarks with warmups, repeated measurements, explicit local baselines and heuristic regression comparison.

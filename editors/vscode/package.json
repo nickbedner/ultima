@@ -2,7 +2,7 @@
   "name": "ultima-language",
   "displayName": "Ultima",
   "description": "Ultima systems programming language: syntax highlighting, IntelliSense, build, run and native debugging.",
-  "version": "0.39.0",
+  "version": "0.40.0",
   "main": "./extension.js",
   "activationEvents": [
     "onLanguage:ultima",
@@ -29,7 +29,10 @@
     "onCommand:ultima.generateDocumentation",
     "onCommand:ultima.organizeIncludes",
     "onCommand:ultima.runBenchmark",
-    "onCommand:ultima.profileCompiler"
+    "onCommand:ultima.profileCompiler",
+    "onCommand:ultima.inspectAssembly",
+    "onCommand:ultima.inspectIR",
+    "onCommand:ultima.compareGeneratedCode"
   ],
   "engines": {
     "vscode": "^1.90.0"
@@ -139,6 +142,18 @@
       {
         "command": "ultima.profileCompiler",
         "title": "Ultima: Profile Compiler"
+      },
+      {
+        "command": "ultima.inspectAssembly",
+        "title": "Ultima: Inspect Native Assembly"
+      },
+      {
+        "command": "ultima.inspectIR",
+        "title": "Ultima: Inspect LLVM IR (Pre-link)"
+      },
+      {
+        "command": "ultima.compareGeneratedCode",
+        "title": "Ultima: Compare Generated Code"
       }
     ],
     "configuration": {
@@ -526,6 +541,26 @@
           "default": [],
           "scope": "resource",
           "description": "Supported UltimaBuild options for benchmark builds only."
+        },
+        "ultima.inspection.llvmDisPath": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Path to a compatible llvm-dis executable. Empty searches beside Ultima and in PATH."
+        },
+        "ultima.inspection.llvmObjdumpPath": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Path to llvm-objdump. Empty searches beside Ultima and in PATH."
+        },
+        "ultima.inspection.timeout": {
+          "type": "integer",
+          "default": 120,
+          "minimum": 1,
+          "maximum": 600,
+          "scope": "resource",
+          "description": "Timeout in seconds per compiler or LLVM tool invocation."
         }
       }
     },
@@ -739,7 +774,7 @@
     "language server"
   ],
   "scripts": {
-    "test": "node --test test/discovery.test.js test/manifest.test.js test/trust.test.js test/navigation.test.js test/assistance.test.js test/references.test.js test/lsp.test.js test/client.test.js test/semantic.test.js test/occurrences.test.js test/build-run.test.js test/toolchain.test.js test/workspace.test.js test/performance.test.js test/members.test.js test/cmake.test.js test/e2e-runner.test.js test/projects.test.js test/compiler-queries.test.js test/compiler-session.test.js test/compiler-diagnostics.test.js test/compiler-inlay.test.js test/compiler-hierarchy.test.js test/compiler-codelens.test.js test/structure.test.js test/editing.test.js test/formatting.test.js test/documentation.test.js test/includes.test.js test/include-organization.test.js test/testing.test.js test/benchmarks.test.js",
+    "test": "node --test test/discovery.test.js test/manifest.test.js test/trust.test.js test/navigation.test.js test/assistance.test.js test/references.test.js test/lsp.test.js test/client.test.js test/semantic.test.js test/occurrences.test.js test/build-run.test.js test/toolchain.test.js test/workspace.test.js test/performance.test.js test/members.test.js test/cmake.test.js test/e2e-runner.test.js test/projects.test.js test/compiler-queries.test.js test/compiler-session.test.js test/compiler-diagnostics.test.js test/compiler-inlay.test.js test/compiler-hierarchy.test.js test/compiler-codelens.test.js test/structure.test.js test/editing.test.js test/formatting.test.js test/documentation.test.js test/includes.test.js test/include-organization.test.js test/testing.test.js test/benchmarks.test.js test/code-inspection.test.js",
     "package": "python tools/release.py package",
     "language-server": "node server/main.js",
     "release:check": "python tools/release.py check",
@@ -748,7 +783,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Syntax highlighting, snippets, formatting, document navigation and current-file semantic highlighting, suggestions, hover and definitions work in Restricted Mode; included-header language assistance, native compiler checks and debug launches require trust. Build and run tasks also require trust. Managed compiler downloads require trust. Workspace symbol search is limited to open documents in Restricted Mode. Test discovery and execution require trust. Benchmarking and compiler profiling require trust."
+      "description": "Syntax highlighting, snippets, formatting, document navigation and current-file semantic highlighting, suggestions, hover and definitions work in Restricted Mode; included-header language assistance, native compiler checks and debug launches require trust. Build and run tasks also require trust. Managed compiler downloads require trust. Workspace symbol search is limited to open documents in Restricted Mode. Test discovery and execution require trust. Benchmarking and compiler profiling require trust. Generated code inspection requires trust."
     },
     "virtualWorkspaces": {
       "supported": "limited",

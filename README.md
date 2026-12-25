@@ -13,11 +13,42 @@ i64 main() {
 }
 ```
 
-## Game and systems programming
+## Game programming
 
-### Particle integration
+Start with a player, some input and a simple update function
 
-Update a collection of particles in place, using memory supplied by the caller
+```ult
+struct Player alias Player {
+  f32 x, y;
+  f32 speed;
+  i32 health;
+}
+
+void update_player(Player* player, f32 dx, f32 dy, f32 dt) {
+  player->x += dx * player->speed * dt;
+  player->y += dy * player->speed * dt;
+}
+
+void damage(Player* player, i32 amount) {
+  player->health -= amount;
+  if (player->health < 0)
+    player->health = 0;
+}
+
+i64 main() {
+  Player player = {0, 0, 5, 100};
+
+  update_player(&player, 1, 0, 0.016);
+  damage(&player, 25);
+
+  print(player.health);
+  return 0;
+}
+```
+
+### Vectors and arrays
+
+Use vectors for positions and velocities, and store particles in an ordinary array
 
 ```ult
 include "lib/vector_aliases.hult";
@@ -28,36 +59,46 @@ struct Particle alias Particle {
   f32 lifetime;
 }
 
-void update(view Particle[] particles, f32 dt) {
-  for (*p : particles) {
-    p->position += p->velocity * dt;
-    p->lifetime -= dt;
+void update_particle(Particle* particle, f32 dt) {
+  particle->velocity.y -= 9.81 * dt;
+  particle->position += particle->velocity * dt;
+  particle->lifetime -= dt;
+}
+
+i64 main() {
+  Particle initial = {vec3(0), vec3(2, 5, 0), 3};
+  Particle[1024] particles = initial;
+
+  for (*particle : particles) {
+    if (particle->lifetime > 0)
+      update_particle(particle, 0.016);
   }
+
+  return 0;
 }
 ```
 
 ### Data layouts
 
-Store the same particle type as an array of structures (AoS), a structure of arrays (SoA), or a mix of the two (AoSoA)
+The same `Particle` type can be stored in different ways. Here, each field gets its own array
 
 ```ult
-void example_layouts() {
-  Particle[1024] records = uninitialized;
-  soa Particle[1024] columns;
-  aosoa(8) Particle[1024] blocks;
-  aosoa_components(8) Particle[1024] components;
+void update_columns(f32 dt) {
+  soa Particle[1024] particles;
 
-  columns.position[10] = vec3(1, 2, 3);
-  blocks[10].velocity = vec3(0, 1, 0);
-  components.blocks[1].position.x[2] = 1.0;
+  particles.velocity[0] = vec3(2, 5, 0);
+
+  for (usize i = 0; i < 1024; i++) {
+    particles.position[i] += particles.velocity[i] * dt;
+  }
 }
 ```
 
-Using the `Particle` type above, you can choose a memory layout without changing the record definition
+For blocked storage, use `aosoa(8) Particle[1024]`. To split vectors into separate component arrays, use `aosoa_components(8) Particle[1024]`
 
 ### SIMD processing
 
-Process eight floats at a time. The mask handles any leftover elements at the end of the array
+Process eight floats at a time. A mask handles leftover elements
 
 ```ult
 void double_values(f32* data, usize count) {
@@ -69,59 +110,31 @@ void double_values(f32* data, usize count) {
 }
 ```
 
-SIMD is built into the language, including swizzles, reductions, gather/scatter and compression
+SIMD types and masks are built into the language. Names like `vec3` are available as library aliases
 
 ### 🧮 Mathematics
 
-Use familiar vector names and matrix operations from the mathematics headers
+Move, rotate and scale a point using the mathematics library
 
 ```ult
 include "lib/matrix_algorithms.hult";
 
-vec4 transform_position(vec3 position) {
+vec4 transform_position(vec3 position, f32 angle) {
   Matrix4 world = matrix4_translation(vec3(10, 0, 0));
+  world *= matrix4_rotate_y(angle);
   world *= matrix4_scale(vec3(2));
 
   return world * vec4(position.x, position.y, position.z, 1);
 }
 ```
 
-`vec3` is an alias for `simd f32[3]`. The `Matrix4` type is a structure defined in the library
+`Matrix4` is a structure defined in the library
 
-### Virtual memory
-
-Reserve and commit memory pages, then use a view to access them. `defer` releases the memory when the function exits
-
-```ult
-extern usize memory_page_size();
-extern void* memory_reserve(usize bytes);
-extern i32 memory_commit(void* base, usize bytes);
-extern i32 memory_release(void* base, usize bytes);
-
-i64 main() {
-  usize bytes = memory_page_size();
-  if (bytes == 0) return 1;
-
-  void* base = memory_reserve(bytes);
-  if (base == null) return 2;
-  defer memory_release(base, bytes);
-
-  if (memory_commit(base, bytes) == 0) return 3;
-
-  view i32[] values;
-  if (!layout_bind(&values, base, bytes, bytes / size(i32))) return 4;
-
-  values[0] = 42;
-  print(values[0]);
-  return 0;
-}
-```
-
-Views do not allocate or own memory. The programmer supplies valid backing storage and controls its lifetime
+## Systems programming
 
 ### Inline storage and distinct types
 
-Store a voxel grid directly inside a structure and use `@index` to access it. Use `typedef` for distinct types that cannot be accidentally mixed
+Keep a voxel grid inside a structure and use distinct types for resource handles
 
 ```ult
 typedef u32 TextureID;
@@ -138,15 +151,56 @@ void chunk_example() {
 }
 ```
 
+### Virtual memory and views
+
+Reserve memory, commit a page and give it a typed view. `defer` releases the memory when the function exits
+
+```ult
+extern usize memory_page_size();
+extern void* memory_reserve(usize bytes);
+extern i32 memory_commit(void* base, usize bytes);
+extern i32 memory_release(void* base, usize bytes);
+
+i64 main() {
+  usize bytes = memory_page_size();
+  if (bytes == 0)
+    return 1;
+
+  void* base = memory_reserve(bytes);
+  if (base == null)
+    return 2;
+  defer memory_release(base, bytes);
+
+  if (memory_commit(base, bytes) == 0)
+    return 3;
+
+  view i32[] values;
+  if (!layout_bind(&values, base, bytes, bytes / size(i32)))
+    return 4;
+
+  for (usize i = 0; i < values.length; i++) {
+    values[i] = 0;
+  }
+
+  values[0] = 42;
+  print(values[0]);
+  return 0;
+}
+```
+
+Views do not allocate or own memory. You decide where the memory comes from and when to release it
+
 ### Compile-time execution
 
-Calculate constants during compilation using ordinary functions
+Use ordinary functions to calculate constants during compilation
 
 ```ult
 u32 mip_size(u32 width, u32 level) {
   for (u32 i = 0; i < level; i++) {
-    if (width > 1) width /= 2;
+    if (width > 1)
+      width /= 2;
   }
+
   return width;
 }
 
