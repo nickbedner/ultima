@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.41.0
+
+- Inspect object file, section and explicit ELF symbol sizes, plus static decoded instruction counts.
+- Compare optimization levels in a numeric read-only report.
+
 ## 0.40.0
 
 - Inspect native object disassembly and full-LTO pre-link LLVM IR in immutable editor documents.

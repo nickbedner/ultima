@@ -15,36 +15,47 @@ i64 main() {
 
 ## Game programming
 
-Start with a player, some input and a simple update function
+A player with movement, damage and a small function that checks whether the player is alive
 
 ```ult
 struct Player alias Player {
   f32 x, y;
   f32 speed;
   i32 health;
-}
 
-void update_player(Player* player, f32 dx, f32 dy, f32 dt) {
-  player->x += dx * player->speed * dt;
-  player->y += dy * player->speed * dt;
-}
+  void move(f32 dx, f32 dy, f32 dt) {
+    x += dx * speed * dt;
+    y += dy * speed * dt;
+  }
 
-void damage(Player* player, i32 amount) {
-  player->health -= amount;
-  if (player->health < 0)
-    player->health = 0;
+  void damage(i32 amount) {
+    health -= amount;
+    if (health < 0)
+      health = 0;
+  }
+
+  bool alive() @expression @nodiscard {
+    health > 0;
+  }
 }
 
 i64 main() {
-  Player player = {0, 0, 5, 100};
+  // Omitted fields start at zero
+  Player player = {
+    .speed = 5,
+    .health = 100,
+  };
 
-  update_player(&player, 1, 0, 0.016);
-  damage(&player, 25);
+  player.damage(25);
+  if (player.alive())
+    player.move(1, 0, 0.016);
 
   print(player.health);
   return 0;
 }
 ```
+
+Functions inside a struct can access its fields directly. `@expression` returns the final expression, and `@nodiscard` requires the caller to use the result
 
 ### Vectors and arrays
 
@@ -66,7 +77,10 @@ void update_particle(Particle* particle, f32 dt) {
 }
 
 i64 main() {
-  Particle initial = {vec3(0), vec3(2, 5, 0), 3};
+  Particle initial = {
+    .velocity = vec3(2, 5, 0),
+    .lifetime = 3,
+  };
   Particle[1024] particles = initial;
 
   for (*particle : particles) {

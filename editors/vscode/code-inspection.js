@@ -9,13 +9,14 @@ const { resolve_path } = require('./debugger');
 const { managedCompiler } = require('./toolchain');
 const { source_ok } = require('./benchmarks');
 const { run_process, output_text, status_message } = require('./testing');
+const { parse_metrics, render_metrics } = require('./object-metrics');
 const LEVELS = ['Odev','O0','O1','O2','O3','Os','Oz'];
 const SCHEME = 'ultima-generated';
 const OUTPUT_LIMIT = 2 * 1024 * 1024;
 const ARTIFACT_LIMIT = 64 * 1024 * 1024;
 const DOCUMENT_LIMIT = 16;
 function levels(mode) {
-  if (mode === 'assembly') return LEVELS.slice();
+  if (mode === 'assembly' || mode === 'metrics') return LEVELS.slice();
   if (mode === 'ir') return ['O2','O3'];
   throw new Error('Unknown inspection mode.');
 }
@@ -48,7 +49,7 @@ function plan(info, mode, level, dir) {
   if (!info.tool || !executable(info.tool,info.platform)) throw new Error('Configure the required LLVM inspection tool.');
   const name = mode === 'ir' ? 'unit.bc' : (info.platform === 'win32' ? 'unit.obj' : 'unit.o');
   const artifact = path.join(dir,name);
-  return {artifact, compilerArgs:['-c','-'+level,'--no-token-dump',...(mode==='ir'?['--lto']:[]),'-o',artifact,info.active], toolArgs:mode==='ir'?['-o','-',name]:['-d',name]};
+  return {artifact, compilerArgs:['-c','-'+level,'--no-token-dump',...(mode==='ir'?['--lto']:[]),'-o',artifact,info.active], toolArgs:mode==='ir'?['-o','-',name]:mode==='metrics'?['-h','-t','-d','--no-show-raw-insn','--disassemble-zeroes',name]:['-d',name]};
 }
 function live(token, current) {
   if (token?.isCancellationRequested || !current()) throw new Error('Canceled, source changed, or workspace trust unavailable.');
@@ -84,7 +85,8 @@ async function inspect(info, mode, requested, dir, token, options={}) {
     const rendered = await execute(info.tool,p.toolArgs,stage,timeout,token);
     live(token,current); log(rendered.stderr ?? ''); checked(rendered,mode==='ir'?'LLVM IR decoding':'Disassembly');
     if (typeof rendered.stdout!=='string'||!rendered.stdout.trim()||Buffer.byteLength(rendered.stdout)>OUTPUT_LIMIT||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(rendered.stdout)) throw new Error('Inspection tool returned invalid or empty text.');
-    results.push({level,text:rendered.stdout.replace(/\r\n/g,'\n')});
+    if(mode==='metrics')results.push({level,metrics:parse_metrics(rendered.stdout,stat.size)});
+    else results.push({level,text:rendered.stdout.replace(/\r\n/g,'\n')});
   }
   live(token,current); return results;
 }
@@ -101,7 +103,7 @@ function create_store(vscode) {
       for(const key of victims.slice(0,count))entries.delete(key);
       const id=++serial;
       return results.map(({level,text})=>{
-        const ext=mode==='ir'?'ll':'asm';
+        const ext=mode==='ir'?'ll':mode==='metrics'?'txt':'asm';
         const uri=vscode.Uri.from({scheme:SCHEME,path:`/${id}/${path.basename(source)}-${level}.${ext}`});
         entries.set(uri.toString(),text);return uri;
       });
@@ -122,7 +124,7 @@ function register_inspection(vscode,context,deps={}) {
       const doc=vscode.window.activeTextEditor?.document;
       const folder=doc?.uri.scheme==='file'&&vscode.workspace.getWorkspaceFolder(doc.uri);
       if(folder?.uri.scheme!=='file'||!source_ok(folder.uri.fsPath,doc.uri.fsPath,false))throw new Error('Open a saved .ult file in a local workspace.');
-      if(compare){mode=await vscode.window.showQuickPick(['assembly','ir'],{placeHolder:'Compare native disassembly or pre-link LLVM IR'});if(!mode)return;}
+      if(compare){mode=await vscode.window.showQuickPick(['assembly','ir','metrics'],{placeHolder:'Compare disassembly, pre-link IR or object metrics'});if(!mode)return;}
       const available=levels(mode);
       const first=await vscode.window.showQuickPick(available,{placeHolder:mode==='ir'?'Select full-LTO pre-link optimization':'Select native object optimization'});if(!first)return;
       const second=compare?await vscode.window.showQuickPick(available.filter(x=>x!==first),{placeHolder:'Select comparison optimization'}):null;
@@ -142,12 +144,14 @@ function register_inspection(vscode,context,deps={}) {
       if(!info.tool)throw new Error(`LLVM tool not found. Install a compatible LLVM toolchain or set ultima.inspection.${mode==='ir'?'llvmDisPath':'llvmObjdumpPath'}.`);
       dir=await fsp.mkdtemp(path.join(os.tmpdir(),'ultima-inspection-'));
       await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:'Ultima generated code',cancellable:true},async(progress,token)=>{
-        live(token,current); progress.report({message:mode==='ir'?'Generating full-LTO pre-link IR':'Disassembling native object'});
+        live(token,current); progress.report({message:mode==='ir'?'Generating full-LTO pre-link IR':mode==='metrics'?'Measuring native object':'Disassembling native object'});
         log(`\n${active} — ${mode} (standalone, no project build flags or linking)\nCompiler: ${compiler}\nTool: ${info.tool}`);
         const results=await inspect(info,mode,second?[first,second]:[first],dir,token,{current,log,execute:deps.execute,timeout:config.get('timeout',120)*1000});
         live(token,current);
-        const uris=store.add(active,mode,results);
-        if(compare)await vscode.commands.executeCommand('vscode.diff',uris[0],uris[1],`${path.basename(active)}: -${first} vs -${second} (${mode==='ir'?'pre-link IR':'disassembly'})`);
+        const display=mode==='metrics'?[{level:results.map(r=>r.level).join('-vs-'),text:render_metrics(results)}]:results;
+        if(display.some(r=>Buffer.byteLength(r.text)>OUTPUT_LIMIT))throw new Error('Generated report exceeded the 2 MiB limit.');
+        const uris=store.add(active,mode,display);
+        if(compare&&mode!=='metrics')await vscode.commands.executeCommand('vscode.diff',uris[0],uris[1],`${path.basename(active)}: -${first} vs -${second} (${mode==='ir'?'pre-link IR':'disassembly'})`);
         else await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uris[0]),{preview:false,viewColumn:vscode.ViewColumn.Beside});
       });
     } catch(error){log(error.message);vscode.window.showWarningMessage('Ultima inspection: '+error.message);}
@@ -156,6 +160,7 @@ function register_inspection(vscode,context,deps={}) {
   context.subscriptions.push(output,vscode.workspace.registerTextDocumentContentProvider(SCHEME,store),{dispose(){disposed=true;store.clear();}},
     vscode.commands.registerCommand('ultima.inspectAssembly',()=>command('assembly')),
     vscode.commands.registerCommand('ultima.inspectIR',()=>command('ir')),
+    vscode.commands.registerCommand('ultima.inspectObjectMetrics',()=>command('metrics')),
     vscode.commands.registerCommand('ultima.compareGeneratedCode',()=>command(null,true)));
 }
 module.exports={levels,find_tool,plan,inspect,create_store,register_inspection};

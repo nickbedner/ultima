@@ -2,7 +2,7 @@
   "name": "ultima-language",
   "displayName": "Ultima",
   "description": "Ultima systems programming language: syntax highlighting, IntelliSense, build, run and native debugging.",
-  "version": "0.40.0",
+  "version": "0.41.0",
   "main": "./extension.js",
   "activationEvents": [
     "onLanguage:ultima",
@@ -32,7 +32,8 @@
     "onCommand:ultima.profileCompiler",
     "onCommand:ultima.inspectAssembly",
     "onCommand:ultima.inspectIR",
-    "onCommand:ultima.compareGeneratedCode"
+    "onCommand:ultima.compareGeneratedCode",
+    "onCommand:ultima.inspectObjectMetrics"
   ],
   "engines": {
     "vscode": "^1.90.0"
@@ -154,6 +155,10 @@
       {
         "command": "ultima.compareGeneratedCode",
         "title": "Ultima: Compare Generated Code"
+      },
+      {
+        "command": "ultima.inspectObjectMetrics",
+        "title": "Ultima: Inspect Object Metrics"
       }
     ],
     "configuration": {
@@ -774,7 +779,7 @@
     "language server"
   ],
   "scripts": {
-    "test": "node --test test/discovery.test.js test/manifest.test.js test/trust.test.js test/navigation.test.js test/assistance.test.js test/references.test.js test/lsp.test.js test/client.test.js test/semantic.test.js test/occurrences.test.js test/build-run.test.js test/toolchain.test.js test/workspace.test.js test/performance.test.js test/members.test.js test/cmake.test.js test/e2e-runner.test.js test/projects.test.js test/compiler-queries.test.js test/compiler-session.test.js test/compiler-diagnostics.test.js test/compiler-inlay.test.js test/compiler-hierarchy.test.js test/compiler-codelens.test.js test/structure.test.js test/editing.test.js test/formatting.test.js test/documentation.test.js test/includes.test.js test/include-organization.test.js test/testing.test.js test/benchmarks.test.js test/code-inspection.test.js",
+    "test": "node --test test/discovery.test.js test/manifest.test.js test/trust.test.js test/navigation.test.js test/assistance.test.js test/references.test.js test/lsp.test.js test/client.test.js test/semantic.test.js test/occurrences.test.js test/build-run.test.js test/toolchain.test.js test/workspace.test.js test/performance.test.js test/members.test.js test/cmake.test.js test/e2e-runner.test.js test/projects.test.js test/compiler-queries.test.js test/compiler-session.test.js test/compiler-diagnostics.test.js test/compiler-inlay.test.js test/compiler-hierarchy.test.js test/compiler-codelens.test.js test/structure.test.js test/editing.test.js test/formatting.test.js test/documentation.test.js test/includes.test.js test/include-organization.test.js test/testing.test.js test/benchmarks.test.js test/code-inspection.test.js test/object-metrics.test.js",
     "package": "python tools/release.py package",
     "language-server": "node server/main.js",
     "release:check": "python tools/release.py check",

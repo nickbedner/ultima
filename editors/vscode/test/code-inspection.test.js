@@ -52,15 +52,17 @@ test('generated documents are immutable snapshots and open entries cannot be evi
   vscode.workspace.textDocuments.shift();const next=add();assert.notEqual(first.toString(),next.toString());assert.match(store.provideTextDocumentContent(first),/no longer cached/);assert.equal(store.provideTextDocumentContent(next),'sample');
 });
 test('inspection commands require trust, save source and display virtual diff only on success',async t=>{
-  const f=fixture(t),commands={},warnings=[],diffs=[],shown=[],picks=['assembly','O0','O3','O2'];let provider,executions=0,saves=0;
+  const f=fixture(t),commands={},warnings=[],diffs=[],shown=[],picks=['assembly','O0','O3','O2','metrics','O0','O3','O1'];let provider,executions=0,saves=0;
   const folder={uri:{scheme:'file',fsPath:f.root}},doc={uri:{scheme:'file',fsPath:f.active},version:1};
   const dispose=()=>({dispose(){}});
   const vscode={Uri:{from:mockUri},ViewColumn:{Beside:2},ProgressLocation:{Notification:15},workspace:{isTrusted:false,textDocuments:[doc],getWorkspaceFolder:()=>folder,saveAll:async()=>{saves++;return true;},getConfiguration:section=>({get:(k,d)=>section==='ultima.inspection'&&k==='llvmObjdumpPath'?process.execPath:d}),registerTextDocumentContentProvider:(scheme,p)=>{provider=p;return dispose();},openTextDocument:async uri=>({uri})},window:{activeTextEditor:{document:doc},createOutputChannel:()=>({appendLine(){},dispose(){}}),showWarningMessage:m=>warnings.push(m),showQuickPick:async()=>picks.shift(),withProgress:async(_,fn)=>fn({report(){}},{isCancellationRequested:false}),showTextDocument:async d=>shown.push(d)},commands:{registerCommand:(id,fn)=>{commands[id]=fn;return dispose();},executeCommand:async(...a)=>diffs.push(a)}};
   const context={extensionPath:f.dir,subscriptions:[],globalStorageUri:{fsPath:f.dir},globalState:{get:()=>undefined}};
-  register_inspection(vscode,context,{find_compiler:()=>f.compiler,execute:async(_,args)=>{executions++;if(args.includes('-c')){emit(args);return ok();}return ok('native assembly');}});
+  register_inspection(vscode,context,{find_compiler:()=>f.compiler,execute:async(_,args)=>{executions++;if(args.includes('-c')){emit(args);return ok();}return ok(args.includes('-h')?'unit.o: file format elf64-x86-64\nSections:\nIdx Name Size VMA Type\n0 .text 01 00 TEXT\nSYMBOL TABLE:\nDisassembly of section .text:\n0 <f>:\n0: retq\n':'native assembly');}});
   await commands['ultima.inspectAssembly']();assert.equal(executions,0);assert.match(warnings.pop(),/trust/);vscode.workspace.isTrusted=true;
   await commands['ultima.compareGeneratedCode']();assert.equal(executions,4);assert.equal(saves,1);assert.equal(diffs[0][0],'vscode.diff');assert.equal(provider.provideTextDocumentContent(diffs[0][1]),'native assembly');
-  await commands['ultima.inspectAssembly']();assert.equal(executions,6);assert.equal(shown.length,1);assert.deepEqual(warnings,[]);
+  await commands['ultima.inspectAssembly']();assert.equal(executions,6);assert.equal(shown.length,1);
+  await commands['ultima.compareGeneratedCode']();assert.equal(executions,10);assert.equal(diffs.length,1);assert.equal(shown.length,2);assert.match(provider.provideTextDocumentContent(shown[1].uri),/Comparison: -O0 -> -O3/);
+  await commands['ultima.inspectObjectMetrics']();assert.equal(executions,12);assert.match(provider.provideTextDocumentContent(shown[2].uri),/Decoded instruction rows: 1/);assert.deepEqual(warnings,[]);
 });
 test('real native object disassembly through LLVM tools when installed',async t=>{
   const f=fixture(t),tool=find_tool('assembly','',f);const clang=spawnSync('clang',['--version'],{encoding:'utf8'});
