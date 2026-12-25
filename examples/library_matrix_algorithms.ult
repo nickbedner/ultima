@@ -1,0 +1,217 @@
+include "../lib/matrix_algorithms.hult";
+include "../lib/matrix_algorithms.hult";
+
+bool verify_matrix2() {
+  Matrix2 m = {{vec2(4, -3), vec2(0, 9)}};
+  Matrix2 t = matrix2_transpose(m);
+  if (matrix2_determinant(m) != (f32)36) return false;
+  Matrix2 inverse = matrix2_inverse(m);
+  Matrix2 p = m * inverse;
+  Matrix2 q = inverse * m;
+  Matrix2 adj = matrix2_adjugate(m);
+  Matrix2 check = m * adj;
+  for (usize c = 0; c < 2; c++) {
+    for (usize row = 0; row < 2; row++) {
+      if (t[c][row] != m[row][c]) return false;
+      f32 expected = 0;
+      if (c == row) expected = 1;
+      f32 error1 = p[c][row] - expected;
+      f32 error2 = q[c][row] - expected;
+      if (!(error1 >= -0.00002 && error1 <= 0.00002)) return false;
+      if (!(error2 >= -0.00002 && error2 <= 0.00002)) return false;
+      if (check[c][row] != expected * (f32)36) return false;
+    }
+  }
+  vec2 saved = m[0];
+  m[0] = m[1];
+  m[1] = saved;
+  if (matrix2_determinant(m) != (f32)-36) return false;
+  m[0] = m[1];
+  if (matrix2_determinant(m) != 0) return false;
+  return true;
+}
+
+bool verify_matrix3() {
+  Matrix3 m = {{vec3(4, -3, -3), vec3(0, 9, -3), vec3(3, 0, 4)}};
+  Matrix3 t = matrix3_transpose(m);
+  if (matrix3_determinant(m) != (f32)252) return false;
+  Matrix3 inverse = matrix3_inverse(m);
+  Matrix3 p = m * inverse;
+  Matrix3 q = inverse * m;
+  Matrix3 adj = matrix3_adjugate(m);
+  Matrix3 check = m * adj;
+  for (usize c = 0; c < 3; c++) {
+    for (usize row = 0; row < 3; row++) {
+      if (t[c][row] != m[row][c]) return false;
+      f32 expected = 0;
+      if (c == row) expected = 1;
+      f32 error1 = p[c][row] - expected;
+      f32 error2 = q[c][row] - expected;
+      if (!(error1 >= -0.00002 && error1 <= 0.00002)) return false;
+      if (!(error2 >= -0.00002 && error2 <= 0.00002)) return false;
+      if (check[c][row] != expected * (f32)252) return false;
+    }
+  }
+  vec3 saved = m[0];
+  m[0] = m[1];
+  m[1] = saved;
+  if (matrix3_determinant(m) != (f32)-252) return false;
+  m[0] = m[1];
+  if (matrix3_determinant(m) != 0) return false;
+  return true;
+}
+
+bool verify_matrix4() {
+  Matrix4 m = {{vec4(4, -3, -3, -3), vec4(0, 9, -3, -1), vec4(3, 0, 4, 1), vec4(-1, -2, -3, 10)}};
+  Matrix4 t = matrix4_transpose(m);
+  if (matrix4_determinant(m) != (f32)2842) return false;
+  Matrix4 inverse = matrix4_inverse(m);
+  Matrix4 p = m * inverse;
+  Matrix4 q = inverse * m;
+  Matrix4 adj = matrix4_adjugate(m);
+  Matrix4 check = m * adj;
+  for (usize c = 0; c < 4; c++) {
+    for (usize row = 0; row < 4; row++) {
+      if (t[c][row] != m[row][c]) return false;
+      f32 expected = 0;
+      if (c == row) expected = 1;
+      f32 error1 = p[c][row] - expected;
+      f32 error2 = q[c][row] - expected;
+      if (!(error1 >= -0.00002 && error1 <= 0.00002)) return false;
+      if (!(error2 >= -0.00002 && error2 <= 0.00002)) return false;
+      if (check[c][row] != expected * (f32)2842) return false;
+    }
+  }
+  vec4 saved = m[0];
+  m[0] = m[1];
+  m[1] = saved;
+  if (matrix4_determinant(m) != (f32)-2842) return false;
+  m[0] = m[1];
+  if (matrix4_determinant(m) != 0) return false;
+  return true;
+}
+
+bool verify_matrix4_affine() {
+  Matrix4 model = matrix4_translation(vec3(10, 20, 30)) * matrix4_scale(vec3(2, -3, 4));
+  vec4 p = model * vec4(1, 2, 3, 1);
+  vec4 d = model * vec4(1, 2, 3, 0);
+  if (!all(p == vec4(12, 14, 42, 1))) return false;
+  if (!all(d == vec4(2, -6, 12, 0))) return false;
+  return matrix4_determinant(model) == -24;
+}
+
+bool verify_dmatrix2() {
+  DMatrix2 m = {{dvec2(4, -3), dvec2(0, 9)}};
+  DMatrix2 t = dmatrix2_transpose(m);
+  if (dmatrix2_determinant(m) != (f64)36) return false;
+  DMatrix2 inverse = dmatrix2_inverse(m);
+  DMatrix2 p = m * inverse;
+  DMatrix2 q = inverse * m;
+  DMatrix2 adj = dmatrix2_adjugate(m);
+  DMatrix2 check = m * adj;
+  for (usize c = 0; c < 2; c++) {
+    for (usize row = 0; row < 2; row++) {
+      if (t[c][row] != m[row][c]) return false;
+      f64 expected = 0;
+      if (c == row) expected = 1;
+      f64 error1 = p[c][row] - expected;
+      f64 error2 = q[c][row] - expected;
+      if (!(error1 >= -0.00000000001 && error1 <= 0.00000000001)) return false;
+      if (!(error2 >= -0.00000000001 && error2 <= 0.00000000001)) return false;
+      if (check[c][row] != expected * (f64)36) return false;
+    }
+  }
+  dvec2 saved = m[0];
+  m[0] = m[1];
+  m[1] = saved;
+  if (dmatrix2_determinant(m) != (f64)-36) return false;
+  m[0] = m[1];
+  if (dmatrix2_determinant(m) != 0) return false;
+  return true;
+}
+
+bool verify_dmatrix3() {
+  DMatrix3 m = {{dvec3(4, -3, -3), dvec3(0, 9, -3), dvec3(3, 0, 4)}};
+  DMatrix3 t = dmatrix3_transpose(m);
+  if (dmatrix3_determinant(m) != (f64)252) return false;
+  DMatrix3 inverse = dmatrix3_inverse(m);
+  DMatrix3 p = m * inverse;
+  DMatrix3 q = inverse * m;
+  DMatrix3 adj = dmatrix3_adjugate(m);
+  DMatrix3 check = m * adj;
+  for (usize c = 0; c < 3; c++) {
+    for (usize row = 0; row < 3; row++) {
+      if (t[c][row] != m[row][c]) return false;
+      f64 expected = 0;
+      if (c == row) expected = 1;
+      f64 error1 = p[c][row] - expected;
+      f64 error2 = q[c][row] - expected;
+      if (!(error1 >= -0.00000000001 && error1 <= 0.00000000001)) return false;
+      if (!(error2 >= -0.00000000001 && error2 <= 0.00000000001)) return false;
+      if (check[c][row] != expected * (f64)252) return false;
+    }
+  }
+  dvec3 saved = m[0];
+  m[0] = m[1];
+  m[1] = saved;
+  if (dmatrix3_determinant(m) != (f64)-252) return false;
+  m[0] = m[1];
+  if (dmatrix3_determinant(m) != 0) return false;
+  return true;
+}
+
+bool verify_dmatrix4() {
+  DMatrix4 m = {{dvec4(4, -3, -3, -3), dvec4(0, 9, -3, -1), dvec4(3, 0, 4, 1), dvec4(-1, -2, -3, 10)}};
+  DMatrix4 t = dmatrix4_transpose(m);
+  if (dmatrix4_determinant(m) != (f64)2842) return false;
+  DMatrix4 inverse = dmatrix4_inverse(m);
+  DMatrix4 p = m * inverse;
+  DMatrix4 q = inverse * m;
+  DMatrix4 adj = dmatrix4_adjugate(m);
+  DMatrix4 check = m * adj;
+  for (usize c = 0; c < 4; c++) {
+    for (usize row = 0; row < 4; row++) {
+      if (t[c][row] != m[row][c]) return false;
+      f64 expected = 0;
+      if (c == row) expected = 1;
+      f64 error1 = p[c][row] - expected;
+      f64 error2 = q[c][row] - expected;
+      if (!(error1 >= -0.00000000001 && error1 <= 0.00000000001)) return false;
+      if (!(error2 >= -0.00000000001 && error2 <= 0.00000000001)) return false;
+      if (check[c][row] != expected * (f64)2842) return false;
+    }
+  }
+  dvec4 saved = m[0];
+  m[0] = m[1];
+  m[1] = saved;
+  if (dmatrix4_determinant(m) != (f64)-2842) return false;
+  m[0] = m[1];
+  if (dmatrix4_determinant(m) != 0) return false;
+  return true;
+}
+
+bool verify_dmatrix4_affine() {
+  DMatrix4 model = dmatrix4_translation(dvec3(10, 20, 30)) * dmatrix4_scale(dvec3(2, -3, 4));
+  dvec4 p = model * dvec4(1, 2, 3, 1);
+  dvec4 d = model * dvec4(1, 2, 3, 0);
+  if (!all(p == dvec4(12, 14, 42, 1))) return false;
+  if (!all(d == dvec4(2, -6, 12, 0))) return false;
+  return dmatrix4_determinant(model) == -24;
+}
+
+bool verify() {
+  return verify_matrix2() &&
+    verify_matrix3() &&
+    verify_matrix4() &&
+    verify_matrix4_affine() &&
+    verify_dmatrix2() &&
+    verify_dmatrix3() &&
+    verify_dmatrix4() &&
+    verify_dmatrix4_affine();
+}
+const VERIFIED = verify();
+i64 main() {
+  if (!VERIFIED || !verify()) return 1;
+  print(42);
+  return 0;
+}

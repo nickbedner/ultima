@@ -1,12 +1,10 @@
 # Ultima
 
-Ultima is a C-like systems programming language for game engines, graphics, simulation and low-level software. It is implemented in C and uses LLVM for native code generation.
+Ultima is a C-like systems programming language for game engines, graphics, simulation and low-level software, using LLVM for native code generation
 
-The language provides explicit-width types, raw pointers, inline arrays, compile-time execution, native SIMD and data-oriented storage layouts. Memory allocation and resource lifetime are controlled by the programmer.
+Ultima supports explicit-width types, raw pointers, inline arrays, native SIMD, data-oriented storage and compile-time execution. You control memory allocation and resource lifetime
 
-**Status:** experimental. The compiler and standard library are under development; native execution and platform ABI coverage are not yet complete.
-
-## Hello, world
+## 👋 Hello, world
 
 ```ult
 i64 main() {
@@ -19,7 +17,7 @@ i64 main() {
 
 ### Particle integration
 
-Non-owning views describe existing storage. A view parameter copies the descriptor, not the backing collection. Pointer iteration accesses the original records.
+Update a collection of particles in place, using memory supplied by the caller
 
 ```ult
 include "lib/vector_aliases.hult";
@@ -40,7 +38,7 @@ void update(view Particle[] particles, f32 dt) {
 
 ### Data layouts
 
-The same `Particle` record can use contiguous records (AoS), contiguous field arrays (SoA), or blocked field arrays (AoSoA). Component splitting also separates SIMD fields into scalar columns across records.
+Store the same particle type as an array of structures (AoS), a structure of arrays (SoA), or a mix of the two (AoSoA)
 
 ```ult
 void example_layouts() {
@@ -55,11 +53,11 @@ void example_layouts() {
 }
 ```
 
-This example uses the preceding `Particle` definition. Split layouts support logical record access and explicit physical field access. Runtime-sized versions use caller-supplied backing memory.
+Using the `Particle` type above, you can choose a memory layout without changing the record definition
 
 ### SIMD processing
 
-SIMD vectors and masks are core language types. Masked memory operations process partial batches without accessing inactive lanes.
+Process eight floats at a time. The mask handles any leftover elements at the end of the array
 
 ```ult
 void double_values(f32* data, usize count) {
@@ -71,32 +69,28 @@ void double_values(f32* data, usize count) {
 }
 ```
 
-The caller supplies a valid range of `count` elements. The compiler also supports indexed gather/scatter, compression, swizzles and reductions. LLVM handles target-specific lowering.
+SIMD is built into the language, including swizzles, reductions, gather/scatter and compression
 
-### Mathematics
+### 🧮 Mathematics
 
-The optional vector header defines names such as `vec3` as transparent aliases for native SIMD types. The source-defined matrix header provides ordinary structures with inline SIMD columns, arithmetic operators and direct array indexing.
+Use familiar vector names and matrix operations from the mathematics headers
 
 ```ult
-include "lib/matrix_types.hult";
+include "lib/matrix_algorithms.hult";
 
-vec4 transform_position(Matrix4 world, vec3 position) {
-  vec4 homogeneous = vec4(position.x, position.y, position.z, 1);
-  return world * homogeneous;
-}
+vec4 transform_position(vec3 position) {
+  Matrix4 world = matrix4_translation(vec3(10, 0, 0));
+  world *= matrix4_scale(vec3(2));
 
-Matrix4 translation(vec3 offset) {
-  Matrix4 world = matrix4_identity();
-  world[3] = vec4(offset.x, offset.y, offset.z, 1);
-  return world;
+  return world * vec4(position.x, position.y, position.z, 1);
 }
 ```
 
-The new matrix types coexist with legacy compiler-native `mat2`–`mat4` and `dmat2`–`dmat4` during the library migration.
+`vec3` is an alias for `simd f32[3]`. The `Matrix4` type is a structure defined in the library
 
 ### Virtual memory
 
-The optional native memory library exposes page reservation, commitment and release. A non-owning view can bind a caller-provided range. `defer` executes explicit cleanup when leaving its scope, including on early returns.
+Reserve and commit memory pages, then use a view to access them. `defer` releases the memory when the function exits
 
 ```ult
 extern usize memory_page_size();
@@ -123,11 +117,11 @@ i64 main() {
 }
 ```
 
-Binding checks the supplied range and layout requirements; it does not allocate, commit or initialize pages. The caller remains responsible for memory lifetime and accessibility.
+Views do not allocate or own memory. The programmer supplies valid backing storage and controls its lifetime
 
 ### Inline storage and distinct types
 
-Fixed-size arrays can be embedded directly in structures. `@index` forwards indexing to a designated array field. `typedef` creates a distinct integer type; `alias` preserves type identity.
+Store a voxel grid directly inside a structure and use `@index` to access it. Use `typedef` for distinct types that cannot be accidentally mixed
 
 ```ult
 typedef u32 TextureID;
@@ -146,7 +140,7 @@ void chunk_example() {
 
 ### Compile-time execution
 
-Ordinary functions can evaluate constants during compilation. `.hult` headers are included once per compilation unit, without a textual preprocessor.
+Calculate constants during compilation using ordinary functions
 
 ```ult
 u32 mip_size(u32 width, u32 level) {
@@ -159,9 +153,9 @@ u32 mip_size(u32 width, u32 level) {
 const MIP_WIDTH = mip_size(1024, 3); // 128
 ```
 
-## Build and run
+## 🛠️ Build and run
 
-Requirements: CMake, a C23-capable Clang toolchain, LLVM with the `LLVM-C` CMake target, and a native linker. Advanced link modes use LLD where supported.
+Requires CMake, C23-capable Clang, LLVM with the `LLVM-C` CMake target and a native linker. Advanced link modes use LLD where supported
 
 ```sh
 cmake -S . -B build -DCMAKE_C_COMPILER=clang -DLLVM_DIR=/path/to/llvm/lib/cmake/llvm -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
@@ -175,9 +169,9 @@ With `Ultima` on your PATH, save the hello-world example as `hello.ult` and comp
 Ultima -Odev hello.ult -o hello
 ```
 
-Use `.exe` filenames where appropriate on Windows. `--check` validates source without emitting code; `-c` produces an object file. To build the virtual-memory example, also pass `--link lib/memory.c` (and `--library kernel32` on Windows).
+On Windows, use `.exe` filenames where appropriate. Use `--check` to check source or `-c` to produce an object file. For the virtual-memory example, add `--link lib/memory.c` (and `--library kernel32` on Windows)
 
-Header paths are relative to the including source. Examples using `lib/` assume the source is at the repository root. `UltimaBuild` supports parallel compilation and object caching.
+Header paths are relative to the source file that includes them. Run the examples using `lib/` from the repository root, with the source file there. `UltimaBuild` supports parallel compilation and object caching
 
 ## Documentation
 
@@ -190,4 +184,4 @@ Header paths are relative to the including source. Examples using `lib/` assume 
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE)

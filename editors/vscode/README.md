@@ -992,8 +992,8 @@ Open the VS Code Testing view to discover, run or debug it. Each file is a
 standalone executable with its own `main`; this is an editor convention, not a
 new language attribute or compiler test framework. Exit code zero passes,
 nonzero or timeout fails, and compilation errors are reported separately.
-This does not discover the compiler repository's CTest registrations or
-compare expected stdout. Test output is available in the Testing view.
+Test output is available in the Testing view. Named cases and optional CTest
+registrations are described below.
 
 Tests use the existing compiler and UltimaBuild discovery, but not the
 application's build sources, CMake target, output or arguments. Configure
@@ -1014,3 +1014,68 @@ editor sessions may leave temporary files. Process cancellation terminates the
 POSIX process group; on Windows only the direct process is guaranteed to stop.
 Output capture is capped at 128 KiB per process. No shell or interactive stdin
 is used. No test runs automatically on discovery.
+
+
+### Named test cases and CTest
+
+Set `ultima.testing.cases` in workspace settings to provide independent cases
+for a standalone test (keys use workspace-relative forward-slash paths):
+
+```json
+{
+  "ultima.testing.cases": {
+    "tests/math.test.ult": [
+      { "name": "sum", "args": ["sum"], "stdin": "2 3\n", "stdout": "5\n" },
+      { "name": "invalid", "args": ["bad"], "exitCode": 1, "stderr": "invalid\n" }
+    ]
+  }
+}
+```
+
+Cases appear as separate Testing panel entries. Unconfigured files retain the
+single default test. Case arguments override global test arguments; stdin is
+literal UTF-8 and closed after writing. An omitted expected stream is not
+checked; an empty string expects no output. CRLF is normalized to LF but all
+other whitespace is exact. A truncated capture cannot satisfy a stream check.
+Each case is compiled independently. Debugging a case with configured stdin
+is not supported. Expected exit codes range from 0 to 255.
+
+To discover existing CMake tests, first configure and build the project, then set:
+
+```json
+{
+  "ultima.testing.ctestBuildDirectory": "build",
+  "ultima.testing.ctestConfiguration": "Debug"
+}
+```
+
+CTest 3.21+ is required (override `ultima.testing.ctestPath` if needed).
+The build directory must contain CTestTestfile.cmake and resolve within the
+trusted workspace. Clear the directory setting to disable discovery. Refresh
+Testing after reconfiguring CMake. The extension does not build CTest targets;
+use your existing build workflow first. CTest controls fixtures, working
+directories and environment; selecting a test can also execute its fixtures.
+Results are read from a fresh bounded JUnit report and fixture failures are
+not counted as passes. CTest debugging is not supported. The overall run
+uses `ultima.testing.runTimeout` (including fixture execution). The combined
+512-item discovery cap applies to cases and CTest registrations. CTest JSON
+and JUnit report size are limited to 2 MiB each.
+
+### Coverage integration status
+
+The supplied compiler exposes PGO instrumentation, not source line/branch
+coverage. PGO counts are not interchangeable with source coverage. A future
+coverage profile needs an explicitly selected instrumented build mode, isolated
+per-run reports with source paths and executable line/branch mappings, and a
+verified merge strategy for multiple tests. No coverage percentages are
+reported or inferred from test pass/fail results in this release.
+
+## Benchmarks and compiler profiling
+
+Create a standalone `*.bench.ult` with an ordinary `main` and a representative workload. Run **Ultima: Run Benchmark** with that file active, or pick a benchmark from the workspace. The extension saves source files, builds once using UltimaBuild in a temporary directory, then runs two warmups and seven measured fresh processes by default. Release (`-O3`) is the default configuration. The Ultima Performance output channel reports separate build time, median/min/max and all samples. Return zero for successful execution. A failure, cancellation or timeout prevents comparison and baseline storage.
+
+Use **Save as Baseline** after a successful run to store its measurements in local VS Code workspace state (up to 128 entries). Future runs compare medians against that baseline using a configurable 10% threshold; they never overwrite it without explicit selection. Matching keys include host, source path, compiler and builder file metadata, configuration, arguments and sample settings. Source contents may change intentionally. Changes in runtime libraries, system load, power state and environment are not tracked; this is a heuristic, not a statistical performance guarantee. Measurements include process startup, shutdown and captured output, not just the workload. Use sufficiently long, reproducible workloads, minimize printing, and repeat comparisons on an idle machine. There is no automatic CI failure or per-function sampling profiler.
+
+**Ultima: Profile Compiler** profiles the saved active `.ult` file using the compiler's `--profile-compile=json` interface. Select semantic checking or object compilation. Output includes compiler total, process wall time, individual stages, overlapping detail, compile-time budget units and the raw record (including available arena statistics). It uses the selected optimization profile but does not inherit project build/cache flags or link the executable. Compiler-side support for version-1 profiling is required.
+
+Settings under `ultima.benchmarks`: `configuration`, `samples`, `warmups`, `regressionPercent`, `jobs`, `buildTimeout`, `runTimeout`, `args`, `buildArgs`. Commands require a trusted local workspace and explicit invocation. They do not modify the compiler or existing build outputs. On Windows cancellation guarantees direct-child termination only, as for standalone tests.

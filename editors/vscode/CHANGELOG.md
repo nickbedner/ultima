@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.39.0
+
+- Add opt-in standalone executable benchmarks with warmups, repeated measurements, explicit local baselines and heuristic regression comparison.
+- Add native compiler stage profiling for check and object compilation.
+
+## 0.38.0
+
+- Add opt-in CTest discovery and execution with exact-name selection and JUnit results.
+- Configure named standalone test cases, literal stdin and expected stdout/stderr/exit status.
+
 ## 0.37.0
 
 - Discover standalone `*.test.ult` programs in the VS Code Testing panel.

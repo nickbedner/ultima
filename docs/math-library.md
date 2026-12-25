@@ -71,8 +71,34 @@ These are transitional nominal types, not aliases of the legacy native
 returning legacy types and does not include the new matrix header. No implicit
 conversion between the two matrix families is supplied. Target ABI layout
 is determined by ordinary SIMD arrays; native ABI parity has not been
-established. Determinant, inverse and camera/projection helpers for the new
-matrix family remain future work. No dynamic storage is allocated.
+established. Camera/projection helpers for the new matrix family remain future work.
+No dynamic storage is allocated.
+
+## Source-defined matrix algorithms
+
+Include `lib/matrix_algorithms.hult` for the matrix types and their
+transpose, determinant, adjugate and unchecked inverse functions.
+For each of `matrix2`, `matrix3`, `matrix4`, `dmatrix2`, `dmatrix3` and
+`dmatrix4`, append `_transpose`, `_determinant`, `_adjugate` or `_inverse`.
+The algorithms use explicit fixed-size cofactor formulas and ordinary
+scalar and SIMD arithmetic. The inverse uses adjugate divided by the
+computed determinant. It requires a finite nonzero determinant and
+finite intermediate results; it is not a robust linear solver. No
+checked inverse, epsilon threshold or automatic allocation is provided.
+
+```ultima
+include "lib/matrix_algorithms.hult";
+Matrix4 model = matrix4_translation(vec3(10, 0, 0)) * matrix4_scale(vec3(2));
+Matrix4 inverse_model = matrix4_inverse(model);
+```
+
+The example statements belong inside a function. Translation and scale
+are supplied for `Matrix4` and `DMatrix4` (`dmatrix4_translation` and
+`dmatrix4_scale`). Translation affects homogeneous positions (w=1),
+not directions (w=0); scale is diagonal. Negative and zero scale
+factors are allowed, but zero scale produces a singular matrix.
+These algorithms can be evaluated at compile time. Legacy native
+matrix functions and their names are unchanged.
 
 ## Orthographic projection
 

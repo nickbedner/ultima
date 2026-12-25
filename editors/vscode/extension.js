@@ -250,6 +250,7 @@ function activate(context) {
   require('./build-run').register_build(vscode, context);
   require('./projects').register_projects(vscode, context);
   require('./testing').register_testing(vscode, context);
+  require('./benchmarks').register_benchmarks(vscode, context);
 }
 
 async function deactivate() { await languageClient?.session.dispose(); languageClient = undefined; }

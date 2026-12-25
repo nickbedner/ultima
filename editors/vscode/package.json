@@ -2,7 +2,7 @@
   "name": "ultima-language",
   "displayName": "Ultima",
   "description": "Ultima systems programming language: syntax highlighting, IntelliSense, build, run and native debugging.",
-  "version": "0.37.0",
+  "version": "0.39.0",
   "main": "./extension.js",
   "activationEvents": [
     "onLanguage:ultima",
@@ -27,7 +27,9 @@
     "onCommand:ultima.newProject",
     "onCommand:ultima.openCompilerSettings",
     "onCommand:ultima.generateDocumentation",
-    "onCommand:ultima.organizeIncludes"
+    "onCommand:ultima.organizeIncludes",
+    "onCommand:ultima.runBenchmark",
+    "onCommand:ultima.profileCompiler"
   ],
   "engines": {
     "vscode": "^1.90.0"
@@ -129,6 +131,14 @@
       {
         "command": "ultima.organizeIncludes",
         "title": "Ultima: Organize Includes (Remove Exact Repeats)"
+      },
+      {
+        "command": "ultima.runBenchmark",
+        "title": "Ultima: Run Benchmark"
+      },
+      {
+        "command": "ultima.profileCompiler",
+        "title": "Ultima: Profile Compiler"
       }
     ],
     "configuration": {
@@ -334,7 +344,7 @@
         "ultima.testing.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Discover standalone *.test.ult executables in trusted local workspaces.",
+          "description": "Discover standalone *.test.ult executables and optionally configured CTest tests in trusted local workspaces.",
           "scope": "resource"
         },
         "ultima.testing.jobs": {
@@ -378,6 +388,144 @@
           },
           "description": "Literal command-line arguments for standalone tests.",
           "scope": "resource"
+        },
+        "ultima.testing.cases": {
+          "type": "object",
+          "default": {},
+          "scope": "resource",
+          "description": "Named standalone test cases keyed by workspace-relative *.test.ult path (forward slashes). Each case may specify args, stdin, stdout, stderr and exitCode.",
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 32,
+            "items": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "args": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "stdin": {
+                  "type": "string"
+                },
+                "stdout": {
+                  "type": "string"
+                },
+                "stderr": {
+                  "type": "string"
+                },
+                "exitCode": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255
+                }
+              }
+            }
+          }
+        },
+        "ultima.testing.ctestBuildDirectory": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Opt in to discovery and execution of CTest registrations from an existing configured build directory within this trusted workspace. Empty disables CTest."
+        },
+        "ultima.testing.ctestPath": {
+          "type": "string",
+          "default": "ctest",
+          "scope": "resource",
+          "description": "CTest executable (3.21 or newer)."
+        },
+        "ultima.testing.ctestConfiguration": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Optional CTest configuration, e.g. Debug for multi-config generators."
+        },
+        "ultima.benchmarks.samples": {
+          "type": "integer",
+          "default": 7,
+          "minimum": 3,
+          "maximum": 30,
+          "scope": "resource",
+          "description": "Measured runs per benchmark."
+        },
+        "ultima.benchmarks.warmups": {
+          "type": "integer",
+          "default": 2,
+          "minimum": 0,
+          "maximum": 10,
+          "scope": "resource",
+          "description": "Unmeasured warmup runs."
+        },
+        "ultima.benchmarks.regressionPercent": {
+          "type": "number",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 1000,
+          "scope": "resource",
+          "description": "Median change threshold, in percent; heuristic only."
+        },
+        "ultima.benchmarks.buildTimeout": {
+          "type": "integer",
+          "default": 120,
+          "minimum": 1,
+          "maximum": 600,
+          "scope": "resource",
+          "description": "Build or compiler profile timeout in seconds."
+        },
+        "ultima.benchmarks.runTimeout": {
+          "type": "integer",
+          "default": 15,
+          "minimum": 1,
+          "maximum": 600,
+          "scope": "resource",
+          "description": "Timeout for each benchmark process in seconds."
+        },
+        "ultima.benchmarks.jobs": {
+          "type": "integer",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 64,
+          "scope": "resource",
+          "description": "Compiler workers for benchmark builds."
+        },
+        "ultima.benchmarks.configuration": {
+          "type": "string",
+          "enum": [
+            "Development",
+            "Debug",
+            "Release"
+          ],
+          "default": "Release",
+          "scope": "resource",
+          "description": "Optimization profile for standalone benchmarks and compiler profiles."
+        },
+        "ultima.benchmarks.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "Literal arguments passed to the benchmark executable."
+        },
+        "ultima.benchmarks.buildArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "Supported UltimaBuild options for benchmark builds only."
         }
       }
     },
@@ -591,7 +739,7 @@
     "language server"
   ],
   "scripts": {
-    "test": "node --test test/discovery.test.js test/manifest.test.js test/trust.test.js test/navigation.test.js test/assistance.test.js test/references.test.js test/lsp.test.js test/client.test.js test/semantic.test.js test/occurrences.test.js test/build-run.test.js test/toolchain.test.js test/workspace.test.js test/performance.test.js test/members.test.js test/cmake.test.js test/e2e-runner.test.js test/projects.test.js test/compiler-queries.test.js test/compiler-session.test.js test/compiler-diagnostics.test.js test/compiler-inlay.test.js test/compiler-hierarchy.test.js test/compiler-codelens.test.js test/structure.test.js test/editing.test.js test/formatting.test.js test/documentation.test.js test/includes.test.js test/include-organization.test.js test/testing.test.js",
+    "test": "node --test test/discovery.test.js test/manifest.test.js test/trust.test.js test/navigation.test.js test/assistance.test.js test/references.test.js test/lsp.test.js test/client.test.js test/semantic.test.js test/occurrences.test.js test/build-run.test.js test/toolchain.test.js test/workspace.test.js test/performance.test.js test/members.test.js test/cmake.test.js test/e2e-runner.test.js test/projects.test.js test/compiler-queries.test.js test/compiler-session.test.js test/compiler-diagnostics.test.js test/compiler-inlay.test.js test/compiler-hierarchy.test.js test/compiler-codelens.test.js test/structure.test.js test/editing.test.js test/formatting.test.js test/documentation.test.js test/includes.test.js test/include-organization.test.js test/testing.test.js test/benchmarks.test.js",
     "package": "python tools/release.py package",
     "language-server": "node server/main.js",
     "release:check": "python tools/release.py check",
@@ -600,7 +748,7 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Syntax highlighting, snippets, formatting, document navigation and current-file semantic highlighting, suggestions, hover and definitions work in Restricted Mode; included-header language assistance, native compiler checks and debug launches require trust. Build and run tasks also require trust. Managed compiler downloads require trust. Workspace symbol search is limited to open documents in Restricted Mode. Test discovery and execution require trust."
+      "description": "Syntax highlighting, snippets, formatting, document navigation and current-file semantic highlighting, suggestions, hover and definitions work in Restricted Mode; included-header language assistance, native compiler checks and debug launches require trust. Build and run tasks also require trust. Managed compiler downloads require trust. Workspace symbol search is limited to open documents in Restricted Mode. Test discovery and execution require trust. Benchmarking and compiler profiling require trust."
     },
     "virtualWorkspaces": {
       "supported": "limited",

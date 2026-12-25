@@ -76,3 +76,55 @@ test('debug launch keeps isolated executable until termination and never records
   m.terminate(cfg);for(let i=0;i<50&&fs.existsSync(cfg.program);i++)await new Promise(r=>setTimeout(r,10));assert(!fs.existsSync(cfg.program));
   m.debugOK=false;m.calls.length=0;await api.run_tests({include:[item]},token(),true);assert(!fs.existsSync(m.calls[0][2]));
 });
+
+const {cases_for,check_result,ctest_plan,ctest_names,exact_regex,ctest_status}=require('../testing-cases');
+const {spawn,spawnSync}=require('node:child_process');
+const config_of=values=>({get:(key,fallback)=>values[key]??fallback});
+test('case configuration is per relative source and validates names, limits and argument literals',t=>{
+  const f=fixture(t),key='math.test.ult';
+  assert.deepEqual(cases_for(config_of({}),f.root,f.active),[{name:null}]);
+  const c={name:'sum',args:['x'],stdin:'2 3\n',stdout:'5\n',exitCode:0};
+  assert.deepEqual(cases_for(config_of({cases:{[key]:[c]}}),f.root,f.active),[c]);
+  for(const invalid of [[],[c,c],[{name:'x',exitCode:256}],[{name:'x',args:['${command:bad}']}],[{name:'x',stdin:'x'.repeat(131073)}],[{name:'x',unexpected:true}]])assert.throws(()=>cases_for(config_of({cases:{[key]:invalid}}),f.root,f.active));
+});
+test('real child process supports closed literal stdin and independently checked stdout and stderr',async t=>{
+  const f=fixture(t),c={stdin:'hello\n',stdout:'hello\n',stderr:'error\n',exitCode:3};
+  const r=await run_process(process.execPath,['-e','process.stdin.pipe(process.stdout);console.error("error");process.exitCode=3'],f.root,5000,token(),spawn,{stdin:c.stdin});
+  assert.equal(check_result(r,c),'');assert.equal(check_result({...r,stdout:'hello\r\n'},c),'');assert.match(check_result(r,{...c,stdout:'hello'}),/stdout/);assert.match(check_result({...r,truncated:true},c),/truncated/);assert.match(check_result(r,{...c,exitCode:0}),/exit code/);assert.equal(check_result({kind:'timeout'},c),null);
+});
+test('controller discovers named cases, rechecks configuration, and checks result streams',async t=>{
+  const {m,api,outcomes}=registered(t);
+  m.configs.cases={'math.test.ult':[{name:'one',args:['first'],stdout:'ok'},{name:'two',exitCode:7}]};await api.refresh();
+  assert.deepEqual(m.controller.items.values.map(i=>i.label),['math.test.ult [one]','math.test.ult [two]']);
+  const [one,two]=m.controller.items.values;
+  outcomes.push({kind:'exit',code:0},{kind:'exit',code:0,stdout:'wrong'});await api.run_tests({include:[one]},token());assert(m.events.some(e=>e[0]==='failed'));assert.deepEqual(m.calls.at(-1)[1],['first']);
+  m.events.length=0;outcomes.push({kind:'exit',code:0},{kind:'exit',code:7});await api.run_tests({include:[two]},token());assert(m.events.some(e=>e[0]==='passed'));
+  m.configs.cases={};m.events.length=0;m.calls.length=0;await api.run_tests({include:[one]},token());assert(m.events.some(e=>e[0]==='errored'));assert.equal(m.calls.length,0);
+});
+test('CTest discovery validates version, duplicates, build paths and exact-name regex',t=>{
+  const f=fixture(t);assert.equal(ctest_plan(f.root,config_of({})),null);
+  assert.throws(()=>ctest_plan(f.root,config_of({ctestBuildDirectory:'..'})));
+  fs.writeFileSync(path.join(f.dir,'CTestTestfile.cmake'),'');const plan=ctest_plan(f.root,config_of({ctestBuildDirectory:'isolated',ctestConfiguration:'Debug'}));assert.deepEqual(plan.args,['--test-dir',fs.realpathSync(f.dir),'-C','Debug']);
+  const r=names=>({kind:'exit',code:0,stdout:JSON.stringify({kind:'ctestInfo',version:{major:1},tests:names.map(name=>({name}))})});
+  assert.deepEqual(ctest_names(r(['a+b','a.b'])),['a+b','a.b']);assert.throws(()=>ctest_names(r(['a','a'])));assert.throws(()=>ctest_names({...r(['a']),truncated:true}));
+  const re=new RegExp(exact_regex('a+[x].(y)'));assert(re.test('a+[x].(y)'));assert(!re.test('a+x.y'));
+  assert.equal(ctest_status('<?xml version="1.0"?><testsuite><testcase name="a&amp;b" status="notrun"><skipped/></testcase></testsuite>','a&b'),'skipped');
+  assert.throws(()=>ctest_status('<?xml version="1.0"?><testsuite></testsuite>','missing'));
+});
+test('CTest controller discovers opted-in entries and reports fresh exact-name results',async t=>{
+  const {m,api,outcomes,f}=registered(t);await api.refresh();fs.writeFileSync(path.join(f.dir,'CTestTestfile.cmake'),'');m.configs.ctestBuildDirectory='isolated';
+  const discovered={kind:'exit',code:0,stdout:JSON.stringify({kind:'ctestInfo',version:{major:1},tests:[{name:'a+b'}]})};outcomes.push(discovered);await api.refresh();const item=m.controller.items.values.find(i=>i.label==='CTest: a+b');assert(item);
+  // The existing mock cannot emit JUnit; no report must never become a pass.
+  outcomes.push(discovered,{kind:'exit',code:0});await api.run_tests({include:[item]},token());assert(m.events.some(e=>e[0]==='errored'));assert(m.calls.at(-1)[1].includes('^a\\+b$'));
+  m.events.length=0;m.calls.length=0;await api.run_tests({include:[item]},token(),true);assert(m.events.some(e=>e[0]==='skipped'));assert.equal(m.calls.length,0);
+});
+test('real CTest discovery and JUnit results distinguish regex names, skipped and failed tests',async t=>{
+  const available=spawnSync('ctest',['--version'],{encoding:'utf8'});if(available.status!==0){t.skip('CTest unavailable');return;}
+  const version=/ctest version (\d+)\.(\d+)/.exec(available.stdout);if(!version||+version[1]<3||(+version[1]===3&&+version[2]<21)){t.skip('CTest 3.21+ required');return;}
+  const f=fixture(t);fs.writeFileSync(path.join(f.root,'CMakeLists.txt'),`cmake_minimum_required(VERSION 3.21)\nproject(Testing NONE)\nenable_testing()\nadd_test(NAME "a+b" COMMAND \${CMAKE_COMMAND} -E true)\nadd_test(NAME "aaab" COMMAND \${CMAKE_COMMAND} -E false)\nadd_test(NAME skip COMMAND \${CMAKE_COMMAND} -E false)\nset_tests_properties(skip PROPERTIES SKIP_RETURN_CODE 1)\nadd_test(NAME "a&b" COMMAND \${CMAKE_COMMAND} -E true)\n`);
+  const built=spawnSync('cmake',['-S',f.root,'-B',f.dir],{encoding:'utf8'});assert.equal(built.status,0,built.stderr);
+  const plan=ctest_plan(f.root,config_of({ctestBuildDirectory:'isolated'}));const r=await run_process(plan.exe,[...plan.args,'--show-only=json-v1'],plan.dir,10000,token());assert.deepEqual(ctest_names(r),['a+b','aaab','skip','a&b']);
+  for(const [name,expected] of [['a+b','passed'],['aaab','failed'],['skip','skipped'],['a&b','passed']]){
+    const report=path.join(f.root,'report.xml');const r=await run_process(plan.exe,[...plan.args,'-R',exact_regex(name),'--no-tests=error','--output-junit',report],plan.dir,10000,token());assert.equal(r.kind,'exit');assert.equal(r.code===0,expected!=='failed');assert.equal(ctest_status(fs.readFileSync(report,'utf8'),name),expected);fs.unlinkSync(report);
+  }
+});
