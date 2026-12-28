@@ -1,0 +1,252 @@
+include "../lib/vector_geometry.hult";
+include "../lib/vector_geometry.hult";
+include "../lib/matrix_camera.hult";
+include "../lib/math.hult";
+
+bool verify_vec2() {
+  vec2 a = vec2(3, 4);
+  vec2 x = vec2(1, 0);
+  vec2 y = vec2(0, 1);
+  vec2 incident = vec2(1, -1);
+  if (vector_length_squared(a) != 25 || vector_length(a) != 5)
+    return false;
+  if (vector_distance(a, vec2(3, 0)) != 4)
+    return false;
+  if (!all(abs(vector_normalize(a) - vec2(0.6, 0.8)) < 0.000002))
+    return false;
+  if (!all(vector_reflect(incident, y) == vec2(1, 1)))
+    return false;
+  if (!all(vector_refract(y * (f32)-1, y, (f32)0.5) == y * (f32)-1))
+    return false;
+  if (!all(vector_refract(x, y, (f32)2) == vec2(0)))
+    return false;
+  if (!all(vector_refract(x, y, (f32)1) == x))
+    return false;
+  if (!all(vector_lerp(vec2(2), vec2(4), (f32)2) == vec2(6)))
+    return false;
+  if (!all(vector_lerp(vec2(0), vec2(8), vec2(0, 0.5)) == vec2(0, 4)))
+    return false;
+  vec2 zero = vector_normalize(vec2(0));
+  if (!all(zero != zero))
+    return false;
+  if (!all(vector_reflect(incident, y) == reflect(incident, y)))
+    return false;
+  if (!all(vector_refract(x, y, (f32)0.5) == refract(x, y, (f32)0.5)))
+    return false;
+
+  return true;
+}
+
+bool verify_vec3() {
+  vec3 a = vec3(3, 4, 0);
+  vec3 x = vec3(1, 0, 0);
+  vec3 y = vec3(0, 1, 0);
+  vec3 incident = vec3(1, -1, 0);
+  if (vector_length_squared(a) != 25 || vector_length(a) != 5)
+    return false;
+  if (vector_distance(a, vec3(3, 0, 0)) != 4)
+    return false;
+  if (!all(abs(vector_normalize(a) - vec3(0.6, 0.8, 0)) < 0.000002))
+    return false;
+  if (!all(vector_reflect(incident, y) == vec3(1, 1, 0)))
+    return false;
+  if (!all(vector_refract(y * (f32)-1, y, (f32)0.5) == y * (f32)-1))
+    return false;
+  if (!all(vector_refract(x, y, (f32)2) == vec3(0)))
+    return false;
+  if (!all(vector_refract(x, y, (f32)1) == x))
+    return false;
+  if (!all(vector_lerp(vec3(2), vec3(4), (f32)2) == vec3(6)))
+    return false;
+  if (!all(vector_lerp(vec3(0), vec3(8), vec3(0, 0.5, 1)) == vec3(0, 4, 8)))
+    return false;
+  vec3 zero = vector_normalize(vec3(0));
+  if (!all(zero != zero))
+    return false;
+  if (!all(vector_reflect(incident, y) == reflect(incident, y)))
+    return false;
+  if (!all(vector_refract(x, y, (f32)0.5) == refract(x, y, (f32)0.5)))
+    return false;
+
+  if (!all(vector_cross(x, y) == vec3(0, 0, 1)))
+    return false;
+  if (!all(vector_cross(vec3(1, 2, 3), vec3(4, 5, 6)) == vec3(-3, 6, -3)))
+    return false;
+
+  return true;
+}
+
+bool verify_vec4() {
+  vec4 a = vec4(3, 4, 0, 0);
+  vec4 x = vec4(1, 0, 0, 0);
+  vec4 y = vec4(0, 1, 0, 0);
+  vec4 incident = vec4(1, -1, 0, 0);
+  if (vector_length_squared(a) != 25 || vector_length(a) != 5)
+    return false;
+  if (vector_distance(a, vec4(3, 0, 0, 0)) != 4)
+    return false;
+  if (!all(abs(vector_normalize(a) - vec4(0.6, 0.8, 0, 0)) < 0.000002))
+    return false;
+  if (!all(vector_reflect(incident, y) == vec4(1, 1, 0, 0)))
+    return false;
+  if (!all(vector_refract(y * (f32)-1, y, (f32)0.5) == y * (f32)-1))
+    return false;
+  if (!all(vector_refract(x, y, (f32)2) == vec4(0)))
+    return false;
+  if (!all(vector_refract(x, y, (f32)1) == x))
+    return false;
+  if (!all(vector_lerp(vec4(2), vec4(4), (f32)2) == vec4(6)))
+    return false;
+  if (!all(vector_lerp(vec4(0), vec4(8), vec4(0, 0.5, 1, 1)) == vec4(0, 4, 8, 8)))
+    return false;
+  vec4 zero = vector_normalize(vec4(0));
+  if (!all(zero != zero))
+    return false;
+  if (!all(vector_reflect(incident, y) == reflect(incident, y)))
+    return false;
+  if (!all(vector_refract(x, y, (f32)0.5) == refract(x, y, (f32)0.5)))
+    return false;
+
+  return true;
+}
+
+bool verify_dvec2() {
+  dvec2 a = dvec2(3, 4);
+  dvec2 x = dvec2(1, 0);
+  dvec2 y = dvec2(0, 1);
+  dvec2 incident = dvec2(1, -1);
+  if (vector_length_squared(a) != 25 || vector_length(a) != 5)
+    return false;
+  if (vector_distance(a, dvec2(3, 0)) != 4)
+    return false;
+  if (!all(abs(vector_normalize(a) - dvec2(0.6, 0.8)) < 0.000000000002))
+    return false;
+  if (!all(vector_reflect(incident, y) == dvec2(1, 1)))
+    return false;
+  if (!all(vector_refract(y * (f64)-1, y, (f64)0.5) == y * (f64)-1))
+    return false;
+  if (!all(vector_refract(x, y, (f64)2) == dvec2(0)))
+    return false;
+  if (!all(vector_refract(x, y, (f64)1) == x))
+    return false;
+  if (!all(vector_lerp(dvec2(2), dvec2(4), (f64)2) == dvec2(6)))
+    return false;
+  if (!all(vector_lerp(dvec2(0), dvec2(8), dvec2(0, 0.5)) == dvec2(0, 4)))
+    return false;
+  dvec2 zero = vector_normalize(dvec2(0));
+  if (!all(zero != zero))
+    return false;
+  if (!all(vector_reflect(incident, y) == reflect(incident, y)))
+    return false;
+  if (!all(vector_refract(x, y, (f64)0.5) == refract(x, y, (f64)0.5)))
+    return false;
+
+  return true;
+}
+
+bool verify_dvec3() {
+  dvec3 a = dvec3(3, 4, 0);
+  dvec3 x = dvec3(1, 0, 0);
+  dvec3 y = dvec3(0, 1, 0);
+  dvec3 incident = dvec3(1, -1, 0);
+  if (vector_length_squared(a) != 25 || vector_length(a) != 5)
+    return false;
+  if (vector_distance(a, dvec3(3, 0, 0)) != 4)
+    return false;
+  if (!all(abs(vector_normalize(a) - dvec3(0.6, 0.8, 0)) < 0.000000000002))
+    return false;
+  if (!all(vector_reflect(incident, y) == dvec3(1, 1, 0)))
+    return false;
+  if (!all(vector_refract(y * (f64)-1, y, (f64)0.5) == y * (f64)-1))
+    return false;
+  if (!all(vector_refract(x, y, (f64)2) == dvec3(0)))
+    return false;
+  if (!all(vector_refract(x, y, (f64)1) == x))
+    return false;
+  if (!all(vector_lerp(dvec3(2), dvec3(4), (f64)2) == dvec3(6)))
+    return false;
+  if (!all(vector_lerp(dvec3(0), dvec3(8), dvec3(0, 0.5, 1)) == dvec3(0, 4, 8)))
+    return false;
+  dvec3 zero = vector_normalize(dvec3(0));
+  if (!all(zero != zero))
+    return false;
+  if (!all(vector_reflect(incident, y) == reflect(incident, y)))
+    return false;
+  if (!all(vector_refract(x, y, (f64)0.5) == refract(x, y, (f64)0.5)))
+    return false;
+
+  if (!all(vector_cross(x, y) == dvec3(0, 0, 1)))
+    return false;
+  if (!all(vector_cross(dvec3(1, 2, 3), dvec3(4, 5, 6)) == dvec3(-3, 6, -3)))
+    return false;
+
+  return true;
+}
+
+bool verify_dvec4() {
+  dvec4 a = dvec4(3, 4, 0, 0);
+  dvec4 x = dvec4(1, 0, 0, 0);
+  dvec4 y = dvec4(0, 1, 0, 0);
+  dvec4 incident = dvec4(1, -1, 0, 0);
+  if (vector_length_squared(a) != 25 || vector_length(a) != 5)
+    return false;
+  if (vector_distance(a, dvec4(3, 0, 0, 0)) != 4)
+    return false;
+  if (!all(abs(vector_normalize(a) - dvec4(0.6, 0.8, 0, 0)) < 0.000000000002))
+    return false;
+  if (!all(vector_reflect(incident, y) == dvec4(1, 1, 0, 0)))
+    return false;
+  if (!all(vector_refract(y * (f64)-1, y, (f64)0.5) == y * (f64)-1))
+    return false;
+  if (!all(vector_refract(x, y, (f64)2) == dvec4(0)))
+    return false;
+  if (!all(vector_refract(x, y, (f64)1) == x))
+    return false;
+  if (!all(vector_lerp(dvec4(2), dvec4(4), (f64)2) == dvec4(6)))
+    return false;
+  if (!all(vector_lerp(dvec4(0), dvec4(8), dvec4(0, 0.5, 1, 1)) == dvec4(0, 4, 8, 8)))
+    return false;
+  dvec4 zero = vector_normalize(dvec4(0));
+  if (!all(zero != zero))
+    return false;
+  if (!all(vector_reflect(incident, y) == reflect(incident, y)))
+    return false;
+  if (!all(vector_refract(x, y, (f64)0.5) == refract(x, y, (f64)0.5)))
+    return false;
+
+  return true;
+}
+
+bool verify() {
+  return verify_vec2() && verify_vec3() && verify_vec4() &&
+    verify_dvec2() && verify_dvec3() && verify_dvec4();
+}
+const VERIFIED = verify();
+
+global i32 calls = 0;
+vec3 first() {
+  calls = calls * 10 + 1;
+  return vec3(0);
+}
+vec3 second() {
+  calls = calls * 10 + 2;
+  return vec3(8);
+}
+f32 factor() {
+  calls = calls * 10 + 3;
+  return 0.5;
+}
+
+i64 main() {
+  if (!VERIFIED || !verify())
+    return 1;
+  vec3 v = vector_lerp(first(), second(), factor());
+  if (calls != 123 || !all(v == vec3(4)))
+    return 2;
+  // Legacy wide-SIMD geometry must still resolve with the header loaded
+  simd f32[8] wide = {1,1,1,1,1,1,1,1};
+  if (length_squared(wide) != 8 || dot(wide, wide) != 8)
+    return 3;
+  print(42);
+  return 0;
+}

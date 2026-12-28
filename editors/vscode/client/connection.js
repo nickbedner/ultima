@@ -17,7 +17,7 @@ class Connection {
       if (this.dead) return;
       try { decoder.push(chunk); } catch (e) { this.fail(e); }
     });
-    this.child.stderr.on('data', chunk => this.log(String(chunk).trimEnd()));
+    this.child.stderr.on('data', chunk => {if(!this.dead)this.log(String(chunk).trimEnd());});
     for (const stream of [this.child.stdin, this.child.stdout, this.child.stderr]) stream.on('error', e => this.fail(e));
     this.child.on('error', e => this.fail(e));
     this.child.on('close', (code, signal) => this.fail(new Error(`Language server exited (${code ?? signal})`)));
@@ -74,7 +74,7 @@ class Connection {
     if (this.dead) return;
     this.dead = true;
     for (const finish of this.pending.values()) finish(error);
-    this.child.stdin.destroy(); this.child.kill();
+    this.child.stdin.destroy(); this.child.kill('SIGKILL');
     if (!this.stopping) this.onFailure(error);
   }
   async stop() {

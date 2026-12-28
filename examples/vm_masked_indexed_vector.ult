@@ -1,3 +1,5 @@
+include "../lib/vector_aliases.hult";
+
 extern usize memory_page_size();
 extern void* memory_reserve(usize size);
 extern i32 memory_commit(void* address,usize size);

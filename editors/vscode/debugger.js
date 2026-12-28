@@ -3,7 +3,8 @@
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const {run_process}=require('./process-runner');
+const {lifetimeFor,withToolProgress,linkedToken}=require('./lifetime');
 const { find_compiler } = require('./diagnostics');
 const { managedCompiler } = require('./toolchain');
 
@@ -113,26 +114,19 @@ function make_plan(config, { root, active, platform, compiler, builder }) {
   return { adapter, native, build: true, builder, driverArgs, sources, root };
 }
 
-function run_build(plan, output) {
-  return new Promise((resolve, reject) => {
-    // Direct process invocation, never a shell command. Stream output instead
-    // of buffering arbitrarily large compiler diagnostics.
-    const child = spawn(plan.builder, plan.driverArgs, { cwd: plan.root, windowsHide: true, shell: false });
-    child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
-    child.stdout.on('data', data => output.append(data));
-    child.stderr.on('data', data => output.append(data));
-    child.once('error', reject);
-    child.once('close', (code, signal) => {
-      if (code === 0) resolve();
-      else reject(new Error(`UltimaBuild failed (${signal || `exit ${code}`}). See Output > Ultima Debug.`));
-    });
+async function run_build(plan, output, token) {
+  const result = await run_process(plan.builder,plan.driverArgs,plan.root,600000,token,undefined,{
+    outputLimit:2*1024*1024,onOutput:text=>output.append(text)
   });
+  if(result.kind==='exit'&&result.code===0)return;
+  throw Error(`UltimaBuild failed (${result.kind==='exit'?'exit '+result.code:result.kind==='canceled'||result.kind==='timeout'?result.kind:result.error||result.kind}). See Output > Ultima Debug.`);
 }
 
 function create_debugger(vscode, context, dependencies = {}) {
   const platform = dependencies.platform ?? process.platform;
   const execute = dependencies.run_build ?? run_build;
   const output = vscode.window.createOutputChannel('Ultima Debug');
+  const lifetime=lifetimeFor(context);
   let building = false;
   const active_file = () => {
     const doc = vscode.window.activeTextEditor?.document;
@@ -142,7 +136,7 @@ function create_debugger(vscode, context, dependencies = {}) {
   const provider = {
     async resolveDebugConfiguration(folder, config, token) {
       try {
-        if (token?.isCancellationRequested) return undefined;
+        if (token?.isCancellationRequested || lifetime.token.isCancellationRequested) return undefined;
         if (vscode.workspace.isTrusted === false) throw new Error('Trust this workspace before building or debugging native code.');
         if (!config.type) config = { ...initial(), ...config };
         if (config.type !== 'ultima' || config.request !== 'launch') throw new Error('Ultima supports launch configurations only.');
@@ -168,15 +162,20 @@ function create_debugger(vscode, context, dependencies = {}) {
           building = true;
           try {
             if (!await vscode.workspace.saveAll(false)) throw new Error('Save failed; debug build canceled.');
-            if (token?.isCancellationRequested) return undefined;
+            if (token?.isCancellationRequested || lifetime.token.isCancellationRequested) return undefined;
             for (const source of plan.sources) if (!file_exists(source)) throw new Error(`Source file not found: ${source}`);
             await fsp.mkdir(path.dirname(plan.native.program), { recursive: true });
             output.clear(); output.show(true);
             output.appendLine(`Building ${plan.native.program}`);
-            // Wait for all worker processes. Killing only the driver would
-            // leave compiler/linker descendants running on some platforms.
-            await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification,
-              title: 'Building Ultima debug executable', cancellable: false }, () => execute(plan, output));
+            if (token?.isCancellationRequested || lifetime.token.isCancellationRequested) return undefined;
+            await lifetime.run(token,outer=>withToolProgress(vscode,context,{ location: vscode.ProgressLocation.Notification,
+              title: 'Building Ultima debug executable', cancellable: true }, (_progress,uiToken)=>{
+                const linked=linkedToken(outer,uiToken);
+                return Promise.resolve().then(()=>{
+                  if(linked.token.isCancellationRequested)throw Error('Debug build canceled.');
+                  return execute(plan,output,linked.token);
+                }).then(()=>{if(linked.token.isCancellationRequested)throw Error('Debug build canceled.');}).finally(()=>linked.dispose());
+              }));
             if (!file_exists(plan.native.program)) throw new Error('Build did not produce the debug executable.');
             if (platform === 'win32' && !file_exists(path.join(path.dirname(plan.native.program), path.parse(plan.native.program).name + '.pdb')))
               throw new Error('Build did not produce the matching PDB.');
@@ -184,19 +183,22 @@ function create_debugger(vscode, context, dependencies = {}) {
         } else if (!plan.native.preLaunchTask && !file_exists(plan.native.program)) {
           throw new Error(`Debug executable not found: ${plan.native.program}`);
         }
-        if (token?.isCancellationRequested) return undefined;
+        if (token?.isCancellationRequested || lifetime.token.isCancellationRequested) return undefined;
         // VS Code permits a provider to return a different debug type. Native
         // adapters own breakpoints, stepping, memory/register views and DAP.
         return plan.native;
       } catch (error) {
-        output.appendLine(error.message);
-        vscode.window.showErrorMessage(error.message);
+        if (!lifetime.token.isCancellationRequested && !token?.isCancellationRequested) {
+          output.appendLine(error.message);
+          vscode.window.showErrorMessage(error.message);
+        }
         return undefined;
       }
     }
   };
   context.subscriptions.push(output, vscode.debug.registerDebugConfigurationProvider('ultima', provider),
     vscode.commands.registerCommand('ultima.debugCurrentFile', async () => {
+      if (lifetime.token.isCancellationRequested) return;
       const file = active_file();
       if (!file || path.extname(file) !== '.ult') {
         vscode.window.showErrorMessage('Open a saved .ult translation unit to debug it.'); return;

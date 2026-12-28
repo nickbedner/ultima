@@ -1,3 +1,5 @@
+include "../../lib/vector_aliases.hult";
+
 struct Motion alias Motion {vec3 pos; dvec2 uv; i32 code;}
 struct Transform alias Transform {Motion local; struct Motion previous; bool dirty;}
 struct Entity alias Entity {Transform transform; ivec4 ids; u32 flags;}

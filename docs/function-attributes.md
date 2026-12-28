@@ -57,6 +57,28 @@ This is not a purity, inlining, or compile-time evaluation guarantee.
 Plain `void` functions and external declarations cannot use `@expression`.
 The attribute can be combined with `@nodiscard` in either order.
 
+A struct or SIMD value can also be returned directly using a braced
+initializer. In an expression body, the initializer is the final expression
+and must end with a semicolon to distinguish it from a nested statement block:
+
+```ult
+struct Point alias Point {
+  f32 x, y;
+
+  Point operator +(Point rhs) @expression {
+    {x + rhs.x, y + rhs.y};
+  }
+}
+
+Point origin() {
+  return {.x = 0, .y = 0};
+}
+```
+
+The declared result type supplies the initializer context. Normal field and
+lane checks apply, including written-order designated field initialization.
+There is no new receiver convention or operator dispatch mechanism.
+
 ## CPU specialization
 
 `@cpu` applies to function definitions only and overrides inherited native

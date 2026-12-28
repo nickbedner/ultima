@@ -14,7 +14,16 @@ global value data = {1065353216};
 
 Without an alias, use `union value` as the type. Union and struct tags share the aggregate name namespace but explicit tag spellings must match the kind of the declaration.
 
-An initializer must contain exactly one value, for the first declared member. The remainder of the union is initialized to zero. For now the first member must be a scalar or pointer; subsequent members may also be structs, unions, and fixed-length arrays. Array member bounds must be positive integer literals. Array members can be indexed, queried for layout, and borrowed by functions; whole-array field assignments and copies are not yet supported. Union methods and member constants are not supported yet.
+An initializer must contain exactly one value. A positional initializer selects the first member; a designated initializer selects a named member. Storage outside the selected member is initialized to zero (padding within a selected aggregate is not specified).
+
+```c
+value data = {.real = 1.0};
+value bytes = {.bytes = {[2] = 42}};
+```
+
+Automatic storage and returned values support all existing member types. Static storage (`global`, `persist`, and thread-local storage) supports a non-first numeric scalar when the first member also has numeric scalar storage, or a raw pointer when the first member is a raw pointer. Other non-first static selections are rejected rather than silently changing the ABI. The selected expression is evaluated once. The existing positional initializer behavior is unchanged.
+
+For now the first member must be a scalar or pointer; subsequent members may also be structs, unions, and fixed-length arrays. Array member bounds must be positive integer literals. Array members can be indexed, queried for layout, and borrowed by functions; whole-array field assignments and copies are not yet supported. Union methods and member constants are not supported yet.
 
 Member access and assignment use the ordinary dot and arrow operators. All members share storage, so writing one can change the representation read through another. The compiler does not track an active member, add a discriminant, or perform runtime membership checks. The programmer is responsible for valid interpretations of bits (especially pointers and booleans), and byte order is target-dependent.
 

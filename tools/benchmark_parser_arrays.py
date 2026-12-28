@@ -49,7 +49,7 @@ def main():
                     'total_ms': statistics.median(p['total_ms'] for p in values),
                     'parse_ms': statistics.median(p['stages']['parse']['ms'] for p in values),
                     'arenas': {k: v for k, v in values[-1]['arenas'].items()
-                               if k in ('parser_arrays', 'parser_builders')},
+                               if k in ('parser_arrays', 'parser_builders', 'parser_metadata')},
                     'samples': values})
     if args.json:
         print(json.dumps(results, indent=2))

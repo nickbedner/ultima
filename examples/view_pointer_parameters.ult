@@ -1,13 +1,15 @@
+include "../lib/vector_aliases.hult";
+
 struct P alias P{vec3 p;i32 n;}
 struct T alias T{vec3 p;} struct E alias E{T t;i32 n;}
-bool bind_ints(view i32[]* v,i32[4] a){return layout_bind(v,a,size(a),4);}
+bool bind_ints(view i32[]* v,i32[4] a){return layout_bind(v,a,size(i32[4]),4);}
 bool unbind(view i32[]* v){return layout_bind(v,null,0,0);}
 bool forward(view i32[]* v,i32[4] a){return bind_ints(v,a);}
 bool fail_bind(view i32[]* v,i32[4] a){return layout_bind(v,a,1,4);}
 void trim(view i32[]* v){v->length=2;}
 void bump(view i32[]* v){view i32[] local=*v;local[0]+=1;}
 void clear_descriptor(view i32[]* v){view i32[] empty;*v=empty;}
-bool bind_aos(view P[]* v,P[5] a){return layout_bind(v,a,size(a),5);}
+bool bind_aos(view P[]* v,P[5] a){return layout_bind(v,a,size(P[5]),5);}
 bool bind_soa(view soa P[]* v,void* p,usize n){return layout_bind(v,p,n,5);}
 bool bind_blocked(view aosoa(4) P[]* v,void* p,usize n){return layout_bind(v,p,n,5);}
 bool bind_nested(view aosoa_components(4) E[]* v,void* p,usize n){return layout_bind(v,p,n,5);}

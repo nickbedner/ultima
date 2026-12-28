@@ -10,6 +10,6 @@ if(NOT "${result}" STREQUAL "0")
   message(FATAL_ERROR "Disassembly failed: ${err}")
 endif()
 # AT&T or Intel disassembly: an add with a memory operand and immediate 13.
-if(NOT code MATCHES "add[^\n]*(\(|\[)" OR NOT code MATCHES "mov[^\n]*(\(|\[)" OR NOT code MATCHES "add[^\n]*(0xd|[$]13|, *13)")
+if(NOT code MATCHES "add[^\n]*(\\(|\\[)" OR NOT code MATCHES "mov[^\n]*(\\(|\\[)" OR NOT code MATCHES "add[^\n]*(0xd|[$]13|, *13)")
   message(FATAL_ERROR "Expected direct memory instructions: ${code}")
 endif()

@@ -1,3 +1,5 @@
+include "../../lib/vector_aliases.hult";
+
 global i32 calls = 0;
 ivec4 get_values(){calls=calls*10+1;return ivec4(10,20,30,40);}
 mask[4] get_mask(){calls=calls*10+2;mask[4] m={false,true,false,true};return m;}

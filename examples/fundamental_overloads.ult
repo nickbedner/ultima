@@ -1,3 +1,5 @@
+include "../lib/vector_aliases.hult";
+
 alias simd f32[2] V2;
 f32 dot(V2 a, V2 b) @expression { a.x*b.x+a.y*b.y; }
 f32 dot(vec3 a, vec3 b) @expression { a.x*b.x+a.y*b.y+a.z*b.z; }

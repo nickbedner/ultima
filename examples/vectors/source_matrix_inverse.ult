@@ -1,0 +1,63 @@
+// Source-library counterpart of matrix_inverse.ult; legacy fixture retained during migration
+include "../../lib/math.hult";
+
+// Test-local factories for the original column-ordered inputs
+mat3 fixture_mat3_elements(f32 e0, f32 e1, f32 e2, f32 e3, f32 e4, f32 e5, f32 e6, f32 e7, f32 e8) {
+  return {{vec3(e0, e1, e2), vec3(e3, e4, e5), vec3(e6, e7, e8)}};
+}
+
+mat2 fixture_mat2_elements(f32 e0, f32 e1, f32 e2, f32 e3) {
+  return {{vec2(e0, e1), vec2(e2, e3)}};
+}
+
+mat4 fixture_mat4_elements(f32 e0, f32 e1, f32 e2, f32 e3, f32 e4, f32 e5, f32 e6, f32 e7, f32 e8, f32 e9, f32 e10, f32 e11, f32 e12, f32 e13, f32 e14, f32 e15) {
+  return {{vec4(e0, e1, e2, e3), vec4(e4, e5, e6, e7), vec4(e8, e9, e10, e11), vec4(e12, e13, e14, e15)}};
+}
+
+mat4 fixture_mat4_columns(vec4 c0, vec4 c1, vec4 c2, vec4 c3) {
+  return {{c0, c1, c2, c3}};
+}
+
+
+global i32 calls = 0;
+mat3 make_inverse_input() { calls += 1; return fixture_mat3_elements(1, 2, 3, 0, 1, 4, 0, 0, 1); }
+bool verify_inverse() {
+  mat2 a = fixture_mat2_elements(1, 2, 3, 4);
+  mat2 ai = inverse(a);
+  if (ai[0][0] != -2.0 || ai[0][1] != 1.0 || ai[1][0] != 1.5 || ai[1][1] != -0.5) return false;
+  dmat2 ad = inverse(dmatrix2_from(a));
+  if (ad[1][0] != 1.5) return false;
+  mat3 b = fixture_mat3_elements(1, 2, 3, 0, 1, 4, 0, 0, 1);
+  mat3 bi = inverse(b);
+  if (bi[0][1] != -2.0 || bi[0][2] != 5.0 || bi[1][2] != -4.0) return false;
+  mat3 id = b*bi;
+  dmat3 id64 = dmatrix3_from(b)*inverse(dmatrix3_from(b));
+  for (i32 c=0;c<3;c++) { for (i32 r=0;r<3;r++) {
+    if (c==r) { if (id[c][r]!=1.0 || id64[c][r]!=1.0) return false; }
+    else { if (id[c][r]!=0.0 || id64[c][r]!=0.0) return false; }
+  } }
+  mat4 m = fixture_mat4_elements(1, 0, 4, 3, 2, 2, 1, 0, 3, 1, 0, 1, 4, 3, 2, 1);
+  mat4 mi = inverse(m);
+  mat4 left = m*mi;
+  mat4 right = mi*m;
+  dmat4 dd = inverse(dmatrix4_from(m))*dmatrix4_from(m);
+  for (i32 c=0;c<4;c++) { for (i32 r=0;r<4;r++) {
+    if (c==r) { if (left[c][r]!=1.0 || right[c][r]!=1.0 || dd[c][r]!=1.0) return false; }
+    else { if (left[c][r]!=0.0 || right[c][r]!=0.0 || dd[c][r]!=0.0) return false; }
+  } }
+  mat4 translation = fixture_mat4_columns(vec4(1,0,0,0), vec4(0,1,0,0), vec4(0,0,1,0), vec4(10,20,30,1));
+  vec4 local = inverse(translation)*vec4(11,22,33,1);
+  if (local.x!=1.0 || local.y!=2.0 || local.z!=3.0 || local.w!=1.0) return false;
+  if (inverse(inverse(matrix3_diagonal(2)))[1][1]!=2.0) return false;
+  f32 invalid = inverse(matrix2_diagonal(0))[0][0];
+  if (invalid == invalid) return false;
+  return true;
+}
+const VERIFIED = verify_inverse();
+const mat4 INV = inverse(matrix4_diagonal(2));
+i64 main() {
+  if (!VERIFIED || !verify_inverse() || INV[1][1]!=0.5) return 1;
+  if (inverse(make_inverse_input())[0][2]!=5.0 || calls!=1) return 2;
+  print(42);
+  return 0;
+}

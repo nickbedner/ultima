@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
+const {lifetimeFor}=require('./lifetime');
 
 const { parse_json_diagnostics, find_compiler } = require('./diagnostics');
 const { toDiagnostic, registerFixes } = require('./client/compiler-diagnostics');
@@ -12,6 +13,7 @@ const { managedCompiler } = require('./toolchain');
 function create_checker(vscode, context, bridge) {
   const collection = vscode.languages.createDiagnosticCollection('ultima');
   const output = vscode.window.createOutputChannel('Ultima');
+  const lifetime = lifetimeFor(context);
   const states = new Map();
   let missing_compiler_reported = false;
   let disposed = false;
@@ -35,7 +37,7 @@ function create_checker(vscode, context, bridge) {
       state.timer = null;
     }
     if (state.process) {
-      state.process.kill();
+      try { state.process.kill('SIGKILL'); } catch { /* Already exited. */ }
       state.process = null;
     }
   }
@@ -53,7 +55,7 @@ function create_checker(vscode, context, bridge) {
   }
 
   async function check(document, generation, state, manual) {
-    if (vscode.workspace.isTrusted === false) return;
+    if (disposed || generation !== state.generation || vscode.workspace.isTrusted === false) return;
     const source = document.getText();
     const compiler = compiler_for(document);
     if (!compiler) {
@@ -89,7 +91,7 @@ function create_checker(vscode, context, bridge) {
           if (manual) vscode.window.showInformationMessage(diagnostics.length ? `Ultima found ${diagnostics.length} issue(s).` : 'Ultima check passed.');
           return;
         }
-      } catch (error) { output.appendLine(`Native diagnostics unavailable: ${error.message}`); }
+      } catch (error) { if (active()) output.appendLine(`Native diagnostics unavailable: ${error.message}`); }
       finally { if (state.abort === controller) state.abort = null; }
       if (!active()) return;
     }
@@ -110,6 +112,7 @@ function create_checker(vscode, context, bridge) {
           cwd: temp_dir,
           windowsHide: true,
           timeout: 15000,
+          killSignal: 'SIGKILL',
           maxBuffer: 8 * 1024 * 1024
         }, (error, stdout, stderr) => {
           if (state.process === child)
@@ -192,14 +195,14 @@ function create_checker(vscode, context, bridge) {
         try {
           await fs.rm(temp_dir, { recursive: true, force: true });
         } catch (error) {
-          output.appendLine(`Unable to remove Ultima temporary check file: ${error.message}`);
+          if (!disposed) output.appendLine(`Unable to remove Ultima temporary check file: ${error.message}`);
         }
       }
     }
   }
 
   function schedule(document, manual = false) {
-    if (!document || document.languageId !== 'ultima')
+    if (disposed || lifetime.token.isCancellationRequested || !document || document.languageId !== 'ultima')
       return;
 
     const state = state_for(document);
@@ -219,7 +222,7 @@ function create_checker(vscode, context, bridge) {
     const debounce_ms = manual ? 0 : Math.max(0, Math.min(5000, config.get('debounceMs', 350)));
     state.timer = setTimeout(() => {
       state.timer = null;
-      void check(document, generation, state, manual);
+      void lifetime.track(check(document, generation, state, manual));
     }, debounce_ms);
   }
 
@@ -274,14 +277,14 @@ function create_checker(vscode, context, bridge) {
   for (const document of vscode.workspace.textDocuments)
     schedule(document);
 
-  context.subscriptions.push({
-    dispose() {
-      disposed = true;
-      for (const state of states.values())
-        cancel(state);
-      states.clear();
-    }
-  });
+  function shutdown() {
+    if (disposed) return;
+    disposed = true;
+    for (const state of states.values()) cancel(state);
+    states.clear();
+  }
+  const shutdownSubscription = lifetime.token.onCancellationRequested(shutdown);
+  context.subscriptions.push({dispose(){shutdownSubscription.dispose();shutdown();}});
   return () => { for (const document of vscode.workspace.textDocuments) schedule(document); };
 }
 

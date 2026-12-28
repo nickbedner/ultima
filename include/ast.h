@@ -4,7 +4,7 @@
 #include "type.h"
 #include "diagnostic.h"
 #include "ultima_base.h"
-#include "compiler_member_index.h"
+#include "compiler_member_index_types.h"
 
 // Resolved multi-lane selection, not an addressable struct field. Ordinary
 // field ordinals are one-based and bounded by the signed field count.
@@ -46,15 +46,7 @@ enum VectorReduction {
   VECTOR_REDUCE_MAX,
   VECTOR_REDUCE_ANY,
   VECTOR_REDUCE_ALL,
-  VECTOR_REDUCE_DOT,
-  VECTOR_LENGTH_SQUARED,
-  VECTOR_LENGTH,
-  VECTOR_DISTANCE,
-  VECTOR_NORMALIZE,
-  VECTOR_CROSS,
-  VECTOR_REFLECT,
-  VECTOR_REFRACT,
-  VECTOR_LERP
+  VECTOR_REDUCE_DOT
 };
 
 enum MathIntrinsic {
@@ -240,40 +232,6 @@ struct StructDef {
   struct SemanticNameIndex* method_index; // Analysis-local; rebuilt for each analysis.
 };
 
-// Native matrix tags are synthesized by the parser and cannot be spelled by
-// user code. All columns have the same native SIMD type and allocation size.
-enum MatrixConstruction {
-  MATRIX_CONSTRUCT_NONE = 0,
-  MATRIX_CONSTRUCT_COMPONENTS = 1,
-  MATRIX_CONSTRUCT_TRANSLATE,
-  MATRIX_CONSTRUCT_SCALE,
-  MATRIX_CONSTRUCT_ROTATE_X,
-  MATRIX_CONSTRUCT_ROTATE_Y,
-  MATRIX_CONSTRUCT_ROTATE_Z,
-  MATRIX_CONSTRUCT_ROTATE,
-  MATRIX_CONSTRUCT_LOOK_AT_RH,
-  MATRIX_CONSTRUCT_LOOK_AT_LH,
-  MATRIX_CONSTRUCT_PERSPECTIVE_RH_ZO,
-  MATRIX_CONSTRUCT_PERSPECTIVE_LH_ZO,
-  MATRIX_CONSTRUCT_PERSPECTIVE_RH_NO,
-  MATRIX_CONSTRUCT_PERSPECTIVE_LH_NO,
-  MATRIX_CONSTRUCT_PERSPECTIVE_RH_ZO_REVERSED,
-  MATRIX_CONSTRUCT_PERSPECTIVE_LH_ZO_REVERSED,
-  MATRIX_CONSTRUCT_PERSPECTIVE_RH_ZO_REVERSED_INFINITE,
-  MATRIX_CONSTRUCT_PERSPECTIVE_LH_ZO_REVERSED_INFINITE
-};
-
-static inline b8 matrix_is_perspective(enum MatrixConstruction kind) {
-  return kind >= MATRIX_CONSTRUCT_PERSPECTIVE_RH_ZO && kind <= MATRIX_CONSTRUCT_PERSPECTIVE_LH_ZO_REVERSED_INFINITE;
-}
-
-
-static inline b8 struct_is_native_matrix(const struct StructDef* def) {
-  return def && def->name && def->name[0] == '$' &&
-    (strncmp(def->name + 1, "mat", 3) == 0 || strncmp(def->name + 1, "dmat", 4) == 0) &&
-    def->field_count >= 2 && def->field_count <= 4;
-}
-
 // Native non-owning contiguous views are private, typed descriptors.
 static inline b8 struct_is_native_view(const struct StructDef* def) {
   return def && def->name && strncmp(def->name, "$view_", 6) == 0;
@@ -309,7 +267,7 @@ static inline b8 struct_is_any_view(const struct StructDef* def) {
   return struct_is_native_view(def) || struct_is_split_view(def);
 }
 
-// SoA storage tags are unspellable in source, like native matrix tags.
+// SoA storage tags are unspellable in source.
 static inline b8 struct_is_native_soa(const struct StructDef* def) {
   return def && def->name && strncmp(def->name, "$soa_", 5) == 0;
 }
@@ -495,6 +453,18 @@ struct AstAssembly {
 };
 
 // Each selector interval retains its expressions for semantic re-analysis.
+struct AstDesignator {
+  char* name;
+  unsigned ordinal; // One-based logical field or array index, resolved by semantics.
+  struct Ast* index; // Array index expression. Both index and name null denote a positional selector.
+  struct AstDesignator* next; // Optional continuation into an inline subobject.
+};
+
+static inline b8 designators_have_chain(const struct AstDesignator* d, int count) {
+  if (d) for (int i = 0; i < count; i++) if (d[i].next) return TRUE;
+  return FALSE;
+}
+
 struct AstSwitchLabel {
   struct Ast* expression;
   struct Ast* upper; // NULL for a singleton.
@@ -518,8 +488,6 @@ struct Ast {
   b8 persistent_storage;
   b8 thread_local_storage;
   b8 integer_negative;
-  // RHS of a matrix *= matrix update (otherwise scaling).
-  b8 matrix_update_operand : 1;
   b8 uninitialized_storage : 1; // Explicitly omit automatic storage initialization.
 
   union {
@@ -560,7 +528,6 @@ struct Ast {
       b8 arrow_deref;
       b8 explicit_deref;
       enum TypeKind value_source; // Nonzero for indexing a non-addressable vector value.
-      const char* matrix_source; // Nominal type for indexing a non-addressable native matrix.
       const char* soa_source; // Split record selection; no contiguous address.
     } index;
 
@@ -616,6 +583,7 @@ struct Ast {
       int count;
       const char* nominal_name;
       enum TypeKind vector_type; // Typed folded vector or mask literal.
+      struct AstDesignator* designators; // Optional field or array designators in written order.
     } struct_literal;
 
     // AST_INDEX_ASSIGN
@@ -656,11 +624,6 @@ struct Ast {
       struct Ast* left;
       struct Ast* right;
       enum TypeKind callback_type;
-      // Matrix arithmetic: 0 = both matrices, 1 = scalar left, 2 = scalar right.
-      b8 matrix_scalar_side;
-      // Non-null for matrix/vector products; direction is explicit.
-      const char* matrix_product_name;
-      b8 matrix_product_right;
     } binary;
 
     // AST_VAR_DECL
@@ -706,16 +669,11 @@ struct Ast {
       b8 atomic_pointer;
       b8 vector_select;
       b8 vector_constructor;
-      u8 matrix_constructor; // MatrixConstruction kind; zero for ordinary calls.
-      const char* matrix_source; // Nominal tag for single-matrix conversion.
       u8 vector_shuffle_sources;
       b8 fused_multiply_add;
       b8 cpu_supports;
       b8 asm_outputs;
       b8 asm_pure;
-      b8 matrix_transpose;
-      b8 matrix_determinant;
-      b8 matrix_inverse : 1;
       b8 view_bind : 1; // Checked, non-owning descriptor binding.
       b8 view_copy : 1; // Checked logical transfer between bound views.
       b8 tail_mask : 1; // Runtime prefix mask of a compile-time width.

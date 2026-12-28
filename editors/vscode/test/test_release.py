@@ -5,9 +5,15 @@ import tempfile
 import unittest
 import zipfile
 import sys
+import stat
+import importlib.util
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import release
+
+stage_spec = importlib.util.spec_from_file_location('e2e_stage', Path(__file__).parent / 'e2e/stage.py')
+e2e_stage = importlib.util.module_from_spec(stage_spec)
+stage_spec.loader.exec_module(e2e_stage)
 
 
 class ReleaseTests(unittest.TestCase):
@@ -19,7 +25,7 @@ class ReleaseTests(unittest.TestCase):
         self.manifest = release.check(self.root)
         self.archive = Path(self.tmp.name) / 'test.vsix'
 
-    def fake_vsix(self, extra=None, omit=None, wrong_identity=False, modified=None):
+    def fake_vsix(self, extra=None, omit=None, wrong_identity=False, modified=None, manifest_changes=None, symlink=None):
         m = self.manifest
         with zipfile.ZipFile(self.archive, 'w') as z:
             version = '9.9.9' if wrong_identity else m['version']
@@ -27,7 +33,15 @@ class ReleaseTests(unittest.TestCase):
             z.writestr('[Content_Types].xml', '<Types/>')
             for rel in release.FILES:
                 if rel != omit:
-                    z.writestr(release.packed_path(rel), b'changed' if rel == modified else (self.root / rel).read_bytes())
+                    data = b'changed' if rel == modified else (self.root / rel).read_bytes()
+                    if rel == 'package.json' and manifest_changes:
+                        data = json.dumps({**m, **manifest_changes}).encode('utf-8')
+                    entry = release.packed_path(rel)
+                    if rel == symlink:
+                        entry = zipfile.ZipInfo(entry)
+                        entry.create_system = 3
+                        entry.external_attr = (stat.S_IFLNK | 0o777) << 16
+                    z.writestr(entry, data)
             if extra:
                 z.writestr(extra, 'unwanted')
 
@@ -91,6 +105,60 @@ class ReleaseTests(unittest.TestCase):
         self.fake_vsix()
         with self.assertRaisesRegex(ValueError, 'filename'):
             release.marketplace_check(self.root, 'vscode-v' + self.manifest['version'], self.archive, self.manifest['publisher'])
+
+    def test_runtime_manifest_fields(self):
+        for changes in ({'capabilities': {}}, {'extensionDependencies': ['other.extension']},
+                        {'browser': 'another.js'}, {'enabledApiProposals': ['test']}):
+            with self.subTest(changes=changes):
+                self.fake_vsix(manifest_changes=changes)
+                with self.assertRaisesRegex(ValueError, 'Manifest mismatch'):
+                    release.verify(self.archive, self.root, self.manifest)
+
+    def test_source_trust_policy(self):
+        (self.root / 'package.json').write_text(json.dumps({**self.manifest, 'capabilities': {}}), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'trust policy'):
+            release.check(self.root)
+
+    def test_archive_rejects_symlinks(self):
+        self.fake_vsix(symlink='extension.js')
+        with self.assertRaisesRegex(ValueError, 'non-regular'):
+            release.verify(self.archive, self.root, self.manifest)
+
+    def test_archive_rejects_excessive_size(self):
+        f = self.root / 'extension.js'
+        f.write_bytes(b'x' * (release.MAX_PACKED_FILE + 1))
+        self.fake_vsix()
+        with self.assertRaisesRegex(ValueError, 'size limits'):
+            release.verify(self.archive, self.root, self.manifest)
+
+    def test_cross_platform_staging_revalidates_source(self):
+        self.archive = self.archive.with_name(f"ultima-language-{self.manifest['version']}.vsix")
+        self.fake_vsix()
+        checksum = self.archive.with_name(self.archive.name + '.sha256')
+        def write_checksum():
+            checksum.write_text(hashlib.sha256(self.archive.read_bytes()).hexdigest() + '  ' + self.archive.name + '\n', encoding='ascii')
+        write_checksum()
+        js = self.root / 'extension.js'
+        js.write_bytes(js.read_bytes().replace(b'\r\n', b'\n').replace(b'\n', b'\r\n'))
+        dest = Path(self.tmp.name) / 'editor-stage'
+        e2e_stage.stage(self.archive.parent, dest, self.root)
+        self.assertTrue((dest / 'extension.js').is_file())
+        for options in ({'modified': 'extension.js'}, {'manifest_changes': {'capabilities': {}}}, {'wrong_identity': True}):
+            self.fake_vsix(**options)
+            write_checksum()
+            rejected = Path(self.tmp.name) / 'rejected-stage'
+            with self.assertRaises(ValueError):
+                e2e_stage.stage(self.archive.parent, rejected, self.root)
+            self.assertFalse(rejected.exists())
+
+    def test_publication_policy(self):
+        for version in ('0.62.0', '0.99.1'):
+            self.assertEqual(release.publication_policy({'version': version}), 'preview')
+            self.assertEqual(release.publication_policy({'version': version}, True), 'preview')
+        for version in ('1.0.0', '2.3.4'):
+            with self.assertRaisesRegex(ValueError, 'integration approval'):
+                release.publication_policy({'version': version})
+            self.assertEqual(release.publication_policy({'version': version}, True), 'stable')
 
     def test_stage_excludes_local_files(self):
         (self.root / '.env').write_text('private', encoding='utf-8')

@@ -1,3 +1,5 @@
+include "../lib/vector_aliases.hult";
+
 struct Inner alias Inner { i32 flags; f32 mass; }
 struct Body alias Body {
   Inner data;

@@ -24,7 +24,7 @@ struct Parser {
   unsigned node_batch_remaining;
   struct CompilerStrings strings;
   struct CompilerArena sources, tokens, temporary;
-  struct CompilerArena arrays, builders;
+  struct CompilerArena arrays, builders, metadata;
   struct Lexer lexer;
   struct Token current;
   int loop_depth, switch_depth;
@@ -37,10 +37,8 @@ struct Parser {
   struct ParserTypeName* type_names;
   struct TypeAlias* type_aliases;
   size_t type_name_count, type_name_capacity;
-  u64 game_alias_shadowed, game_alias_used;
   struct StructDef* record_defs; // Earlier source records, for local SoA declarations.
   struct StructDef* soa_defs; // Private column-storage types.
-  unsigned matrix_names_seen; // Only materialize referenced built-in matrix spellings.
   const char* input_path;
   b8 allow_empty_unit;
   ParserCondition condition;
@@ -55,6 +53,8 @@ struct Parser {
 };
 
 void parser_init(struct Parser* p, const char* source);
+// On return, parsing-only builders, metadata, temporary storage and token caches have
+// been released. The AST, source bytes and interned names remain valid.
 struct Ast* parse_program(struct Parser* p);
 
 // Invalidates AST nodes, strings, and source storage owned by this parser.

@@ -1,0 +1,169 @@
+include "../lib/matrix_camera.hult";
+include "../lib/matrix_camera.hult";
+
+bool verify_matrix4_camera() {
+  vec3 eye = vec3(3, 4, 5);
+  vec3 target = eye + vec3(3, 4, 0);
+  vec3 up = vec3(3, 4, 2);
+  Matrix4 rh = matrix4_look_at_rh(eye, target, up);
+  Matrix4 lh = matrix4_look_at_lh(eye, target, up);
+  if (!all(abs(rh * vec4(3, 4, 5, 1) - vec4(0, 0, 0, 1)) < 0.00002))
+    return false;
+  if (!all(abs(lh * vec4(3, 4, 5, 1) - vec4(0, 0, 0, 1)) < 0.00002))
+    return false;
+  if (!all(abs(rh * vec4(6, 8, 5, 1) - vec4(0, 0, -5, 1)) < 0.00002))
+    return false;
+  if (!all(abs(lh * vec4(6, 8, 5, 1) - vec4(0, 0, 5, 1)) < 0.00002))
+    return false;
+  if (!all(abs(rh * vec4(0, 0, 1, 0) - vec4(0, 1, 0, 0)) < 0.00002))
+    return false;
+  if (!all(abs(lh * vec4(0, 0, 1, 0) - vec4(0, 1, 0, 0)) < 0.00002))
+    return false;
+  // Camera right axis has opposite sign for the two conventions.
+  if (!all(abs(rh * vec4(0.8, -0.6, 0, 0) - vec4(1, 0, 0, 0)) < 0.00002))
+    return false;
+  if (!all(abs(lh * vec4(0.8, -0.6, 0, 0) - vec4(-1, 0, 0, 0)) < 0.00002))
+    return false;
+  return true;
+}
+
+bool verify_matrix4_perspective(Matrix4 p, f32 direction, f32 near_depth, f32 far_depth, f32 mid_depth) {
+  vec4 a = p * vec4(2, 1, direction, 1);
+  vec4 b = p * vec4(0, 0, direction * 10, 1);
+  vec4 c = p * vec4(0, 0, direction * 2, 1);
+  return abs(a.x/a.w - 1) < 0.00002 && abs(a.y/a.w - 1) < 0.00002 &&
+    abs(a.z/a.w - near_depth) < 0.00002 && abs(b.z/b.w - far_depth) < 0.00002 &&
+    abs(c.z/c.w - mid_depth) < 0.00002 && a.w == 1 && b.w == 10 && c.w == 2;
+}
+
+bool verify_matrix4_ortho(Matrix4 p, f32 direction, f32 near_depth, f32 far_depth) {
+  vec4 a = p * vec4(-2, -3, direction, 1);
+  vec4 b = p * vec4(6, 5, direction * 10, 1);
+  vec4 c = p * vec4(2, 1, direction * 5.5, 1);
+  return all(abs(a - vec4(-1, -1, near_depth, 1)) < 0.00002) &&
+    all(abs(b - vec4(1, 1, far_depth, 1)) < 0.00002) &&
+    all(abs(c - vec4(0, 0, (near_depth + far_depth)*0.5, 1)) < 0.00002);
+}
+
+bool verify_matrix4_projections() {
+  f32 angle = radians((f32)90);
+  if (!verify_matrix4_perspective(matrix4_perspective_rh_zo(angle, 2, 1, 10), -1, 0, 1, (f32)0.555555555555556))
+    return false;
+  if (!verify_matrix4_ortho(matrix4_ortho_rh_zo(-2, 6, -3, 5, 1, 10), -1, 0, 1))
+    return false;
+  if (!verify_matrix4_perspective(matrix4_perspective_rh_no(angle, 2, 1, 10), -1, -1, 1, (f32)0.111111111111111))
+    return false;
+  if (!verify_matrix4_ortho(matrix4_ortho_rh_no(-2, 6, -3, 5, 1, 10), -1, -1, 1))
+    return false;
+  if (!verify_matrix4_perspective(matrix4_perspective_rh_zo_reversed(angle, 2, 1, 10), -1, 1, 0, (f32)0.444444444444444))
+    return false;
+  if (!verify_matrix4_ortho(matrix4_ortho_rh_zo_reversed(-2, 6, -3, 5, 1, 10), -1, 1, 0))
+    return false;
+  if (!verify_matrix4_perspective(matrix4_perspective_rh_zo_reversed_infinite(angle, 2, 1), -1, 1, 0.1, 0.5))
+    return false;
+  if (!verify_matrix4_perspective(matrix4_perspective_lh_zo(angle, 2, 1, 10), 1, 0, 1, (f32)0.555555555555556))
+    return false;
+  if (!verify_matrix4_ortho(matrix4_ortho_lh_zo(-2, 6, -3, 5, 1, 10), 1, 0, 1))
+    return false;
+  if (!verify_matrix4_perspective(matrix4_perspective_lh_no(angle, 2, 1, 10), 1, -1, 1, (f32)0.111111111111111))
+    return false;
+  if (!verify_matrix4_ortho(matrix4_ortho_lh_no(-2, 6, -3, 5, 1, 10), 1, -1, 1))
+    return false;
+  if (!verify_matrix4_perspective(matrix4_perspective_lh_zo_reversed(angle, 2, 1, 10), 1, 1, 0, (f32)0.444444444444444))
+    return false;
+  if (!verify_matrix4_ortho(matrix4_ortho_lh_zo_reversed(-2, 6, -3, 5, 1, 10), 1, 1, 0))
+    return false;
+  if (!verify_matrix4_perspective(matrix4_perspective_lh_zo_reversed_infinite(angle, 2, 1), 1, 1, 0.1, 0.5))
+    return false;
+  return true;
+}
+
+bool verify_dmatrix4_camera() {
+  dvec3 eye = dvec3(3, 4, 5);
+  dvec3 target = eye + dvec3(3, 4, 0);
+  dvec3 up = dvec3(3, 4, 2);
+  DMatrix4 rh = dmatrix4_look_at_rh(eye, target, up);
+  DMatrix4 lh = dmatrix4_look_at_lh(eye, target, up);
+  if (!all(abs(rh * dvec4(3, 4, 5, 1) - dvec4(0, 0, 0, 1)) < 0.000000000002))
+    return false;
+  if (!all(abs(lh * dvec4(3, 4, 5, 1) - dvec4(0, 0, 0, 1)) < 0.000000000002))
+    return false;
+  if (!all(abs(rh * dvec4(6, 8, 5, 1) - dvec4(0, 0, -5, 1)) < 0.000000000002))
+    return false;
+  if (!all(abs(lh * dvec4(6, 8, 5, 1) - dvec4(0, 0, 5, 1)) < 0.000000000002))
+    return false;
+  if (!all(abs(rh * dvec4(0, 0, 1, 0) - dvec4(0, 1, 0, 0)) < 0.000000000002))
+    return false;
+  if (!all(abs(lh * dvec4(0, 0, 1, 0) - dvec4(0, 1, 0, 0)) < 0.000000000002))
+    return false;
+  // Camera right axis has opposite sign for the two conventions.
+  if (!all(abs(rh * dvec4(0.8, -0.6, 0, 0) - dvec4(1, 0, 0, 0)) < 0.000000000002))
+    return false;
+  if (!all(abs(lh * dvec4(0.8, -0.6, 0, 0) - dvec4(-1, 0, 0, 0)) < 0.000000000002))
+    return false;
+  return true;
+}
+
+bool verify_dmatrix4_perspective(DMatrix4 p, f64 direction, f64 near_depth, f64 far_depth, f64 mid_depth) {
+  dvec4 a = p * dvec4(2, 1, direction, 1);
+  dvec4 b = p * dvec4(0, 0, direction * 10, 1);
+  dvec4 c = p * dvec4(0, 0, direction * 2, 1);
+  return abs(a.x/a.w - 1) < 0.000000000002 && abs(a.y/a.w - 1) < 0.000000000002 &&
+    abs(a.z/a.w - near_depth) < 0.000000000002 && abs(b.z/b.w - far_depth) < 0.000000000002 &&
+    abs(c.z/c.w - mid_depth) < 0.000000000002 && a.w == 1 && b.w == 10 && c.w == 2;
+}
+
+bool verify_dmatrix4_ortho(DMatrix4 p, f64 direction, f64 near_depth, f64 far_depth) {
+  dvec4 a = p * dvec4(-2, -3, direction, 1);
+  dvec4 b = p * dvec4(6, 5, direction * 10, 1);
+  dvec4 c = p * dvec4(2, 1, direction * 5.5, 1);
+  return all(abs(a - dvec4(-1, -1, near_depth, 1)) < 0.000000000002) &&
+    all(abs(b - dvec4(1, 1, far_depth, 1)) < 0.000000000002) &&
+    all(abs(c - dvec4(0, 0, (near_depth + far_depth)*0.5, 1)) < 0.000000000002);
+}
+
+bool verify_dmatrix4_projections() {
+  f64 angle = radians((f64)90);
+  if (!verify_dmatrix4_perspective(dmatrix4_perspective_rh_zo(angle, 2, 1, 10), -1, 0, 1, (f64)0.555555555555556))
+    return false;
+  if (!verify_dmatrix4_ortho(dmatrix4_ortho_rh_zo(-2, 6, -3, 5, 1, 10), -1, 0, 1))
+    return false;
+  if (!verify_dmatrix4_perspective(dmatrix4_perspective_rh_no(angle, 2, 1, 10), -1, -1, 1, (f64)0.111111111111111))
+    return false;
+  if (!verify_dmatrix4_ortho(dmatrix4_ortho_rh_no(-2, 6, -3, 5, 1, 10), -1, -1, 1))
+    return false;
+  if (!verify_dmatrix4_perspective(dmatrix4_perspective_rh_zo_reversed(angle, 2, 1, 10), -1, 1, 0, (f64)0.444444444444444))
+    return false;
+  if (!verify_dmatrix4_ortho(dmatrix4_ortho_rh_zo_reversed(-2, 6, -3, 5, 1, 10), -1, 1, 0))
+    return false;
+  if (!verify_dmatrix4_perspective(dmatrix4_perspective_rh_zo_reversed_infinite(angle, 2, 1), -1, 1, 0.1, 0.5))
+    return false;
+  if (!verify_dmatrix4_perspective(dmatrix4_perspective_lh_zo(angle, 2, 1, 10), 1, 0, 1, (f64)0.555555555555556))
+    return false;
+  if (!verify_dmatrix4_ortho(dmatrix4_ortho_lh_zo(-2, 6, -3, 5, 1, 10), 1, 0, 1))
+    return false;
+  if (!verify_dmatrix4_perspective(dmatrix4_perspective_lh_no(angle, 2, 1, 10), 1, -1, 1, (f64)0.111111111111111))
+    return false;
+  if (!verify_dmatrix4_ortho(dmatrix4_ortho_lh_no(-2, 6, -3, 5, 1, 10), 1, -1, 1))
+    return false;
+  if (!verify_dmatrix4_perspective(dmatrix4_perspective_lh_zo_reversed(angle, 2, 1, 10), 1, 1, 0, (f64)0.444444444444444))
+    return false;
+  if (!verify_dmatrix4_ortho(dmatrix4_ortho_lh_zo_reversed(-2, 6, -3, 5, 1, 10), 1, 1, 0))
+    return false;
+  if (!verify_dmatrix4_perspective(dmatrix4_perspective_lh_zo_reversed_infinite(angle, 2, 1), 1, 1, 0.1, 0.5))
+    return false;
+  return true;
+}
+
+bool verify() {
+  return verify_matrix4_camera() && verify_matrix4_projections() &&
+    verify_dmatrix4_camera() && verify_dmatrix4_projections();
+}
+const VERIFIED = verify();
+
+i64 main() {
+  if (!VERIFIED || !verify())
+    return 1;
+  print(42);
+  return 0;
+}

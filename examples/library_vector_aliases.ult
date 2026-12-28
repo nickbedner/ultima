@@ -1,6 +1,6 @@
-// Existing programs can introduce the library after a legacy type use.
-vec3 legacy(vec3 p) { return p + vec3(1); }
+// Explicit aliases must be in scope before their use.
 include "../lib/vector_aliases.hult";
+vec3 legacy(vec3 p) { return p + vec3(1); }
 include "../lib/math.hult";
 include "../lib/vector_aliases.hult";
 
@@ -48,7 +48,7 @@ bool verify() {
 const VERIFIED = verify();
 i64 main() {
   if (!VERIFIED || !verify()) return 1;
-  mat4 projection = ortho_rh_zo(-1,1,-1,1,0,1);
+  mat4 projection = ortho_rh_zo((f32)-1,1,-1,1,0,1);
   if (projection[0].x != 1.0) return 2;
   print(42);
   return 0;

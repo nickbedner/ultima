@@ -1,0 +1,10 @@
+file(REMOVE_RECURSE "${WORK_DIR}")
+file(MAKE_DIRECTORY "${WORK_DIR}/nested" "${WORK_DIR}/cache")
+file(WRITE "${WORK_DIR}/root.ult" "include \"nested/outer.hult\";\ninclude \"./nested/outer.hult\";\ni64 main() { return outer(); }\n")
+file(WRITE "${WORK_DIR}/nested/outer.hult" "@comptime if (true) { include \"../leaf.hult\"; } else { include \"missing.hult\"; }\ninclude \"../root.ult\";\ni64 outer() { return leaf(); }\n")
+file(WRITE "${WORK_DIR}/leaf.hult" "i64 leaf() { return 42; }\n")
+execute_process(COMMAND "${TEST_EXE}" --sources WORKING_DIRECTORY "${WORK_DIR}"
+  RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err TIMEOUT 30)
+if(NOT "${result}" STREQUAL "0")
+  message(FATAL_ERROR "Parser traversal failed: ${result}\n${out}\n${err}")
+endif()

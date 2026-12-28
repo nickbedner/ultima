@@ -76,6 +76,9 @@ with tempfile.TemporaryDirectory(prefix='ultima pipe ') as folder:
     (work/source).write_text('i64 main() { return 0; }\n')
     env = dict(os.environ)
     env.pop('ULTIMA_WORKER_MAILBOX', None)
+    sharing = subprocess.run([fixture, '--mailbox-sharing'], cwd=work,
+                             capture_output=True, timeout=15)
+    assert sharing.returncode == 0, (sharing.stdout, sharing.stderr)
 
     def launch():
         name = r'\\.\pipe\UltimaTest-' + uuid.uuid4().hex
@@ -175,7 +178,7 @@ with tempfile.TemporaryDirectory(prefix='ultima pipe ') as folder:
 
     for variant in (env, dict(env, ULTIMA_WORKER_MAILBOX='1')):
         p = subprocess.run(command(compiler), cwd=work, env=variant, capture_output=True, timeout=60)
-        assert p.returncode == 0, (p.stdout, p.stderr)
+        assert p.returncode == 0, (variant.get('ULTIMA_WORKER_MAILBOX', 'direct IPC'), p.stdout, p.stderr)
         assert subprocess.run([str(work/'program.exe')], cwd=work, timeout=15).returncode == 0
 
     # The real frontend exercises distinct worker handles in a parallel link.

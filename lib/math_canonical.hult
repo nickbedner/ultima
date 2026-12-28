@@ -1,0 +1,2 @@
+// Compatibility spelling for the standard mathematics library.
+include "math.hult";

@@ -1,6 +1,6 @@
 // Optional source-defined square matrices, stored as inline SIMD columns.
 // Column vectors: A * B applies B first. No native matrix types are used.
-// Transitional names deliberately coexist with the legacy mat/dmat types.
+// Canonical mat/dmat aliases are declared by matrix_math.hult.
 include "vector_aliases.hult";
 
 struct Matrix2 alias Matrix2 {
@@ -125,15 +125,15 @@ struct Matrix4 alias Matrix4 {
   }
 
   vec4 operator *(vec4 rhs) @expression {
-    columns[0] * rhs.x + columns[1] * rhs.y + columns[2] * rhs.z + columns[3] * rhs.w;
+    (columns[0] * rhs.x + columns[1] * rhs.y) + (columns[2] * rhs.z + columns[3] * rhs.w);
   }
 
   Matrix4 operator *(Matrix4 rhs) {
     Matrix4 result = {{
-      columns[0] * rhs.columns[0].x + columns[1] * rhs.columns[0].y + columns[2] * rhs.columns[0].z + columns[3] * rhs.columns[0].w,
-      columns[0] * rhs.columns[1].x + columns[1] * rhs.columns[1].y + columns[2] * rhs.columns[1].z + columns[3] * rhs.columns[1].w,
-      columns[0] * rhs.columns[2].x + columns[1] * rhs.columns[2].y + columns[2] * rhs.columns[2].z + columns[3] * rhs.columns[2].w,
-      columns[0] * rhs.columns[3].x + columns[1] * rhs.columns[3].y + columns[2] * rhs.columns[3].z + columns[3] * rhs.columns[3].w
+      (columns[0] * rhs.columns[0].x + columns[1] * rhs.columns[0].y) + (columns[2] * rhs.columns[0].z + columns[3] * rhs.columns[0].w),
+      (columns[0] * rhs.columns[1].x + columns[1] * rhs.columns[1].y) + (columns[2] * rhs.columns[1].z + columns[3] * rhs.columns[1].w),
+      (columns[0] * rhs.columns[2].x + columns[1] * rhs.columns[2].y) + (columns[2] * rhs.columns[2].z + columns[3] * rhs.columns[2].w),
+      (columns[0] * rhs.columns[3].x + columns[1] * rhs.columns[3].y) + (columns[2] * rhs.columns[3].z + columns[3] * rhs.columns[3].w)
     }};
     return result;
   }
@@ -266,15 +266,15 @@ struct DMatrix4 alias DMatrix4 {
   }
 
   dvec4 operator *(dvec4 rhs) @expression {
-    columns[0] * rhs.x + columns[1] * rhs.y + columns[2] * rhs.z + columns[3] * rhs.w;
+    (columns[0] * rhs.x + columns[1] * rhs.y) + (columns[2] * rhs.z + columns[3] * rhs.w);
   }
 
   DMatrix4 operator *(DMatrix4 rhs) {
     DMatrix4 result = {{
-      columns[0] * rhs.columns[0].x + columns[1] * rhs.columns[0].y + columns[2] * rhs.columns[0].z + columns[3] * rhs.columns[0].w,
-      columns[0] * rhs.columns[1].x + columns[1] * rhs.columns[1].y + columns[2] * rhs.columns[1].z + columns[3] * rhs.columns[1].w,
-      columns[0] * rhs.columns[2].x + columns[1] * rhs.columns[2].y + columns[2] * rhs.columns[2].z + columns[3] * rhs.columns[2].w,
-      columns[0] * rhs.columns[3].x + columns[1] * rhs.columns[3].y + columns[2] * rhs.columns[3].z + columns[3] * rhs.columns[3].w
+      (columns[0] * rhs.columns[0].x + columns[1] * rhs.columns[0].y) + (columns[2] * rhs.columns[0].z + columns[3] * rhs.columns[0].w),
+      (columns[0] * rhs.columns[1].x + columns[1] * rhs.columns[1].y) + (columns[2] * rhs.columns[1].z + columns[3] * rhs.columns[1].w),
+      (columns[0] * rhs.columns[2].x + columns[1] * rhs.columns[2].y) + (columns[2] * rhs.columns[2].z + columns[3] * rhs.columns[2].w),
+      (columns[0] * rhs.columns[3].x + columns[1] * rhs.columns[3].y) + (columns[2] * rhs.columns[3].z + columns[3] * rhs.columns[3].w)
     }};
     return result;
   }

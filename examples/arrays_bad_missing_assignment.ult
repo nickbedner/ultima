@@ -1,1 +1,1 @@
-i64 main() { i32[2] a = {1,2}; a[0]++; return 0; }
+i64 main() { bool[2] a = {true,false}; a[0]++; return 0; }

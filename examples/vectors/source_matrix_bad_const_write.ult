@@ -1,0 +1,2 @@
+include "../../lib/math.hult";
+const mat3 A=matrix3_identity();i64 main(){A[1]=vec3(2);return 0;}

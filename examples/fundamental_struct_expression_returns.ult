@@ -1,0 +1,65 @@
+struct Vector3 alias Vector3 {
+  f32 x, y, z;
+
+  const ZERO = {0.0, 0.0, 0.0};
+  const ONE = {1.0, 1.0, 1.0};
+
+  Vector3 operator +(Vector3 rhs) @expression {
+    {x + rhs.x, y + rhs.y, z + rhs.z};
+  }
+
+  Vector3 operator *(f32 rhs) @expression @symmetric {
+    {.z = z * rhs, .x = x * rhs, .y = y * rhs};
+  }
+
+  f32 total() @expression @nodiscard {
+    x + y + z;
+  }
+
+  void scale(f32 amount) {
+    x *= amount;
+    y *= amount;
+    z *= amount;
+  }
+
+  f32 operator [](usize index) {
+    f32[3] values = {x, y, z};
+    return values[index];
+  }
+}
+
+Vector3 make(f32 y) {
+  return {.y = y};
+}
+
+simd f32[3] lanes(f32 x) @expression {
+  {x, x + 1, x + 2};
+}
+
+bool verify() {
+  Vector3 one = Vector3.ONE;
+  Vector3 two = one + one;
+  Vector3 three = two * 3.0;
+  Vector3 sparse = make(7);
+  simd f32[3] v = lanes(2);
+  return two[0] == 2 && three.z == 6 && sparse.x == 0 && sparse.y == 7 && sparse.z == 0 && v.z == 4;
+}
+
+const VERIFIED = verify();
+
+i64 main() {
+  if (!VERIFIED || !verify())
+    return 1;
+
+  Vector3 one = Vector3.ONE;
+  Vector3 two = one + one;
+  two.scale(2);
+  if (two.total() != 12 || two[0] != 4)
+    return 2;
+  Vector3* ptr = &two;
+  ptr->scale(2);
+  if (ptr->total() != 24)
+    return 3;
+  print(42);
+  return 0;
+}

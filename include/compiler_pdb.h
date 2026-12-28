@@ -1,5 +1,7 @@
 #pragma once
-#include "compiler_arena.h"
+#include "ultima_base.h"
+
+struct CompilerArena;
 
 // Windows debug links stage both files on the destination filesystem. The
 // helpers are also usable by host-independent publication tests.

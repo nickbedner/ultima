@@ -1,0 +1,53 @@
+struct Point alias Point {
+  i32 x, y;
+}
+struct Item alias Item {
+  i32 id;
+  Point position;
+  i32[4] slots;
+  i32 flags;
+}
+enum Slot : u8 { A, B, C, D }
+const i32[8] LUT = {10, 20, [5] = 50, 60};
+i32 record_order(i32[1] trace, i32 n) {
+  trace[0] = trace[0] * 10 + n;
+  return n;
+}
+bool verify() {
+  i32[1] trace = 0;
+  Item item = {
+    record_order(trace, 1),
+    .position.x = record_order(trace, 2),
+    record_order(trace, 3),
+    .slots[Slot.C] = record_order(trace, 4),
+    record_order(trace, 5),
+    record_order(trace, 6),
+  };
+  if (trace[0] != 123456 || item.id != 1 || item.position.x != 2 || item.position.y != 3 || item.slots[2] != 4 || item.slots[3] != 5 || item.flags != 6 || item.slots[0] != 0)
+    return false;
+  i32[3][3] grid = {[0][1] = 7, 8, {1, 2, 3}, [2][2] = 9};
+  if (grid[0][0] != 0 || grid[0][1] != 7 || grid[0][2] != 8 || grid[1][2] != 3 || grid[2][2] != 9)
+    return false;
+  Point[3] points = {{1, 2}, [2].x = 3, 4};
+  Point plain = {1, .y = 2};
+  return points[0].x == 1 && points[1].x == 0 && points[2].x == 3 && points[2].y == 4 && plain.y == 2 && LUT[0] == 10 && LUT[1] == 20 && LUT[2] == 0 && LUT[5] == 50 && LUT[6] == 60 && LUT[7] == 0;
+}
+const VERIFIED = verify();
+global Item stored = {7, .position.x = 8, 9, .slots[3] = 10, 11};
+global i32[6] sparse = {1, [4] = 2, 3};
+global i32 target = 42;
+global i32*[3] refs = {&target, [2] = &target};
+i64 main() {
+  if (!VERIFIED || !verify())
+    return 1;
+  if (stored.id != 7 || stored.position.x != 8 || stored.position.y != 9 || stored.slots[3] != 10 || stored.flags != 11)
+    return 2;
+  if (sparse[0] != 1 || sparse[1] != 0 || sparse[4] != 2 || sparse[5] != 3 || refs[1] != null || *refs[2] != 42)
+    return 3;
+  i32 local = 12;
+  i32*[4] pointers = {&local, [2] = &local, null};
+  if (pointers[1] != null || *pointers[2] != 12 || pointers[3] != null)
+    return 4;
+  print(42);
+  return 0;
+}

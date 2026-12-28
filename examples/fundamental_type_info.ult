@@ -1,3 +1,5 @@
+include "../lib/vector_aliases.hult";
+
 alias simd f32[3] Position;
 alias i32[16] Row;
 alias Row* RowPointer;

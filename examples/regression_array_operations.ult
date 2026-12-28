@@ -1,0 +1,14 @@
+struct S alias S { i32[2] nums; }
+union U alias U { u32 integer; u8[4] bytes; }
+i64 main() {
+  i32[2] a = {1,2};
+  a[0]++;
+  if (a[0] != 2) return 1;
+  S s = {{3,4}};
+  if (s.nums[1] != 4) return 2;
+  U u = {0};
+  u.bytes = 2;
+  if (u.bytes[0] != 2 || u.bytes[3] != 2) return 3;
+  print(42);
+  return 0;
+}

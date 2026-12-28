@@ -227,8 +227,8 @@ i64 main() {
   vec4* column = &m[2];
   *column = vec4(42);
   if (m[2].y != 42) return 2;
-  mat4 legacy = ortho_rh_zo(-1,1,-1,1,0,1);
-  if (legacy[0].x != 1) return 3;
+  mat4 projection = ortho_rh_zo((f32)-1,1,-1,1,0,1);
+  if (projection[0].x != 1) return 3;
   print(42);
   return 0;
 }

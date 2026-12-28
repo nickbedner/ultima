@@ -1,3 +1,5 @@
+include "../lib/vector_aliases.hult";
+
 alias bool Truth;
 struct Key alias Key {
   i32 value;

@@ -17,6 +17,14 @@ Unknown or ambiguous receiver types are left unresolved. Overload resolution,
 argument type checking, general casts/expressions, legacy implicit vector names,
 wide SIMD member access, views and complex local declarations are not inferred.
 
+## Release status and maintainer handoff
+
+Version 0.62.0 concludes independent extension development. It is a preview,
+not a validated 1.0 release. The bundled syntax-based LSP remains the default;
+compiler-backed IntelliSense is opt-in until real native integration passes.
+See `editors/vscode/RELEASE-READINESS.md` in the source repository for
+remaining integration work, the platform checklist, and publication gates.
+
 ## Editing assistance
 
 Ultima defaults to two-space indentation and enables `editor.formatOnType`.
@@ -85,7 +93,7 @@ selection cursors and 64 nested token levels for selection expansion.
 ## Install
 
 Install the `.vsix` from a release using **Extensions > ... > Install from VSIX**,
-or `code --install-extension ultima-language-0.21.0.vsix`. Open a `.ult` or
+or `code --install-extension ultima-language-0.62.0.vsix`. Open a `.ult` or
 `.hult` file; the language mode is **Ultima**. Highlighting, snippets and
 formatting work without a compiler. Diagnostics and native debugging require
 an independently installed compiler and a trusted workspace.
@@ -137,14 +145,18 @@ artifact. To publish a GitHub Release, commit the manifest and matching changelo
 entry, then push an extension-only tag from the repository root:
 
 ```sh
-git tag -a vscode-v0.11.0 -m "Ultima VS Code 0.11.0"
-git push origin vscode-v0.11.0
+git tag -a vscode-v0.62.0 -m "Ultima VS Code 0.62.0"
+git push origin vscode-v0.62.0
 ```
 
 The tag must match `package.json`. The release job runs only for pushed extension
-tags after tests and packaging pass. It does not change the repository's latest
+tags after tests, packaging and the three editor jobs pass. Pre-1.0 tags produce
+GitHub prereleases. For 1.0 and later the maintainer must explicitly confirm
+native integration acceptance using the repository variable
+`ULTIMA_V1_RELEASE_APPROVED=true` (see the source checklist); this variable is
+an approval, not an automated certification. It does not change the repository's latest
 compiler release and does not overwrite existing releases. Marketplace publication
-is a separate, disabled-by-default job. GitHub Actions must be enabled and permitted to create
+is a separate, disabled-by-default job, gated on an approved 1.0+ release. GitHub Actions must be enabled and permitted to create
 releases. For future versions, change the manifest version and add the corresponding
 changelog heading before creating a new tag. No publisher secret is needed for
 GitHub releases.
@@ -168,7 +180,8 @@ extension ID and existing VSIX installations will not update automatically.
    require first use within 48 hours.
 4. In **repository** Actions variables (not secrets), set
    `ULTIMA_MARKETPLACE_PUBLISHER` to the exact verified publisher ID, and set
-   `ULTIMA_MARKETPLACE_ENABLED` to `true` only when ready.
+   `ULTIMA_MARKETPLACE_ENABLED` to `true` only when ready. Marketplace CI also
+   requires `ULTIMA_V1_RELEASE_APPROVED=true` and a 1.0 or later version.
 5. Push a new matching extension tag. After the three-platform tests, verified
    VSIX packaging and GitHub release succeed, approve the Marketplace deployment.
    The job uploads the same VSIX rather than rebuilding it, using a short-lived
@@ -855,6 +868,10 @@ fall back to the existing language server. Restart Language Server also
 clears capability negotiation. See [IDE-PROTOCOL.md](IDE-PROTOCOL.md) for the
 proposed compiler-agent contract. The compiler must implement it separately;
 the standalone LSP server and unadvertised IDE features remain syntax-based.
+The core integration handoff and source-repository conformance commands are
+collected at the end of [IDE-PROTOCOL.md](IDE-PROTOCOL.md). They share the
+editor capability and installer manifest validation; a real compiler and
+platform release assets are required for native acceptance.
 Native results are validated before reaching editor providers; unsupported or
 incomplete native read-only results preserve the existing LSP fallback. A
 compiler-advertised rename operation that fails or returns incomplete analysis
@@ -1090,3 +1107,478 @@ Install LLVM tools compatible with the compiler's LLVM version, or configure `ul
 ### Object metrics
 
 Run **Ultima: Inspect Object Metrics**, or select `metrics` in **Ultima: Compare Generated Code**, to inspect native objects at any supported optimization level. Uses the same compiler, `llvm-objdump` discovery, trust, temporary artifacts and cancellation rules as native disassembly. The report includes physical object file bytes, logical TEXT/DATA/BSS section sizes, per-section sizes, explicit ELF function/object symbol sizes, and decoded instruction row counts grouped by disassembly labels. COFF and Mach-O symbol sizes are unavailable in this output and are not inferred. A zero ELF symbol size may mean unspecified. Section types are reported by LLVM; BSS sizes need not occupy disk bytes and symbol aliases may overlap. Static counts include decoded padding instructions, exclude data directives and undecodable rows, and are not dynamic instruction counts or exact function boundaries. Comparing levels produces signed numeric differences and section size changes in one immutable text document. This measures standalone native objects before linking; it does not predict executable size, speed, or linker dead stripping. Unsupported object layouts or missing tables are rejected. The same 2 MiB capture/report limit applies.
+
+## Native CPU profiling
+
+Run **Ultima: Prepare Profiling Executable** on a saved `.ult` file, select an optimization level (normally `O3`) and choose a parent folder. A fresh `ultima-profile-*` directory contains the executable and any generated debug information (including a PDB on Windows when the compiler supports it). The standalone build uses `UltimaBuild` with `-g` on Windows and Linux; the supplied compiler cannot automatically link a debug build on macOS. For multi-file, CMake, or mixed-language projects, build your normal executable with debug symbols externally instead.
+
+Run **Ultima: Profile Native Executable** and select the executable and a parent folder. The workload runs from the selected workspace root, with `ultima.profiling.args` passed as literal arguments. No shell, administrator elevation, automatic installation, or system-wide recording is used.
+
+- **Linux:** install a compatible `perf` with access to user-mode CPU-clock events. The extension records at 99 Hz by default with DWARF call stacks and saves `perf.data` and `report.txt`. The report shows self overhead and sampled call graphs, not exact invocation counts or wall-clock percentages. The recording must finish before the configurable deadline (30 seconds by default); a timeout or cancellation discards the incomplete capture. `perf` caps sample data at 96 MiB; the extension rejects files above 128 MiB. A size limit can shorten recording. Keep the original executable and symbols for subsequent decoding. Kernel permissions, missing symbols, and unsupported events can limit results.
+- **macOS:** install Xcode Instruments and select the correct Xcode developer directory. The extension calls `xcrun xctrace record` with the Time Profiler template and time limit, then exports the trace table of contents. Open the saved `profile.trace` bundle in Instruments for hotspots and call trees. Trace bundle size is not capped; the recording duration is capped. Instruments may require permissions or signing.
+- **Windows:** automatic ETW recording is deliberately not implemented. Prepare a profiling executable with symbols, then use Visual Studio's CPU Usage profiler or Windows Performance Recorder and Windows Performance Analyzer (Windows Performance Toolkit). Select CPU usage, start your own recording, run the executable, stop the recording you started, and inspect CPU Usage (Sampled) with the matching PDB. Do not stop an unrelated recording. The extension never starts or stops WPR.
+
+Settings under `ultima.profiling`: `duration` (1–120 s), `frequency` (Linux, 1–499 Hz), `args`, `perfPath`, `jobs`, `buildTimeout`. Reports are shown in **Ultima Native CPU Profile** and saved next to the trace. A valid recording is retained when report export fails or exceeds the 2 MiB output limit. Canceling or failing a build/record removes its fresh output directory. Cancellation uses the shared process runner; independently detached processes and Windows compiler descendants may survive cancellation. No native profiling action runs automatically.
+
+## CPU flame graphs and profile comparison
+
+Run **Ultima: Open CPU Flame Graph** to select folded stacks (`root;caller;leaf 42` per line), CPU-clock `perf script` text, or on Linux a native `perf.data` recording from the previous profiling command. Text imports work on all platforms; export Instruments or Windows traces to compatible folded stacks with an external tool first. For explicit Linux text export: `perf script -i perf.data -F tid,time,event,ip,sym,dso > profile.perf`. The parser accepts CPU-clock samples, with leaf-first frame lines or an inline frame. It counts events, not sample periods, and rejects unsupported formats or truncated decoder output. Perf symbols are grouped by symbol and module basename (different modules with the same basename or unresolved symbols can merge).
+
+**Ultima: Compare CPU Profiles** selects a baseline and a current profile. Use the same workload, input, event, sampling configuration and units for both recordings. Width is the average of the two normalized inclusive shares; red indicates an increase, blue a decrease, gray unchanged. The table lists complete stack weights and percentage-point changes. A change in share is not a measurement of elapsed time or speedup. Click or keyboard-activate a frame to zoom; use Parent or Reset zoom to navigate and Highlight to find names. The display is root at the bottom, aggregated, not a chronological timeline.
+
+Imports require trusted local workspaces and explicit file selection. Limits: 8 MiB decoded text, 128 MiB perf data, 10,000 distinct stacks, 20,000 tree nodes, 128 frames per stack; narrow/deep graph frames may be hidden until zoomed. Native trace decoding has a 30-second deadline. Files are never changed and no webview network requests or file resources are allowed. Binary perf decoding requires Linux perf (`ultima.profiling.perfPath` or PATH).
+
+## Memory profiling
+
+**Ultima: Profile Peak Memory** runs a selected native executable on Linux using `/usr/bin/time` (GNU time, not the shell builtin). It uses the selected workspace as working directory, `ultima.profiling.args`, and the existing recording deadline. The workload must exit successfully; canceled/failed runs do not produce comparison reports. A new `ultima-memory-*` directory contains `time.txt` and `memory.json`. Peak RSS is measured in GNU time KiB and reported in bytes; it includes resident non-heap memory and is not total allocated bytes or the sum of concurrent process-tree RSS. The workload is not rebuilt automatically; use Prepare Profiling Executable or your normal project build. No shell or elevation is used. macOS and Windows automated recording are not supported.
+
+**Ultima: Open Memory Profile** imports a saved `memory.json` or a Valgrind Massif text report on any platform. Generate a heap report externally, for example `valgrind --tool=massif --massif-out-file=massif.out ./program` (install Valgrind yourself). Use matching Massif settings, particularly stack/page accounting, when comparing runs. The report gives the largest recorded total (useful heap + allocator overhead + measured stacks), and up to 20 leaf allocation paths at the detailed snapshot with the largest useful heap. Grouped below-threshold allocations remain grouped; this is not allocation frequency or cumulative traffic. The largest recorded total and largest detailed useful-heap snapshot may differ. Massif sampling can miss short peaks; its numbers are not RSS. Tree/counter inconsistencies or unsupported formats are rejected.
+
+**Ultima: Compare Memory Profiles** selects baseline and current files and reports absolute and percentage changes for matching backends. RSS reports must have matching working directories and arguments; Massif reports must have matching time units. Executables may differ intentionally. The extension cannot verify identical inputs, environment, allocator or profiler settings; use reproducible workloads. No automatic regression threshold, CI failure or baseline overwrite. Imports require a trusted local workspace and are limited to 8 MiB, 10,000 snapshots, 50,000 tree rows per snapshot and depth 128. All reports appear in the Ultima Memory Profile output channel; imported files are never modified.
+
+## Memory error inspection
+
+**Ultima: Run Memcheck** runs a user-selected executable under Linux Valgrind (install it separately; configure `ultima.profiling.valgrindPath` if needed). Use **Ultima: Prepare Profiling Executable** first for a standalone debug-symbol build, or select your own existing project executable. The command uses `ultima.profiling.args` and `ultima.profiling.duration` (30 seconds by default), full leak checking, origin tracking, no child tracing, and error exit code 97. It does not change the normal build or enable instrumentation in the compiler. Select an output parent folder; the completed text report is saved in a new `ultima-memcheck-*` directory. A nonzero target exit is reported separately; 97 alone is not proof of a detected memory error. Incomplete or canceled runs are discarded. Valgrind can be very slow; increase the deadline if necessary. The file read limit is 8 MiB, not a hard bound on Valgrind's disk output while running.
+
+**Ultima: Open Memory Error Report** imports existing Memcheck text and symbolized AddressSanitizer/LeakSanitizer text reports on any platform. This does not compile with ASan or add sanitizer support to Ultima. Reports are summarized in the Ultima Memory Errors output channel. After viewing the summary, select a recognized source frame from the Quick Pick to open its file and line. Absolute paths must refer to existing files under the selected trusted local workspace; relative paths resolve against that workspace root (not recursively by basename). Cross-machine paths are not remapped. Only known source file extensions are accepted. Line/column positions are checked against the current document but can be stale if source changed after recording. ASan columns may be byte-based rather than editor UTF-16 positions.
+
+Imports are bounded to 8 MiB, 1,000 recognized findings, 20,000 recognized frames and 500 navigation candidates (2,000 filesystem lookups). Only recognized text headings and symbolized source frames are extracted, not every possible Valgrind or sanitizer format. Mixed-process Memcheck reports are rejected. A missing summary is labeled incomplete, and a present summary is not proof of memory safety. The raw report remains authoritative. Custom arena or virtual-memory allocators may require explicit Valgrind client annotations to detect intra-arena violations. No automatic execution or diagnostic modification occurs on import.
+
+
+### Native binary inspection
+
+**Ultima: Inspect Native Binary** opens an existing local ELF, PE/COFF or thin Mach-O file and reports LLVM object headers, ordinary symbols, direct dynamic dependencies and available import/export metadata in the Ultima Binary Inspection output channel. It uses the existing `ultima.inspection.llvmObjdumpPath` and `ultima.inspection.timeout` settings. No compiler is required if llvm-objdump is configured or available on PATH. The selected binary and dependency loader are never executed. Only direct metadata is shown, not resolved library locations or transitive dependencies. Stripped binaries may lack ordinary symbols. The tool output is shown without demangling so linker spellings are preserved.
+
+**Ultima: Check Object Interoperability** compares a consumer relocatable object against one provider relocatable object. It checks format, machine, bitness, byte order and Mach-O CPU subtype, then compares strong undefined symbol names against externally defined nonweak symbols. Unmatched names may be supplied by other libraries; matching names do not prove link success or ABI compatibility. Weak, common, absolute and local definitions are excluded where identifiable. No signature, calling convention, layout, visibility, relocation or dependency verification is performed. Archives, universal Mach-O, LLVM bitcode and COFF bigobj are not supported. The comparison parser fails closed on unfamiliar table rows.
+
+Both commands require a trusted local workspace and explicit file selection; the selected files may be outside that workspace. Reports are limited to 4 MiB per LLVM invocation, files to 512 MiB, and a changed binary detected during inspection invalidates its result. LLVM tools must be installed separately.
+
+### Static archive and multi-object inspection
+
+**Ultima: Inspect Static Archive** inventories a regular `.a` or `.lib` archive (GNU, BSD extended names, or COFF name tables), then offers a native member to inspect with LLVM. Cancel the member picker to retain the inventory. Duplicate member names are distinguished by ordinal. Archive names are never used as filesystem paths; the chosen member is copied to a private temporary directory and removed afterward. Thin archives, bitcode, COFF import records/bigobj and universal Mach-O are not analyzed; unsupported members are identified in the inventory. No code is executed.
+
+**Ultima: Analyze Native Objects and Archives** accepts up to 16 files and 128 native relocatable objects/members, groups by exact architecture header, and reports potential duplicate external nonweak definitions plus matched and unmatched strong undefined names, with the originating member or object. It does not model archive extraction order, COMDAT/coalescing, visibility, weak/common/absolute definitions or ABI compatibility. Duplicate candidates are not necessarily linker errors. If any member is unsupported, the complete analysis is refused. Limits: 128 MiB per archive, 512 members, 100,000 symbol occurrences, 4 MiB report, and the existing inspection timeout for the entire analysis. Both commands require a trusted local workspace. LLVM discovery uses the configured llvm-objdump path or the workspace root/PATH; listing alone needs no LLVM tool.
+
+### Linker maps
+
+Run **Ultima: Inspect Linker Map** or **Ultima: Compare Linker Maps** in a
+trusted workspace. Select UTF-8 maps produced by ELF `ld.lld -Map=app.map`
+(or pass `-Wl,-Map,app.map` through Clang with `-fuse-ld=lld`) or Windows
+`LINK`/`lld-link /MAP:app.map`. These commands import existing maps; they do
+not change build flags, run linkers, execute binaries, or open referenced
+paths. GNU BFD and Apple ld maps, and nonstandard rows such as linker-script
+expressions, are not supported.
+
+ELF reports list output section extents, summed input contributions by object
+and archive, coverage by output section, and explicit nonzero symbol sizes.
+These rankings are separate: padding, metadata, BSS, overlapping extents and
+aliases can prevent them from equaling unique bytes or on-disk file size. PE
+reports show section lengths and symbol addresses, not inferred symbol sizes
+or per-object byte totals. Compare maps of the same format; paths/names must
+match exactly to be considered the same contributor. Use consistent build
+paths and linker options. Reports rank at most 100 entries per category;
+inputs are capped at 16 MiB and 150,000 rows.
+
+### Size treemaps and regression budgets
+
+**Ultima: Open Size Treemap** opens an existing supported map in a local,
+resource-isolated webview. Click a rectangle or its table entry to drill into
+sections, archives, objects and explicit symbols; use Parent or Reset to
+navigate back. Search highlights names at the current zoom level. Rectangle
+area is proportional to the reported bytes in the selected measure. ELF LLD
+has three independent views: output section extents, input contribution sums,
+and explicit symbol size sums (including aliases). Symbol weights are not
+subdivisions of input contribution bytes. PE MAP only provides section extents.
+None of the views represents unique byte ownership or executable file size.
+Zero-sized entries are omitted. Identical paths/names are grouped; the
+current view shows at most 199 leading entries and a drillable remainder when
+there are more than 200 children. The full tree is bounded to 20,000 nodes and
+4 MiB serialized data; use the existing text report for larger maps.
+
+**Ultima: Check Size Budgets** selects a current map and an explicit JSON
+budget file, plus a baseline map when a growth limit is configured. Example:
+
+```json
+{
+  "maxSectionExtentBytes": 2000000,
+  "maxSectionGrowthBytes": 65536,
+  "sections": { ".text": 1000000 },
+  "archives": { "libgame.a": 300000 },
+  "objects": { "libgame.a(player.o)": 40000 }
+}
+```
+
+Each key is optional; at least one limit is required. All values are
+nonnegative integer bytes. Named limits require exact names present in the
+current map (including paths); missing names or unavailable PE object/archive
+metrics are configuration errors, not passing zero-byte budgets. Growth is
+current minus baseline section extent sum; compare equivalent build settings
+and the same map format. The output channel shows every pass/fail. This
+command never modifies builds or automatically fails a normal build.
+
+For CI, run from the extension directory (Node.js required):
+
+```sh
+node size-explorer.js budget.json current.map baseline.map
+```
+
+Omit the baseline if no growth limit is configured. Exit status 0 means all
+limits pass, 1 means at least one is exceeded, and 2 means invalid inputs or
+configuration. Limits apply to linker-reported extents and contribution sums,
+not the executable's physical file length. Budget files are bounded to 64 KiB
+and 256 limits. Editor commands require a trusted workspace and explicit local
+file selection. Neither command executes or modifies the selected binaries or
+maps. No network resources are used.
+
+### Build performance history
+
+Run **Ultima: Measure Build Performance** in a trusted local workspace to build
+the configured native translation units (or the active `.ult` file) twice. The
+first build uses empty private object/header caches; the repeated build uses the
+same caches and a different executable output. Both link, and neither executable
+is launched. Normal outputs and configured cache paths are not used. Configured
+link caches are intentionally omitted, and ThinLTO uses a private cache if enabled.
+The configured native optimization, worker count and non-cache build flags are
+preserved. CMake is not supported by this measurement command. Each build uses
+`ultima.benchmarks.buildTimeout`.
+
+The **Ultima Build Performance** output shows elapsed wall time, explicit object
+cache hit/miss/bypass/store counters and header-token hits/misses/writes. Missing,
+truncated or incomplete counters are unavailable rather than treated as zero.
+Header counts are token-cache lookups, not translation units. A hit rate excludes
+bypasses. OS filesystem caches are not flushed and dependency edits outside the
+translation units are not tracked by this measurement; keep sources and headers
+unchanged while measuring. The compiler remains responsible for dependency
+validation. Wall time includes process startup, linking and output publication.
+
+**Ultima: Show Build Performance History** displays up to 64 completed paired
+measurements per workspace, grouped by host, compiler/builder file metadata,
+source paths, optimization, worker count and non-cache flags. Source edits may
+be compared across measurements. Only matching groups are compared; percentages
+are descriptive, not statistical tests. Tool metadata is not a content digest.
+No data is uploaded. The command does not automatically profile ordinary builds.
+
+## Compilation dependency inspection
+
+Run **Ultima: Inspect Compilation Dependencies** to list the direct and transitive
+includes of the configured `ultima.build.sources` (or the active `.ult` file if
+none are configured). The report lists affected translation units per dependency,
+conditional-only paths, file sizes and source-volume indicators (file bytes times
+number of affected translation units). These are syntax-based estimates, not
+measured header parse times, exact compiler depfiles, or guarantees of rebuilds.
+Both compile-time branches are included; alternate compiler configurations may
+select different paths. The scan uses saved disk contents, does not save or
+execute source, and leaves build outputs and caches untouched.
+
+**Ultima: Export Dependency Graph (DOT)** opens an unsaved Graphviz DOT document.
+Save it as a `.dot` file if desired and render using an external Graphviz tool
+(e.g. `dot -Tsvg dependencies.dot -o dependencies.svg`). Box nodes are translation
+units, ellipse nodes are dependencies, note nodes are excluded or unavailable
+files, and dashed edges are conditional include directives.
+
+Only trusted local native-build workspaces are supported. External includes and
+symlinked paths are excluded. Limits: 128 translation units, 1024 distinct paths,
+8192 directives, 1 MiB per source, 16 MiB of total source, and a cooperative
+five-second scan deadline. Incomplete results are marked partial. This is not an
+atomic snapshot of all files and does not model compiler file-identity guards for
+hard links, syntax errors, or every compile-time construct. CMake targets and
+unsaved editor changes are not analyzed.
+
+**Ultima: Review Header Coupling** uses the same bounded saved-source graph to
+report cyclic strongly connected components (including self-includes), separate
+cycles made of syntactically unconditional directives from additional or expanded
+conditional groups, and rank headers by affected translation units, distinct
+direct includers/includes, and unique transitive source bytes. Duplicate directives
+are counted once for coupling; a closure excludes the header itself and counts
+shared downstream files once. These are review indicators, not measured costs or
+predicted savings. Conditional branches may be mutually exclusive, and even an
+unconditional cycle is not necessarily a compiler error under include-once semantics.
+Partial scans may miss paths or split cycle groups. Each ranking and cycle list
+shows up to 100 entries. No includes are removed, reordered, or modified. Confirm
+refactoring opportunities using real compiler depfiles, timing measurements, and tests.
+
+**Ultima: Measure Compilation Scalability** compares native UltimaBuild worker
+counts of 1, powers of two, and a final ceiling (the minimum of configured jobs,
+translation units, available logical CPUs and 16). At least two units and two
+workers are required. After confirmation, two trials per count run in ascending
+then descending order. Each trial builds twice: initially with empty private
+compiler caches, then using those same caches. Build output is never executed,
+normal caches are not used, link caching is excluded, and temporary files are
+removed after each pair. The existing benchmark build timeout applies per build.
+The report shows both samples, mean and range, speedup versus one worker, and
+speedup divided by worker count (relative efficiency, not CPU utilization). It
+reports the fastest observed count separately for first and repeated builds.
+No settings are changed or history written. Source units, explicitly linked
+objects and compiler/builder metadata are checked across the sweep, but headers,
+implicit libraries and external changes are not comprehensively monitored.
+Wall time includes startup and linking; OS caches are not flushed. Two samples
+are not a statistically reliable optimum, and per-unit workload or compiler-stage
+bottlenecks are not measured. Run on a quiet machine and confirm with repeated
+measurements. Trusted local native builds only.
+
+**Ultima: Profile Translation Units** profiles the configured native `ultima.build.sources` (or the active
+`.ult` file) in sequence using `--profile-compile=json -c --no-token-dump`. After saving and explicit
+confirmation, it compiles each source once into a unique temporary output, then removes that output.
+It requires a trusted local workspace and a compiler supporting version-1 object profiles, but no
+UltimaBuild executable. Development, Debug and Release optimization, debug information, CPU/features
+and LTO selection are preserved. Caches, workers, linking and runtime/library arguments are omitted.
+LTO measures pre-link bitcode generation only, not final LTO optimization or linking. CMake is unsupported.
+The existing benchmark build timeout applies per unit; the limit is 256 local workspace units.
+
+The output ranks units by compiler-reported total and reports individual process wall times, shares
+of summed compiler totals, and largest unit / mean as a workload imbalance indicator. Stage totals
+list active unit counts and the three largest contributors; detail timings overlap top-level stages
+and must not be added to them. One serial sample per unit is not a measured parallel critical path,
+CPU utilization or reliable speedup prediction. OS caches are not flushed. Source and compiler file
+metadata are checked throughout; headers are not tracked. Keep all inputs stable. Invalid, incomplete
+or failed profiles abort the report; no history, build settings, ordinary output or configured caches
+are modified. Temporary outputs are cleaned up on success or failure.
+
+**Ultima: Export Translation Unit Profile** saves the most recent successful
+**Profile Translation Units** result as version-1 JSON. Select a new local file;
+existing files are never overwritten. The latest result is held in memory until
+another successful capture or extension restart. Export snapshots to preserve
+history. No source text is included, but relative source names and compiler flags
+are included; review before sharing. Machine and compiler identities are hashes
+of local metadata, not cryptographic proof of identical hardware or binaries.
+
+**Ultima: Compare Translation Unit Profiles** selects baseline and current JSON
+files and ranks signed compiler-stage and per-source timing changes. The source
+path set, configuration, flags, environment fingerprint and stage schemas must
+match. A changed compiler fingerprint is reported, not rejected, so compiler
+regressions can be measured. The source contents may differ; headers are not
+tracked. Single serial samples are noisy; repeat on a quiet machine before
+interpreting a regression. Stage detail may overlap and is not summed.
+
+**Ultima: Check Compiler Profile Budgets** validates an explicit JSON budget:
+
+```json
+{
+  "version": 1,
+  "maxTotalMs": 2000,
+  "maxTotalGrowthMs": 100,
+  "stages": { "parse": 400 },
+  "units": { "src/main.ult": 250 },
+  "stageGrowthMs": { "parse": 40 }
+}
+```
+
+Use actual stage names from your snapshot. All limits are milliseconds; growth
+limits require a compatible baseline. Unknown names and empty budgets are errors.
+CLI (from `editors/vscode`):
+
+```sh
+node profile-history.js compare baseline.json current.json
+node profile-history.js check budgets.json current.json baseline.json
+```
+
+Exit status: 0 success, 1 budget exceeded, 2 invalid input or incompatible
+comparison. Absolute budgets do not need a baseline. CI must obtain snapshots
+from a matching environment; this command validates existing captures, not a
+headless compiler measurement runner. No files or settings are modified by
+comparison or budget checks. Imports are bounded to 8 MiB and 256 units.
+
+**Ultima: Open Compiler Performance Dashboard** opens 1–32 exported version-1
+profiles, ordered by capture date. Choose overall compiler total, process wall time,
+individual stages or individual translation units. The chart uses equally spaced
+samples and a zero baseline; the table compares each sample to the first and
+marks changes in compiler identity relative to the preceding capture. Profiles must
+have compatible environments, flags, configurations, source sets and stage schemas.
+Overlapping detail timings are excluded. No external resources are loaded.
+
+Headless CI capture (run only with a trusted compiler and trusted project):
+
+```json
+{
+  "version": 1,
+  "root": ".",
+  "compiler": "build/Ultima",
+  "configuration": "Release",
+  "sources": ["src/main.ult"],
+  "buildArgs": [],
+  "timeoutSeconds": 120
+}
+```
+
+From the repository root (adjust compiler and source paths; use `Ultima.exe` on Windows):
+
+```sh
+node editors/vscode/profile-capture.js capture.json current.json
+node editors/vscode/profile-history.js check budgets.json current.json baseline.json
+```
+
+The root is relative to the current working directory; compiler and source paths
+are relative to that root. Only explicit sources are profiled. Capture uses the
+same serial object profiler as the editor, no cache or linking, and never runs the
+produced object. Output must not exist, and its parent must exist and support hard
+links. Temporary artifacts are removed; interrupted processes may leave temporary
+directories. Exit 0 means capture succeeded, 2 means capture failed or was canceled.
+CI growth comparisons require matching environment fingerprints (use the same
+runner or a stable dedicated machine); ephemeral hosted runner hostnames can differ.
+Header contents are not independently tracked, and timings include system noise.
+
+### Bisect compiler performance regressions
+
+The headless `profile-bisect.js` CLI searches a first-parent Git commit range for
+an adjacent, measured passing/failing boundary. It builds each tested revision
+once in a fresh detached worktree, then profiles the same saved workload with
+the current extension's capture implementation. It never switches the original
+checkout or runs the generated workload executable. Git and all historical build
+tools must be installed. Only run with trusted repositories, historical commits,
+Git filters and build commands: a worktree is **not** an execution sandbox.
+
+Example `bisect.json` (adjust the compiler output path, workload and build commands
+for your platform and toolchain; use `.exe` for Windows):
+
+```json
+{
+  "version": 1,
+  "repository": ".",
+  "good": "known-good-tag",
+  "bad": "HEAD",
+  "build": [
+    ["cmake", "-S", ".", "-B", "build", "-DCMAKE_BUILD_TYPE=Release"],
+    ["cmake", "--build", "build", "--config", "Release"]
+  ],
+  "compiler": "build/Ultima",
+  "workload": {
+    "version": 1,
+    "root": "../fixed-benchmark-project",
+    "sources": ["src/main.ult"],
+    "configuration": "Release",
+    "timeoutSeconds": 120
+  },
+  "budget": {"version": 1, "maxTotalGrowthMs": 25},
+  "trials": 3,
+  "buildTimeoutSeconds": 600
+}
+```
+
+From the repository root:
+
+```sh
+node editors/vscode/profile-bisect.js bisect.json > bisect-result.json
+```
+
+Paths for `repository` and `workload.root` are relative to the CLI's working
+directory. `compiler` must resolve to a regular file inside the temporary worktree.
+Build commands are explicit argument arrays executed from that worktree without a
+shell. Configure external SDK dependencies yourself; submodules are not initialized
+by this tool. The workload must contain its discovered headers (including both
+compile-time branches), with no external or aliased include paths. Dependency scans
+are bounded to 128 roots, 1,024 files, 8,192 edges, 16 MiB and five seconds. A source
+fingerprint is checked before and after every capture; it cannot detect transient
+edits reverted between checks or dependencies the syntax index does not discover.
+Keep the workload and measurement environment stable during the entire search.
+
+The good endpoint supplies a real median-total sample as the reference for growth
+budgets. Every trial must pass to classify a revision as good, and every trial
+must fail to classify it as bad. The good endpoint must pass and the bad endpoint
+must fail. A mixed result, compilation failure or incompatible stage schema stops
+as inconclusive. The search is limited to 1,024 first-parent steps and 1, 3 or 5
+trials per tested revision (default 3); `buildTimeoutSeconds` applies to each
+build command. The JSON report includes measured commits, timing and individual
+budget checks, and the workload fingerprint. Progress is written to stderr.
+Exit codes: 0 for an adjacent measured boundary, 1 for inconclusive, 2 for invalid
+input, cancellation, Git or cleanup errors.
+
+Binary search assumes the regression is monotonic on the first-parent chain.
+It does not prove an earliest regression if there are intervening fixes or
+independent regressions. It measures serial compiler totals, not complete build
+or runtime performance. OS caches are not flushed. On cancellation, temporary
+worktrees are removed; if Git removal fails, the retained path is printed for
+manual recovery. On Windows, a canceled build may leave descendant processes
+running. No Git branches, index entries or working files in the original checkout
+are intentionally changed, but explicitly supplied build commands are arbitrary
+trusted code and must not modify that checkout.
+
+### Compiler correctness bisection (trusted CLI)
+
+Use the same fixed source workload and first-parent commit range as performance
+bisection, but test compilation success or an executable's actual behavior:
+
+```json
+{
+  "version": 1,
+  "repository": "/path/to/ultima",
+  "good": "known-good-tag",
+  "bad": "known-bad-tag",
+  "build": [["cmake", "-S", ".", "-B", "build", "-G", "Ninja"], ["cmake", "--build", "build"]],
+  "compiler": "build/Ultima",
+  "builder": "build/UltimaBuild",
+  "workload": {"version": 1, "root": "/path/to/reproducer", "sources": ["main.ult"], "configuration": "Release"},
+  "mode": "run",
+  "expect": {"args": [], "stdin": "", "stdout": "42\n", "exitCode": 0},
+  "trials": 3,
+  "buildTimeoutSeconds": 600,
+  "runTimeoutSeconds": 15
+}
+```
+
+Adjust compiler/builder paths (including `.exe` on Windows) and build commands
+for the historical revisions. Run from a trusted terminal:
+
+```sh
+node editors/vscode/correctness-bisect.js correctness.json
+```
+
+`compile` mode omits `expect` and tests whether UltimaBuild exits successfully
+and creates a fresh executable. A normal nonzero builder exit is a bad result;
+this can also represent a linker or toolchain failure, not just a compiler bug.
+`run` mode requires successful compilation and then checks the executable's
+exit code (default 0), optional exact stdout/stderr (CRLF normalized), optional
+arguments and stdin. Signals count as bad in run mode. Timeouts, spawn failures,
+truncated output, missing executable and compilation failures in run mode are
+inconclusive. Mixed trial outcomes are also inconclusive. No arbitrary extra
+build flags or shared caches are passed by the correctness runner. Historical
+build commands and generated programs are arbitrary trusted code, not sandboxed;
+programs run from the fixed workload directory. Use a self-contained reproducer
+that does not write to sources or depend on changing runtime data. Source/header
+fingerprints are checked before and after each trial, but external runtime data
+are not fingerprinted. Both endpoints must consistently classify as expected.
+The output JSON uses the same boundary, assumption and exit-code conventions as
+performance bisection. A reported boundary is not proof of a monotonic regression
+or its root cause. Windows process cancellation has the same descendant-process
+limitations as the performance runner.
+
+### Extension architecture (maintenance)
+
+`extension.js` activates editing, navigation, language services, compiler diagnostics,
+build/debugging, toolchain management and testing. `tooling.js` lists the
+command-only analysis groups; their modules expose factories returning explicit
+command handlers. `command-groups.js` registers these handlers lazily and owns
+their subscriptions. Factories must be synchronous, must not register commands
+themselves, and must add each resource to the supplied subscription list as it
+is acquired. Keep shared state inside a group (e.g. the latest translation-unit
+profile and its export command). CLI entry points remain independent of VS Code.
+
+This defers tool initialization, not all transitive imports or all background
+work. Keep providers that are required before a command (including document
+formatting, testing discovery and compiler diagnostics) on the eager path.
+Closed profiling panels are removed from the group's resource list. The shutdown scope below covers in-flight cancellation and resource bounds;
+not every running native process is guaranteed to terminate immediately on
+extension deactivation.
+
+### Shutdown and subprocess reliability (maintenance)
+
+`lifetime.js` owns an extension cancellation scope and child scopes for lazy
+command groups. Progress cancellation and extension shutdown are linked, with
+listeners removed after completion. Deactivation cancels before disposing the
+LSP connection and allows up to 1.5 seconds for tracked operations to settle.
+Pending native tasks started by Ultima commands are terminated through their
+returned VS Code TaskExecution, including if that handle arrives after shutdown.
+Tasks started independently through VS Code and already-launched native debugger
+sessions are not owned by this scope.
+
+`process-runner.js` provides bounded stdout/stderr capture with amortized-linear
+byte storage and no shell invocation. The combined output limit is 8 MiB maximum
+(128 KiB by default). The runner retains separate stdout/stderr and combined
+output, so peak memory also includes decoding and buffer growth. Debug builds
+stream up to 2 MiB of combined output and have a ten-minute deadline; canceling
+them prevents a subsequent debug launch. POSIX process groups are killed on
+cancellation; Windows guarantees direct-child termination only. Descendants
+that create their own process groups may survive. The one-shot diagnostic and
+native semantic adapters retain their separate bounded process paths.
+
+Persistent compiler NDJSON responses reuse an amortized-linear buffer capped at
+256 KiB. This is a transport improvement, not a measured compiler speedup.

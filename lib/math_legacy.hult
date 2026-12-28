@@ -1,0 +1,3 @@
+// Compatibility include: native matrices have been retired
+// Use math.hult and explicit matrix factories in new code
+include "math.hult";

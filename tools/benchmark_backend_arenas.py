@@ -50,7 +50,7 @@ def main():
                     'ir_ms': statistics.median(p['stages']['ir_generation']['ms'] for p in values),
                     'link_ms': statistics.median(p['stages']['link']['ms'] for p in values),
                     'arenas': {k: a for k, a in values[-1]['arenas'].items()
-                               if k in ('backend_scratch', 'driver_storage')}})
+                               if k in ('backend_scratch', 'driver_storage', 'object_cache_temporary')}})
     if args.json:
         print(json.dumps(reports, indent=2))
     else:

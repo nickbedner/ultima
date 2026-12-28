@@ -1,3 +1,5 @@
+include "../lib/vector_aliases.hult";
+
 struct Particle alias Particle { vec3 position; i32 id; }
 struct Nested alias Nested { Particle particle; i32[3] counts; }
 struct Recursive alias Recursive { Particle particle; i32 count; }

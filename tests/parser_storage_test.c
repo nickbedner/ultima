@@ -8,12 +8,14 @@
 
 static void small_lists(void) {
   struct Parser p;
-  struct CompilerArenaStats nodes = {0}, builders = {0};
+  struct CompilerArenaStats nodes = {0}, builders = {0}, arrays = {0};
   parser_init(&p, "i64 main() { return 0; }");
   p.nodes.stats = &nodes;
+  p.arrays.stats = &arrays;
   p.builders.stats = &builders;
   struct Ast* fn = parse_program(&p);
   assert(fn->function.body->block.count == 1);
+  assert(arrays.allocations == 2 && arrays.requested_bytes == sizeof(struct AstProgram) + sizeof(struct Ast*));
   assert(nodes.allocations == 4 && nodes.requested_bytes == 4 * sizeof(struct Ast));
   assert(!fn->function.parameters && !fn->function.next && !fn->function.cpu_features);
   assert(!fn->alignment_expr && !fn->storage_next && !fn->explicit_alignment);
@@ -80,6 +82,9 @@ static void spilled_lists(void) {
   assert(nested->block.count == 9 && nested->block.statements[8]->call.args[0]->int_value == 8);
   assert(nodes.allocations > 64 && nodes.requested_bytes == nodes.allocations * sizeof(struct Ast));
   assert(builders.allocations && builders.blocks && builders.rewinds);
+  assert(builders.peak_bytes > 0 && !builders.live_bytes);
+  assert(!p.builders.block && !p.builders.spare && !p.builders.spare_bytes);
+  assert(nodes.live_bytes > 0);
   parser_dispose(&p);
   assert(!nodes.live_bytes && !builders.live_bytes);
 }
@@ -143,7 +148,95 @@ static void benchmark(unsigned iterations, int large) {
   free(text);
 }
 
+struct SourceObservations {
+  unsigned dependencies, snapshots;
+};
+
+static const char* source_paths[] = {
+  "root.ult", "nested/outer.hult", "nested/../leaf.hult",
+  "nested/../root.ult", "./nested/outer.hult"
+};
+
+static void observe_dependency(void* context, const char* path) {
+  struct SourceObservations* seen = context;
+  assert(seen->dependencies < sizeof(source_paths) / sizeof(*source_paths));
+  assert(seen->dependencies == seen->snapshots);
+  assert(!strcmp(path, source_paths[seen->dependencies++]));
+}
+
+static void observe_snapshot(void* context, const char* path, FILE* file,
+                             const char* bytes, size_t length) {
+  struct SourceObservations* seen = context;
+  assert(seen->snapshots < sizeof(source_paths) / sizeof(*source_paths));
+  assert(seen->dependencies == seen->snapshots + 1);
+  unsigned index = seen->snapshots++;
+  assert(file && !strcmp(path, source_paths[index]));
+  if (index == 1 || index == 2) {
+    assert(bytes && length == strlen(bytes));
+    assert(strstr(bytes, index == 1 ? "i64 outer()" : "i64 leaf()"));
+  } else {
+    assert(!bytes && !length);
+  }
+}
+
+static void source_traversal(void) {
+  const char* text = "include \"nested/outer.hult\";\n"
+                     "include \"./nested/outer.hult\";\n"
+                     "i64 main() { return outer(); }\n";
+  for (unsigned iteration = 0; iteration < 2; ++iteration) {
+    struct Parser p;
+    struct SourceObservations seen = {0};
+    struct CompilerArenaStats sources = {0}, tokens = {0}, temporary = {0}, metadata = {0};
+    diagnostic_set_source("root.ult", text);
+    parser_init(&p, text);
+    p.input_path = "root.ult";
+    p.dependency = observe_dependency;
+    p.dependency_context = &seen;
+    p.snapshot = observe_snapshot;
+    p.snapshot_context = &seen;
+    p.sources.stats = &sources;
+    p.metadata.stats = &metadata;
+    p.tokens.stats = &tokens;
+    p.temporary.stats = &temporary;
+    p.header_cache = "cache";
+    struct Ast* fn = parse_program(&p);
+    const char* names[] = {"leaf", "outer", "main"};
+    const char* files[] = {"nested/../leaf.hult", "nested/outer.hult", "root.ult"};
+    int lines[] = {1, 3, 3};
+    for (unsigned i = 0; i < 3; ++i, fn = fn->function.next) {
+      assert(fn && !strcmp(fn->function.name, names[i]));
+      assert(!strcmp(fn->span.file, files[i]) && fn->span.line == lines[i]);
+    }
+    assert(!fn && seen.dependencies == 5 && seen.snapshots == 5);
+    assert(p.current.kind == TOK_EOF && p.lexer.source == text);
+    assert(!strcmp(p.lexer.file, "root.ult"));
+    assert(sources.live_bytes > 0 && temporary.peak_bytes > 0);
+    assert(sources.allocations == 4); // Two retained paths and two source buffers.
+    assert(metadata.allocations == 6); // Three identities, two lexer frames, one conditional.
+    assert(metadata.peak_bytes && !metadata.live_bytes);
+    assert(!p.metadata.block && !p.metadata.spare && !p.metadata.spare_bytes);
+    assert(!temporary.live_bytes && !tokens.live_bytes && !p.lexer.cache);
+    assert(!p.temporary.block && !p.temporary.spare && !p.temporary.spare_bytes);
+    assert(!p.tokens.block && !p.tokens.spare && !p.tokens.spare_bytes);
+    // Normal test objects are unversioned. A versioned lexer build can also
+    // exercise cold/warm cache restoration using the same fixture.
+    if (p.cache_stats.hits || p.cache_stats.misses) {
+      assert(tokens.peak_bytes > 0 && tokens.rewinds == 2);
+      assert(p.cache_stats.hits == (iteration ? 2 : 0));
+      assert(p.cache_stats.misses == (iteration ? 0 : 2));
+      assert(p.cache_stats.writes == (iteration ? 0 : 2));
+    }
+    parser_dispose(&p);
+    assert(!sources.live_bytes && !metadata.live_bytes);
+  }
+  puts("Parser source traversal passed");
+}
+
 int main(int argc, char** argv) {
+  if (argc == 2 && !strcmp(argv[1], "--sources")) {
+    source_traversal();
+    return 0;
+  }
   if (argc >= 2 && !strcmp(argv[1], "--benchmark")) {
     unsigned iterations = argc >= 3 ? (unsigned)strtoul(argv[2], NULL, 10) : 30;
     benchmark(iterations, argc >= 4 && !strcmp(argv[3], "large"));

@@ -1,4 +1,6 @@
 'use strict';
+const {withToolProgress}=require('./lifetime');
+const {registerHandlers}=require('./command-groups');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const os = require('node:os');
@@ -111,8 +113,9 @@ function create_store(vscode) {
     clear(){entries.clear();}
   };
 }
-function register_inspection(vscode,context,deps={}) {
+function create_inspection_commands(vscode,context,deps={}) {
   const output=vscode.window.createOutputChannel('Ultima Generated Code');
+  context.subscriptions.push(output);
   const store=create_store(vscode); let busy=false, disposed=false;
   const trusted=()=>!disposed&&vscode.workspace.isTrusted===true;
   const log=s=>output.appendLine(output_text(s));
@@ -143,7 +146,7 @@ function register_inspection(vscode,context,deps={}) {
       info.tool=find_tool(mode,config.get(mode==='ir'?'llvmDisPath':'llvmObjdumpPath',''),info,deps.env??process.env);
       if(!info.tool)throw new Error(`LLVM tool not found. Install a compatible LLVM toolchain or set ultima.inspection.${mode==='ir'?'llvmDisPath':'llvmObjdumpPath'}.`);
       dir=await fsp.mkdtemp(path.join(os.tmpdir(),'ultima-inspection-'));
-      await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:'Ultima generated code',cancellable:true},async(progress,token)=>{
+      await withToolProgress(vscode,context,{location:vscode.ProgressLocation.Notification,title:'Ultima generated code',cancellable:true},async(progress,token)=>{
         live(token,current); progress.report({message:mode==='ir'?'Generating full-LTO pre-link IR':mode==='metrics'?'Measuring native object':'Disassembling native object'});
         log(`\n${active} — ${mode} (standalone, no project build flags or linking)\nCompiler: ${compiler}\nTool: ${info.tool}`);
         const results=await inspect(info,mode,second?[first,second]:[first],dir,token,{current,log,execute:deps.execute,timeout:config.get('timeout',120)*1000});
@@ -157,10 +160,16 @@ function register_inspection(vscode,context,deps={}) {
     } catch(error){log(error.message);vscode.window.showWarningMessage('Ultima inspection: '+error.message);}
     finally{if(dir)await fsp.rm(dir,{recursive:true,force:true}).catch(e=>log('Cleanup: '+e.message));busy=false;}
   }
-  context.subscriptions.push(output,vscode.workspace.registerTextDocumentContentProvider(SCHEME,store),{dispose(){disposed=true;store.clear();}},
-    vscode.commands.registerCommand('ultima.inspectAssembly',()=>command('assembly')),
-    vscode.commands.registerCommand('ultima.inspectIR',()=>command('ir')),
-    vscode.commands.registerCommand('ultima.inspectObjectMetrics',()=>command('metrics')),
-    vscode.commands.registerCommand('ultima.compareGeneratedCode',()=>command(null,true)));
+  context.subscriptions.push({dispose(){disposed=true;store.clear();}});
+  context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider(SCHEME,store));
+  return {
+    'ultima.inspectAssembly': ()=>command('assembly'),
+    'ultima.inspectIR': ()=>command('ir'),
+    'ultima.inspectObjectMetrics': ()=>command('metrics'),
+    'ultima.compareGeneratedCode': ()=>command(null,true)
+  };
 }
-module.exports={levels,find_tool,plan,inspect,create_store,register_inspection};
+function register_inspection(vscode, context, ...args) {
+  registerHandlers(vscode, context, create_inspection_commands(vscode, context, ...args));
+}
+module.exports={create_inspection_commands,levels,find_tool,plan,inspect,create_store,register_inspection};

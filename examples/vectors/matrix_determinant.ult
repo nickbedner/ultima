@@ -1,24 +1,45 @@
+// Source-library counterpart of matrix_determinant.ult; legacy fixture retained during migration
+include "../../lib/math.hult";
+
+// Test-local factories for the original column-ordered inputs
+mat3 fixture_mat3_elements(f32 e0, f32 e1, f32 e2, f32 e3, f32 e4, f32 e5, f32 e6, f32 e7, f32 e8) {
+  return {{vec3(e0, e1, e2), vec3(e3, e4, e5), vec3(e6, e7, e8)}};
+}
+
+mat2 fixture_mat2_elements(f32 e0, f32 e1, f32 e2, f32 e3) {
+  return {{vec2(e0, e1), vec2(e2, e3)}};
+}
+
+dmat2 fixture_dmat2_elements(f64 e0, f64 e1, f64 e2, f64 e3) {
+  return {{dvec2(e0, e1), dvec2(e2, e3)}};
+}
+
+mat4 fixture_mat4_elements(f32 e0, f32 e1, f32 e2, f32 e3, f32 e4, f32 e5, f32 e6, f32 e7, f32 e8, f32 e9, f32 e10, f32 e11, f32 e12, f32 e13, f32 e14, f32 e15) {
+  return {{vec4(e0, e1, e2, e3), vec4(e4, e5, e6, e7), vec4(e8, e9, e10, e11), vec4(e12, e13, e14, e15)}};
+}
+
+
 global i32 calls = 0;
-mat3 make_matrix() { calls += 1; return mat3(1,2,3,4,5,6,7,8,10); }
+mat3 make_matrix() { calls += 1; return fixture_mat3_elements(1, 2, 3, 4, 5, 6, 7, 8, 10); }
 bool verify_determinant() {
-  if (determinant(mat2(1,2,3,4)) != -2.0) return false;
-  if (determinant(dmat2(1,2,3,4)) != -2.0) return false;
-  mat3 a = mat3(1,2,3,4,5,6,7,8,10);
+  if (determinant(fixture_mat2_elements(1, 2, 3, 4)) != -2.0) return false;
+  if (determinant(fixture_dmat2_elements(1, 2, 3, 4)) != -2.0) return false;
+  mat3 a = fixture_mat3_elements(1, 2, 3, 4, 5, 6, 7, 8, 10);
   if (determinant(a) != -3.0 || determinant(transpose(a)) != -3.0) return false;
-  if (determinant(dmat3(a)) != -3.0) return false;
-  mat4 b = mat4(1,0,4,3,2,2,1,0,3,1,0,1,4,3,2,1);
+  if (determinant(dmatrix3_from(a)) != -3.0) return false;
+  mat4 b = fixture_mat4_elements(1, 0, 4, 3, 2, 2, 1, 0, 3, 1, 0, 1, 4, 3, 2, 1);
   if (determinant(b) != -1.0 || determinant(transpose(b)) != -1.0) return false;
-  if (determinant(dmat4(b)) != -1.0) return false;
-  if (determinant(mat4(2)) != 16.0 || determinant(mat3(-2)) != -8.0) return false;
-  if (determinant(mat3(0)) != 0.0 || determinant(mat2(1,2,1,2)) != 0.0) return false;
-  if (determinant(mat4(1)*b) != -1.0) return false;
+  if (determinant(dmatrix4_from(b)) != -1.0) return false;
+  if (determinant(matrix4_diagonal(2)) != 16.0 || determinant(matrix3_diagonal(-2)) != -8.0) return false;
+  if (determinant(matrix3_diagonal(0)) != 0.0 || determinant(fixture_mat2_elements(1, 2, 1, 2)) != 0.0) return false;
+  if (determinant(matrix4_diagonal(1)*b) != -1.0) return false;
   f64 widened = determinant(a);
   if (widened != -3.0) return false;
   return true;
 }
 const VERIFIED = verify_determinant();
-const f32 DET = determinant(mat3(1,2,3,4,5,6,7,8,10));
-const f64 DET64 = determinant(dmat4(2));
+const f32 DET = determinant(fixture_mat3_elements(1, 2, 3, 4, 5, 6, 7, 8, 10));
+const f64 DET64 = determinant(dmatrix4_diagonal(2));
 i64 main() {
   if (!VERIFIED || !verify_determinant() || DET != -3.0 || DET64 != 16.0) return 1;
   if (determinant(make_matrix()) != -3.0 || calls != 1) return 2;

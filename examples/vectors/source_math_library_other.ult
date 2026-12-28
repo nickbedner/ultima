@@ -1,0 +1,14 @@
+// Source-library counterpart; legacy regression retained
+include "../../lib/math.hult";
+
+mat4 source_other_projection() {
+  return ortho_lh_zo((f32)-2, 2, -2, 2, 1, 9);
+}
+
+internal bool verify_local_projection() {
+  mat4 m = ortho_lh_zo((f32)-2, 2, -2, 2, 1, 9);
+  vec4 near_point = m * vec4(0, 0, 1, 1);
+  vec4 far_point = m * vec4(0, 0, 9, 1);
+  return near_point.z == 0 && far_point.z == 1;
+}
+const VERIFIED = verify_local_projection();

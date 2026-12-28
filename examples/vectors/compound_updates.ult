@@ -1,3 +1,5 @@
+include "../../lib/vector_aliases.hult";
+
 // Whole-vector compound updates, including single-evaluation destinations.
 struct Particle alias Particle {
   vec3 position;

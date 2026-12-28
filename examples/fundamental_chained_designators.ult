@@ -1,0 +1,58 @@
+include "../lib/vector_aliases.hult";
+
+struct Point alias Point {
+  i32 x, y;
+}
+struct Entity alias Entity {
+  Point position;
+  i32 health;
+  i32[4] inventory;
+  Point[3] children;
+  vec3 scale;
+}
+enum Slot : u8 { A, B, C }
+i32 record_order(i32[1] trace, i32 n) {
+  trace[0] = trace[0] * 10 + n;
+  return n;
+}
+bool verify() {
+  i32[1] trace = 0;
+  Entity entity = {
+    .position.y = record_order(trace, 1),
+    .health = record_order(trace, 2),
+    .position.x = record_order(trace, 3),
+    .inventory[Slot.C] = 42,
+    .children[1].y = 17,
+    .children[1].x = 18,
+    .scale = vec3(1),
+  };
+  if (trace[0] != 123 || entity.position.x != 3 || entity.position.y != 1 || entity.health != 2)
+    return false;
+  if (entity.inventory[2] != 42 || entity.inventory[0] != 0 || entity.children[1].y != 17 || entity.children[1].x != 18 || entity.children[0].x != 0 || entity.scale.z != 1)
+    return false;
+  i32[3][4] grid = {[2][3] = 42, [0][1] = 17, [2][0] = 12};
+  Point[3] points = {[2].y = 9, [1] = {.x = 7}, [2].x = 8};
+  return grid[2][3] == 42 && grid[2][0] == 12 && grid[0][1] == 17 && grid[1][2] == 0 && points[2].x == 8 && points[2].y == 9 && points[1].x == 7 && points[0].y == 0;
+}
+const VERIFIED = verify();
+global Entity stored = {.position.x = 10, .inventory[3] = 99, .position.y = 20};
+global i32[2][3] sparse = {[1][2] = 13, [1][0] = 19};
+struct Refs alias Refs { i32*[3] pointers; }
+global i32 target = 42;
+global Refs refs = {.pointers[1] = &target};
+i64 main() {
+  if (!VERIFIED || !verify())
+    return 1;
+  if (stored.position.x != 10 || stored.position.y != 20 || stored.inventory[3] != 99 || stored.inventory[0] != 0)
+    return 2;
+  if (sparse[1][0] != 19 || sparse[1][2] != 13 || sparse[0][0] != 0)
+    return 3;
+  if (refs.pointers[0] != null || *refs.pointers[1] != 42)
+    return 4;
+  i32 local = 17;
+  Refs r = {.pointers[2] = &local};
+  if (r.pointers[0] != null || *r.pointers[2] != 17)
+    return 5;
+  print(42);
+  return 0;
+}

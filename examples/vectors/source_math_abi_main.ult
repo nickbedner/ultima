@@ -1,0 +1,114 @@
+include "source_math_abi.hult";
+
+i64 main() {
+  {
+    mat2 original = {{vec2(1, 2), vec2(3, 4)}};
+    mat2 saved = {{vec2(0), vec2(0)}};
+    vec2 delta = vec2(2, 3);
+    mat2 result = math_abi_mat2(original, (f32)3, delta, &saved);
+    if (size(mat2) != 2 * size(vec2) || alignment(mat2) != alignment(vec2) || offset(mat2, columns) != 0)
+      return 1;
+    if (math_abi_size_mat2() != size(mat2) || math_abi_alignment_mat2() != alignment(mat2))
+      return 11;
+    for (usize c = 0; c < 2; c++) {
+      for (usize r = 0; r < 2; r++) {
+        f32 expected = (f32)(1 + c * 2 + r);
+        if (original[c][r] != expected || saved[c][r] != expected || result[c][r] != expected * 3 + (f32)(r + 2))
+          return 21;
+      }
+    }
+  }
+
+  {
+    mat3 original = {{vec3(1, 2, 3), vec3(4, 5, 6), vec3(7, 8, 9)}};
+    mat3 saved = {{vec3(0), vec3(0), vec3(0)}};
+    vec3 delta = vec3(2, 3, 4);
+    mat3 result = math_abi_mat3(original, (f32)3, delta, &saved);
+    if (size(mat3) != 3 * size(vec3) || alignment(mat3) != alignment(vec3) || offset(mat3, columns) != 0)
+      return 2;
+    if (math_abi_size_mat3() != size(mat3) || math_abi_alignment_mat3() != alignment(mat3))
+      return 12;
+    for (usize c = 0; c < 3; c++) {
+      for (usize r = 0; r < 3; r++) {
+        f32 expected = (f32)(1 + c * 3 + r);
+        if (original[c][r] != expected || saved[c][r] != expected || result[c][r] != expected * 3 + (f32)(r + 2))
+          return 22;
+      }
+    }
+  }
+
+  {
+    mat4 original = {{vec4(1, 2, 3, 4), vec4(5, 6, 7, 8), vec4(9, 10, 11, 12), vec4(13, 14, 15, 16)}};
+    mat4 saved = {{vec4(0), vec4(0), vec4(0), vec4(0)}};
+    vec4 delta = vec4(2, 3, 4, 5);
+    mat4 result = math_abi_mat4(original, (f32)3, delta, &saved);
+    if (size(mat4) != 4 * size(vec4) || alignment(mat4) != alignment(vec4) || offset(mat4, columns) != 0)
+      return 3;
+    if (math_abi_size_mat4() != size(mat4) || math_abi_alignment_mat4() != alignment(mat4))
+      return 13;
+    for (usize c = 0; c < 4; c++) {
+      for (usize r = 0; r < 4; r++) {
+        f32 expected = (f32)(1 + c * 4 + r);
+        if (original[c][r] != expected || saved[c][r] != expected || result[c][r] != expected * 3 + (f32)(r + 2))
+          return 23;
+      }
+    }
+  }
+
+  {
+    dmat2 original = {{dvec2(1, 2), dvec2(3, 4)}};
+    dmat2 saved = {{dvec2(0), dvec2(0)}};
+    dvec2 delta = dvec2(2, 3);
+    dmat2 result = math_abi_dmat2(original, (f64)3, delta, &saved);
+    if (size(dmat2) != 2 * size(dvec2) || alignment(dmat2) != alignment(dvec2) || offset(dmat2, columns) != 0)
+      return 4;
+    if (math_abi_size_dmat2() != size(dmat2) || math_abi_alignment_dmat2() != alignment(dmat2))
+      return 14;
+    for (usize c = 0; c < 2; c++) {
+      for (usize r = 0; r < 2; r++) {
+        f64 expected = (f64)(1 + c * 2 + r);
+        if (original[c][r] != expected || saved[c][r] != expected || result[c][r] != expected * 3 + (f64)(r + 2))
+          return 24;
+      }
+    }
+  }
+
+  {
+    dmat3 original = {{dvec3(1, 2, 3), dvec3(4, 5, 6), dvec3(7, 8, 9)}};
+    dmat3 saved = {{dvec3(0), dvec3(0), dvec3(0)}};
+    dvec3 delta = dvec3(2, 3, 4);
+    dmat3 result = math_abi_dmat3(original, (f64)3, delta, &saved);
+    if (size(dmat3) != 3 * size(dvec3) || alignment(dmat3) != alignment(dvec3) || offset(dmat3, columns) != 0)
+      return 5;
+    if (math_abi_size_dmat3() != size(dmat3) || math_abi_alignment_dmat3() != alignment(dmat3))
+      return 15;
+    for (usize c = 0; c < 3; c++) {
+      for (usize r = 0; r < 3; r++) {
+        f64 expected = (f64)(1 + c * 3 + r);
+        if (original[c][r] != expected || saved[c][r] != expected || result[c][r] != expected * 3 + (f64)(r + 2))
+          return 25;
+      }
+    }
+  }
+
+  {
+    dmat4 original = {{dvec4(1, 2, 3, 4), dvec4(5, 6, 7, 8), dvec4(9, 10, 11, 12), dvec4(13, 14, 15, 16)}};
+    dmat4 saved = {{dvec4(0), dvec4(0), dvec4(0), dvec4(0)}};
+    dvec4 delta = dvec4(2, 3, 4, 5);
+    dmat4 result = math_abi_dmat4(original, (f64)3, delta, &saved);
+    if (size(dmat4) != 4 * size(dvec4) || alignment(dmat4) != alignment(dvec4) || offset(dmat4, columns) != 0)
+      return 6;
+    if (math_abi_size_dmat4() != size(dmat4) || math_abi_alignment_dmat4() != alignment(dmat4))
+      return 16;
+    for (usize c = 0; c < 4; c++) {
+      for (usize r = 0; r < 4; r++) {
+        f64 expected = (f64)(1 + c * 4 + r);
+        if (original[c][r] != expected || saved[c][r] != expected || result[c][r] != expected * 3 + (f64)(r + 2))
+          return 26;
+      }
+    }
+  }
+
+  print(42);
+  return 0;
+}

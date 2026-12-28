@@ -1,3 +1,5 @@
+include "../../lib/vector_aliases.hult";
+
 global i32 calls=0;
 i32* address(i32* p){calls=calls*10+1;return p;}
 ivec4 value(){calls=calls*10+2;return ivec4(10,20,30,40);}

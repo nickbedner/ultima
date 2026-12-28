@@ -1,0 +1,21 @@
+include "../lib/vector_math.hult";
+include "../lib/matrix_math.hult";
+include "../lib/camera_math.hult";
+include "../lib/math_legacy.hult";
+include "../lib/math_canonical.hult";
+include "../lib/math.hult";
+
+bool verify() {
+  vec3 direction = normalize(vec3(0, 0, -2));
+  mat4 view = look_at_rh(vec3(0), direction, vec3(0, 1, 0));
+  return all(direction == vec3(0, 0, -1)) && determinant(view) == 1;
+}
+
+const VERIFIED = verify();
+
+i64 main() {
+  if (!VERIFIED || !verify())
+    return 1;
+  print(42);
+  return 0;
+}

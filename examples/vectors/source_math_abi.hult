@@ -1,0 +1,21 @@
+// Explicit cross-unit signatures for all source-defined matrix types
+include "../../lib/math.hult";
+
+mat2 math_abi_mat2(mat2 input, f32 scale, vec2 delta, mat2* saved);
+usize math_abi_size_mat2();
+usize math_abi_alignment_mat2();
+mat3 math_abi_mat3(mat3 input, f32 scale, vec3 delta, mat3* saved);
+usize math_abi_size_mat3();
+usize math_abi_alignment_mat3();
+mat4 math_abi_mat4(mat4 input, f32 scale, vec4 delta, mat4* saved);
+usize math_abi_size_mat4();
+usize math_abi_alignment_mat4();
+dmat2 math_abi_dmat2(dmat2 input, f64 scale, dvec2 delta, dmat2* saved);
+usize math_abi_size_dmat2();
+usize math_abi_alignment_dmat2();
+dmat3 math_abi_dmat3(dmat3 input, f64 scale, dvec3 delta, dmat3* saved);
+usize math_abi_size_dmat3();
+usize math_abi_alignment_dmat3();
+dmat4 math_abi_dmat4(dmat4 input, f64 scale, dvec4 delta, dmat4* saved);
+usize math_abi_size_dmat4();
+usize math_abi_alignment_dmat4();

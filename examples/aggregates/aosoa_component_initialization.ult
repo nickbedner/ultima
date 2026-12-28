@@ -1,3 +1,5 @@
+include "../../lib/vector_aliases.hult";
+
 struct P alias P {vec3 pos;i32 n;dvec2 uv;bool active;ivec4 ids;}
 P make(i32[1] calls){calls[0]+=1;P p={vec3(1,2,3),7,dvec2(4,5),true,ivec4(6,7,8,9)};return p;}
 const P SEED={vec3(9),10,dvec2(11),true,ivec4(12)};

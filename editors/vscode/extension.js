@@ -226,8 +226,9 @@ function register_formatting(vscode, context) {
   }));
 }
 
-let languageClient;
+let languageClient, extensionLifetime;
 function activate(context) {
+  extensionLifetime = require('./lifetime').lifetimeFor(context);
   const { create_checker } = require('./checker');
   register_formatting(vscode, context);
   require('./editing').register_editing(vscode, context);
@@ -250,9 +251,13 @@ function activate(context) {
   require('./build-run').register_build(vscode, context);
   require('./projects').register_projects(vscode, context);
   require('./testing').register_testing(vscode, context);
-  require('./benchmarks').register_benchmarks(vscode, context);
-  require('./code-inspection').register_inspection(vscode, context);
+  require('./tooling').registerTooling(vscode, context);
 }
 
-async function deactivate() { await languageClient?.session.dispose(); languageClient = undefined; }
+async function deactivate() {
+  const lifetime=extensionLifetime; extensionLifetime=undefined;
+  lifetime?.dispose();
+  const client=languageClient; languageClient=undefined;
+  await Promise.all([client?.session.dispose(),lifetime?.drain()]);
+}
 module.exports = { activate, deactivate };

@@ -42,17 +42,16 @@ that differ only by alias spelling have the same parameter types.
 ## Current limits
 
 - File scope only; alias targets must already be known. Aggregate aliases refer to
-  previously declared source records, not the legacy synthesized matrix aliases.
+  previously declared source records.
 - Alias array extents must be positive integer literals. Existing shape and type
   restrictions still apply at each use site. A suffix on an unshaped alias works
   like the equivalent ordinary type; pointer suffixes on raw-pointer aliases and
   supported one-dimensional fixed-array aliases also work. Additional array
   suffixes on an already-shaped alias and unsupported pointer composition are
   rejected rather than silently changing layout.
-- Explicit aliases of the legacy game-vector names must appear before their first
-  built-in type use. Built-in game-vector and matrix names remain available during
-  the transition to a source-level mathematics library. Generic SIMD operations
-  remain part of the core language.
+- Game-vector and matrix names are provided by the standard library. Include
+  their declarations before using them. General SIMD operations remain part
+  of the core language.
 - Alias names must not collide with existing type aliases, enum or callback names,
   file-scope function names, or file-scope value names. Local names should avoid
   colliding with alias spellings to keep declaration and cast syntax unambiguous.

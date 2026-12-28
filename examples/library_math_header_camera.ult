@@ -1,0 +1,22 @@
+include "../lib/camera_math.hult";
+include "../lib/matrix_math.hult";
+
+// Camera helpers use the prefixed geometry implementation, not vector_math
+internal vec3 normalize(vec3 a) @expression { a; }
+
+bool verify() {
+  mat4 view = look_at_rh(vec3(0), vec3(0, 0, -1), vec3(0, 1, 0));
+  mat4 proj = perspective_rh_zo(radians((f32)90), 1, 1, 10);
+  vec4 near_point = proj * view * vec4(0, 0, -1, 1);
+  return abs(near_point.z) < 0.00001 && near_point.w == 1 &&
+    all(normalize(vec3(2)) == vec3(2));
+}
+
+const VERIFIED = verify();
+
+i64 main() {
+  if (!VERIFIED || !verify())
+    return 1;
+  print(42);
+  return 0;
+}

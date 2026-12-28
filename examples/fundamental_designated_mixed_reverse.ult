@@ -1,0 +1,5 @@
+struct Point alias Point { i32 x, y; }
+i64 main() {
+  Point p = {1, .x = 2};
+  return 0;
+}

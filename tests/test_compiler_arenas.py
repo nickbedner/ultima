@@ -96,7 +96,7 @@ i64 main() { print(V[3]); return 0; }
     assert result.returncode == 0, (result.stdout[-1000:], result.stderr)
     profile = next(json.loads(line) for line in result.stderr.splitlines() if line.startswith('{"version":1,"kind":"compile_profile"'))
     arenas = profile['arenas']
-    assert set(arenas) == {'parser_nodes','conditional_prefix','comptime_scratch','semantic_nodes','semantic_frames','parser_strings','parser_sources','header_tokens','parser_temporary','parser_arrays','parser_builders','backend_scratch','driver_storage'}
+    assert set(arenas) == {'parser_nodes','conditional_prefix','comptime_scratch','semantic_nodes','semantic_frames','parser_strings','parser_sources','header_tokens','parser_temporary','parser_arrays','parser_builders','parser_metadata','backend_scratch','driver_storage','object_cache_temporary'}
     for a in arenas.values():
         assert a['live_bytes'] == 0, a
         assert 0 <= a['peak_bytes'] <= a['mapped_bytes'], a

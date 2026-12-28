@@ -4,6 +4,19 @@
 #include <stdio.h>
 #include <string.h>
 #include "parser.h"
+#include "compiler_hash.h"
+
+static void hash_test(void) {
+  const char bytes[] = {'a', 0, (char)0xff, 'z'};
+  assert(compiler_hash_bytes("", 0) == UINT64_C(0xcbf29ce484222325));
+  assert(compiler_hash_name("hello") == UINT64_C(0xa430d84680aabd0b));
+  assert(compiler_hash_bytes("hello!", 5) == compiler_hash_name("hello"));
+  assert(compiler_hash_bytes(bytes, sizeof(bytes)) == UINT64_C(0xa9d4ef820c0b1761));
+  assert(compiler_hash_name(bytes) == compiler_hash_bytes(bytes, 1));
+  char name[] = "hello";
+  assert(compiler_name_equal(name, "hello"));
+  assert(!compiler_name_equal(name, "Hello"));
+}
 
 static void pool_test(void) {
   struct CompilerArenaStats stats = {0};
@@ -65,6 +78,7 @@ static void parser_test(void) {
 }
 
 int main(void) {
+  hash_test();
   pool_test();
   parser_test();
   puts("Compiler string pool and parser lifetime passed");

@@ -1,0 +1,8 @@
+foreach(required IN ITEMS WORK_DIR TEST_SCRIPT)
+  if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
+    message(FATAL_ERROR "Missing ${required}")
+  endif()
+endforeach()
+file(MAKE_DIRECTORY "${WORK_DIR}")
+file(REMOVE "${WORK_DIR}/program${EXE_SUFFIX}")
+include("${TEST_SCRIPT}")

@@ -1,3 +1,5 @@
+include "../../lib/vector_aliases.hult";
+
 struct Body alias Body {
   vec3 position;
   f32 lifetime;

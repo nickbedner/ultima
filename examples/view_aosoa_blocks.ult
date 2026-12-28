@@ -1,3 +1,5 @@
+include "../lib/vector_aliases.hult";
+
 struct Body alias Body {u8 tag;vec3 position;f32 x;f32 velocity;f64 life;bool active;i32 blocks;}
 global i32 calls=0;
 i32 next(i32 b){calls+=1;return b;}

@@ -2,6 +2,7 @@
 // Experimental bridge to the native compiler. See IDE-PROTOCOL.md.
 const { CompilerSession, MAX_INPUT, MAX_OUTPUT } = require('./compiler-session');
 const { execFile } = require('node:child_process');
+const { TextDecoder } = require('node:util');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL, fileURLToPath } = require('node:url');
@@ -24,15 +25,29 @@ const supportsLegend = cap => JSON.stringify(cap.semanticTokensLegend?.tokenType
 const local = d => d.languageId === 'ultima' && d.uri.scheme === 'file' && path.isAbsolute(d.uri.fsPath);
 const uriOf = d => pathToFileURL(d.uri.fsPath).href;
 const envelope = v => v?.protocol === PROTOCOL && v.version === VERSION;
+// The editor and the compiler-side conformance probe use the same negotiation.
+function negotiateCapabilities(cap) {
+  if (!envelope(cap) || cap.positionEncoding !== 'utf-16' || cap.overlays !== true || !Array.isArray(cap.methods)) return null;
+  const methods = [...new Set(cap.methods.filter(m => METHODS.has(m) &&
+    (m !== 'semanticTokens/full' || supportsLegend(cap)) &&
+    (!renameMethod(m) || (cap.methods.includes('prepareRename') && cap.methods.includes('rename'))) &&
+    (!hierarchy.isFollow(m) || cap.methods.includes(m.startsWith('callHierarchy/') ? 'prepareCallHierarchy' : 'prepareTypeHierarchy'))))];
+  const persistent = cap.sessionTransport === 'ndjson-v1';
+  return { methods, persistent, delta: persistent && cap.sessionOverlays === 'delta-v1' };
+}
+function splitsPair(text, offset) {
+  const a = text.charCodeAt(offset - 1), b = text.charCodeAt(offset);
+  return a >= 0xd800 && a <= 0xdbff && b >= 0xdc00 && b <= 0xdfff;
+}
 
 function run(compiler, flag, input, signal) {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(new Error('Cancelled'));
     const child = execFile(compiler, [flag], { cwd: path.dirname(compiler), windowsHide: true,
-      encoding: 'utf8', timeout: 1200, maxBuffer: MAX_OUTPUT, signal, killSignal: 'SIGKILL' },
+      encoding: 'buffer', timeout: 1200, maxBuffer: MAX_OUTPUT, signal, killSignal: 'SIGKILL' },
     (error, stdout) => {
       if (error) return reject(error);
-      try { resolve(JSON.parse(stdout)); } catch (e) { reject(e); }
+      try { resolve(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(stdout))); } catch (e) { reject(e); }
     });
     // EPIPE is normal if an older compiler exits without reading stdin.
     child.stdin.on('error', () => {});
@@ -48,7 +63,8 @@ function fileIdentity(file) {
 function validPosition(p, lines) {
   return Number.isSafeInteger(p?.line) && p.line >= 0 && p.line <= 8 * 1024 * 1024 &&
     Number.isSafeInteger(p.character) && p.character >= 0 && p.character <= 8 * 1024 * 1024 &&
-    (!lines || (p.line < lines.starts.length && p.character <= lines.ends[p.line] - lines.starts[p.line]));
+    (!lines || (p.line < lines.starts.length && p.character <= lines.ends[p.line] - lines.starts[p.line] &&
+      !splitsPair(lines.text, lines.starts[p.line] + p.character)));
 }
 function validRange(r, lines) {
   return validPosition(r?.start, lines) && validPosition(r.end, lines) &&
@@ -104,7 +120,7 @@ function signatureHelp(result) {
     for (const p of s.parameters) {
       const l = p?.label;
       if (!(singleLine(l, 4096, true) && s.label.includes(l)) && !(Array.isArray(l) && l.length === 2 &&
-          l.every(Number.isSafeInteger) && l[0] >= 0 && l[0] < l[1] && l[1] <= s.label.length)) return undefined;
+          l.every(Number.isSafeInteger) && l[0] >= 0 && l[0] < l[1] && l[1] <= s.label.length && !splitsPair(s.label, l[0]) && !splitsPair(s.label, l[1]))) return undefined;
       if (p.documentation !== undefined && !bounded(p.documentation, 8192)) return undefined;
       parameters.push({ label: Array.isArray(l) ? [...l] : l, ...(p.documentation !== undefined ? { documentation: plain(p.documentation) } : {}) });
     }
@@ -361,13 +377,8 @@ class CompilerQueries {
         let methods = [], persistent = false, delta = false;
         try {
           const cap = await this.invoke(compiler, '--ide-capabilities=json', '', controller.signal);
-          if (envelope(cap) && cap.positionEncoding === 'utf-16' && cap.overlays === true && Array.isArray(cap.methods)) {
-            persistent = cap.sessionTransport === 'ndjson-v1';
-            delta = persistent && cap.sessionOverlays === 'delta-v1';
-            methods = cap.methods.filter(m => METHODS.has(m) && (m !== 'semanticTokens/full' || supportsLegend(cap)) &&
-              (!renameMethod(m) || (cap.methods.includes('prepareRename') && cap.methods.includes('rename'))) &&
-              (!hierarchy.isFollow(m) || cap.methods.includes(m.startsWith('callHierarchy/') ? 'prepareCallHierarchy' : 'prepareTypeHierarchy')));
-          }
+          const negotiated = negotiateCapabilities(cap);
+          if (negotiated) ({ methods, persistent, delta } = negotiated);
         } catch { /* old compiler or unavailable interface */ }
         if (!current()) return unavailable();
         cached = { methods, persistent, delta, until: this.now() + (methods.length ? 300000 : 30000) };
@@ -388,4 +399,4 @@ class CompilerQueries {
     finally { subscription?.dispose(); if (controller) this.active.delete(controller); }
   }
 }
-module.exports = { CompilerQueries, response, run, PROTOCOL, VERSION, METHODS, validateRename, overlayInput };
+module.exports = { CompilerQueries, response, run, PROTOCOL, VERSION, METHODS, validateRename, overlayInput, negotiateCapabilities };

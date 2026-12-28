@@ -2,6 +2,7 @@
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { TextDecoder } = require('node:util');
+const {ByteBuffer}=require('../process-runner');
 const MAX_INPUT = 2 * 1024 * 1024;
 const MAX_OUTPUT = 256 * 1024;
 
@@ -12,7 +13,7 @@ class CompilerSession {
     cwd: path.dirname(compiler), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe']
   }), timeout = 1200, idle = 30000, onFailure = () => {} } = {}) {
     Object.assign(this, { timeout, idle, onFailure });
-    this.pending = new Map(); this.dead = false; this.buffer = Buffer.alloc(0);
+    this.pending = new Map(); this.dead = false; this.buffer = new ByteBuffer(MAX_OUTPUT);
     this.child = launch();
     this.child.stdout.on('data', data => this.receive(data));
     // Drain stderr, but do not retain unbounded compiler logs.
@@ -63,10 +64,10 @@ class CompilerSession {
       while (start < chunk.length) {
         const newline = chunk.indexOf(10, start), end = newline < 0 ? chunk.length : newline;
         if (this.buffer.length + end - start > MAX_OUTPUT) throw new Error('Compiler session response exceeded limit');
-        this.buffer = Buffer.concat([this.buffer, chunk.subarray(start, end)]);
+        this.buffer.append(chunk.subarray(start,end));
         if (newline < 0) break;
-        const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(this.buffer));
-        this.buffer = Buffer.alloc(0); start = newline + 1;
+        const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(this.buffer.buffer.subarray(0,this.buffer.length)));
+        this.buffer.length=0; start = newline + 1;
         const finish = this.pending.get(value?.id);
         if (!finish || value.protocol !== 'ultima.ide' || value.version !== 1 ||
             !['ok', 'unavailable'].includes(value.status) || !Object.hasOwn(value, 'result')) throw new Error('Invalid compiler session response');
@@ -77,7 +78,7 @@ class CompilerSession {
   fail(error) { if (!this.dead) { this.stop(error); this.onFailure(error); } }
   stop(error = new Error('Compiler session stopped')) {
     if (this.dead) return;
-    this.dead = true; clearTimeout(this.idleTimer); this.buffer = Buffer.alloc(0);
+    this.dead = true; clearTimeout(this.idleTimer); this.buffer = new ByteBuffer(MAX_OUTPUT);
     for (const finish of this.pending.values()) finish(error);
     this.child.stdin.destroy(); this.child.kill('SIGKILL');
   }

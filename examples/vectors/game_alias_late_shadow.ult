@@ -1,3 +1,4 @@
+include "../../lib/vector_aliases.hult";
 vec3 identity(vec3 a) { return a; }
 struct Point alias vec3 { i32 x; }
 i64 main() { return 0; }

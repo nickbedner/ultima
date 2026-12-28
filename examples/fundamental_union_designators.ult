@@ -1,0 +1,75 @@
+struct Pair alias Pair {
+  i32 x, y;
+}
+
+union Value alias Value {
+  u8 first;
+  f32 real;
+  u64 bits;
+  Pair pair;
+  i32[3] array;
+  simd f32[4] lanes;
+  i32* pointer;
+}
+
+union Word alias Word {
+  u64 bits;
+  f32 real;
+  bool enabled;
+}
+
+union Reference alias Reference {
+  void* raw;
+  i32* number;
+}
+
+global i32 target = 42;
+global Reference ref = {.number = &target};
+global Value wide = {.bits = 4294967298};
+global Value real = {.real = 3.5};
+global Word flag = {.enabled = true};
+struct Holder alias Holder { Value value; }
+global Holder holder = {.value = {.bits = 12345}};
+global Value[2] table = {[1] = {.bits = 70000}};
+
+global i32 calls = 0;
+i32 next() {
+  calls++;
+  return 9;
+}
+
+Value make() {
+  return {.pair = {.y = next()}};
+}
+
+i64 main() {
+  if (wide.bits != 4294967298 || real.real != 3.5 || ref.number[0] != 42 || !flag.enabled)
+    return 1;
+  if (holder.value.bits != 12345 || table[0].bits != 0 || table[1].bits != 70000)
+    return 2;
+  Value v = make();
+  if (v.pair.x != 0 || v.pair.y != 9 || calls != 1)
+    return 3;
+  Value arr = {.array = {[2] = 42}};
+  v = arr;
+  if (v.array[0] != 0 || v.array[2] != 42)
+    return 4;
+  Value copy = v;
+  if (copy.array[2] != 42)
+    return 5;
+  Value s = {.lanes = {1, 2, 3, 4}};
+  if (s.lanes.w != 4)
+    return 6;
+  i32 local = 7;
+  Value p = {.pointer = &local};
+  if (p.pointer[0] != 7)
+    return 7;
+  Value[2] local_table = {[1] = {.pair = {.x = next()}}};
+  if (local_table[0].bits != 0 || local_table[1].pair.x != 9 || calls != 2)
+    return 8;
+  persist Value saved = {.bits = 90000};
+  if (saved.bits != 90000)
+    return 9;
+  print(42);
+  return 0;
+}

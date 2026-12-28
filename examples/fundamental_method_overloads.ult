@@ -1,0 +1,75 @@
+include "../lib/vector_aliases.hult";
+
+struct Offset alias Offset {
+  vec3 delta;
+}
+
+struct Player alias Player {
+  vec3 position;
+  i32 health;
+
+  void move(vec3 offset) {
+    position += offset;
+  }
+
+  void move(f32 x, f32 y, f32 z) {
+    position += vec3(x, y, z);
+  }
+
+  void move(Offset offset) {
+    position += offset.delta;
+  }
+
+  i32 heal(i32 amount) {
+    health += amount;
+    return health;
+  }
+
+  i32 heal(i64 amount) {
+    health += (i32)amount + 100;
+    return health;
+  }
+
+  i32 heal() @expression {
+    health;
+  }
+}
+
+struct Enemy alias Enemy {
+  i32 health;
+  i32 heal(i32 amount) { health += amount * 2; return health; }
+  i32 heal(bool enabled) { if (enabled) health++; return health; }
+}
+
+global i32 trace = 0;
+
+usize next_index() {
+  trace = trace * 10 + 1;
+  return 0;
+}
+
+i32 amount() {
+  trace = trace * 10 + 2;
+  return 5;
+}
+
+i64 main() {
+  Player initial = {.health = 10};
+  Player[2] players = initial;
+  players[0].move(vec3(1, 2, 3));
+  Player* p = &players[0];
+  p->move(4.0, 5.0, 6.0);
+  Offset offset = {.delta = vec3(1)};
+  p->move(offset);
+  if (p->position.x != 6 || p->position.y != 8 || p->position.z != 10)
+    return 1;
+  if (players[next_index()].heal(amount()) != 15 || trace != 12)
+    return 2;
+  if (p->heal((i64)2) != 117 || p->heal() != 117 || players[1].health != 10)
+    return 3;
+  Enemy e = {10};
+  if (e.heal((i32)3) != 16 || e.heal(true) != 17)
+    return 4;
+  print(42);
+  return 0;
+}

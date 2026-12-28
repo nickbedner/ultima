@@ -53,9 +53,16 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Check release tag
+      - name: Check release tag and publication policy
         if: github.ref_type == 'tag'
-        run: python tools/release.py check --tag "$GITHUB_REF_NAME"
+        env:
+          INTEGRATION_APPROVED: ${{ vars.ULTIMA_V1_RELEASE_APPROVED }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          approval=()
+          if [[ "$INTEGRATION_APPROVED" == true ]]; then approval=(--integration-approved); fi
+          python tools/release.py publication-policy --tag "$GITHUB_REF_NAME" "${approval[@]}"
       - run: npm run package
       - uses: actions/upload-artifact@v5.0.0
         with:
@@ -128,13 +135,17 @@ jobs:
           asset="ultima-language-$version.vsix"
           cd dist
           sha256sum --check "$asset.sha256"
-          gh release create "$GITHUB_REF_NAME" "$asset" "$asset.sha256" \
+          preview=()
+          if [[ "$version" == 0.* ]]; then preview=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "$asset" "$asset.sha256" "${preview[@]}" \
             --verify-tag --latest=false --title "Ultima VS Code $version" \
             --notes "Universal VS Code extension. Install the VSIX using Extensions: Install from VSIX. Compiler binaries are distributed separately."
   marketplace:
     if: >-
       github.event_name == 'push' && github.ref_type == 'tag' &&
       startsWith(github.ref_name, 'vscode-v') &&
+      !startsWith(github.ref_name, 'vscode-v0.') &&
+      vars.ULTIMA_V1_RELEASE_APPROVED == 'true' &&
       github.repository == 'nickbedner/ultima' &&
       vars.ULTIMA_MARKETPLACE_ENABLED == 'true' &&
       vars.ULTIMA_MARKETPLACE_PUBLISHER != ''

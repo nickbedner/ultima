@@ -1,3 +1,5 @@
+include "../lib/vector_aliases.hult";
+
 struct Particle alias Particle {vec3 position; i32 life;}
 global i32 calls=0;
 i32 next_index(){calls+=1;return 1;}

@@ -1,4 +1,5 @@
 #include "compiler_thinlto.h"
+#include "compiler_arena.h"
 #include <stdio.h>
 int main(int argc,char** argv) {
   if(argc!=5)return 2;

@@ -29,8 +29,7 @@ i32 verify() {
   V2 v=m*V2(2,3);
   if (v.x!=11.0 || v.y!=16.0) return 0;
   if ((m*V2(2,3)).y!=16.0) return 0;
-  mat2 native=mat2(1);
-  vec2 n=native*vec2(2,3);
+  simd f32[2] n=V2(2,3);
   if (n.x!=2 || n.y!=3) return 0;
   return 42;
 }

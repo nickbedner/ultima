@@ -1,3 +1,5 @@
+include "../lib/vector_aliases.hult";
+
 struct P alias P{vec3 pos;f64 mass;u8 tag;}
 global i32 calls=0;
 i32 next(){calls+=1;return 1;}

@@ -1,0 +1,408 @@
+include "../lib/math_canonical.hult";
+include "../lib/math.hult";
+include "../lib/matrix_compat.hult";
+
+bool verify_matrix2_compat() {
+  Matrix2 diagonal = matrix2_diagonal((f32)-2.5);
+  if (!all(diagonal[0] == vec2(-2.5, 0)))
+    return false;
+  if (!all(diagonal[1] == vec2(0, -2.5)))
+    return false;
+  Matrix2 s2 = {{vec2(0.5, 1.5), vec2(2.5, 3.5)}};
+  Matrix2 c2 = matrix2_from(s2);
+  if (!all(c2[0] == vec2(0.5, 1.5)))
+    return false;
+  if (!all(c2[1] == vec2(2.5, 3.5)))
+    return false;
+  Matrix3 s3 = {{vec3(0.5, 1.5, 2.5), vec3(3.5, 4.5, 5.5), vec3(6.5, 7.5, 8.5)}};
+  Matrix2 c3 = matrix2_from(s3);
+  if (!all(c3[0] == vec2(0.5, 1.5)))
+    return false;
+  if (!all(c3[1] == vec2(3.5, 4.5)))
+    return false;
+  Matrix4 s4 = {{vec4(0.5, 1.5, 2.5, 3.5), vec4(4.5, 5.5, 6.5, 7.5), vec4(8.5, 9.5, 10.5, 11.5), vec4(12.5, 13.5, 14.5, 15.5)}};
+  Matrix2 c4 = matrix2_from(s4);
+  if (!all(c4[0] == vec2(0.5, 1.5)))
+    return false;
+  if (!all(c4[1] == vec2(4.5, 5.5)))
+    return false;
+  DMatrix2 ds2 = {{dvec2(0.5, 1.5), dvec2(2.5, 3.5)}};
+  Matrix2 dc2 = matrix2_from(ds2);
+  if (!all(dc2[0] == vec2(0.5, 1.5)))
+    return false;
+  if (!all(dc2[1] == vec2(2.5, 3.5)))
+    return false;
+  DMatrix3 ds3 = {{dvec3(0.5, 1.5, 2.5), dvec3(3.5, 4.5, 5.5), dvec3(6.5, 7.5, 8.5)}};
+  Matrix2 dc3 = matrix2_from(ds3);
+  if (!all(dc3[0] == vec2(0.5, 1.5)))
+    return false;
+  if (!all(dc3[1] == vec2(3.5, 4.5)))
+    return false;
+  DMatrix4 ds4 = {{dvec4(0.5, 1.5, 2.5, 3.5), dvec4(4.5, 5.5, 6.5, 7.5), dvec4(8.5, 9.5, 10.5, 11.5), dvec4(12.5, 13.5, 14.5, 15.5)}};
+  Matrix2 dc4 = matrix2_from(ds4);
+  if (!all(dc4[0] == vec2(0.5, 1.5)))
+    return false;
+  if (!all(dc4[1] == vec2(4.5, 5.5)))
+    return false;
+  vec2 row = vec2(2, 3);
+  if (!all(row_multiply(row, s2) == vec2(5.5, 15.5)))
+    return false;
+  return true;
+}
+
+bool verify_matrix3_compat() {
+  Matrix3 diagonal = matrix3_diagonal((f32)-2.5);
+  if (!all(diagonal[0] == vec3(-2.5, 0, 0)))
+    return false;
+  if (!all(diagonal[1] == vec3(0, -2.5, 0)))
+    return false;
+  if (!all(diagonal[2] == vec3(0, 0, -2.5)))
+    return false;
+  Matrix2 s2 = {{vec2(0.5, 1.5), vec2(2.5, 3.5)}};
+  Matrix3 c2 = matrix3_from(s2);
+  if (!all(c2[0] == vec3(0.5, 1.5, 0)))
+    return false;
+  if (!all(c2[1] == vec3(2.5, 3.5, 0)))
+    return false;
+  if (!all(c2[2] == vec3(0, 0, 1)))
+    return false;
+  Matrix3 s3 = {{vec3(0.5, 1.5, 2.5), vec3(3.5, 4.5, 5.5), vec3(6.5, 7.5, 8.5)}};
+  Matrix3 c3 = matrix3_from(s3);
+  if (!all(c3[0] == vec3(0.5, 1.5, 2.5)))
+    return false;
+  if (!all(c3[1] == vec3(3.5, 4.5, 5.5)))
+    return false;
+  if (!all(c3[2] == vec3(6.5, 7.5, 8.5)))
+    return false;
+  Matrix4 s4 = {{vec4(0.5, 1.5, 2.5, 3.5), vec4(4.5, 5.5, 6.5, 7.5), vec4(8.5, 9.5, 10.5, 11.5), vec4(12.5, 13.5, 14.5, 15.5)}};
+  Matrix3 c4 = matrix3_from(s4);
+  if (!all(c4[0] == vec3(0.5, 1.5, 2.5)))
+    return false;
+  if (!all(c4[1] == vec3(4.5, 5.5, 6.5)))
+    return false;
+  if (!all(c4[2] == vec3(8.5, 9.5, 10.5)))
+    return false;
+  DMatrix2 ds2 = {{dvec2(0.5, 1.5), dvec2(2.5, 3.5)}};
+  Matrix3 dc2 = matrix3_from(ds2);
+  if (!all(dc2[0] == vec3(0.5, 1.5, 0)))
+    return false;
+  if (!all(dc2[1] == vec3(2.5, 3.5, 0)))
+    return false;
+  if (!all(dc2[2] == vec3(0, 0, 1)))
+    return false;
+  DMatrix3 ds3 = {{dvec3(0.5, 1.5, 2.5), dvec3(3.5, 4.5, 5.5), dvec3(6.5, 7.5, 8.5)}};
+  Matrix3 dc3 = matrix3_from(ds3);
+  if (!all(dc3[0] == vec3(0.5, 1.5, 2.5)))
+    return false;
+  if (!all(dc3[1] == vec3(3.5, 4.5, 5.5)))
+    return false;
+  if (!all(dc3[2] == vec3(6.5, 7.5, 8.5)))
+    return false;
+  DMatrix4 ds4 = {{dvec4(0.5, 1.5, 2.5, 3.5), dvec4(4.5, 5.5, 6.5, 7.5), dvec4(8.5, 9.5, 10.5, 11.5), dvec4(12.5, 13.5, 14.5, 15.5)}};
+  Matrix3 dc4 = matrix3_from(ds4);
+  if (!all(dc4[0] == vec3(0.5, 1.5, 2.5)))
+    return false;
+  if (!all(dc4[1] == vec3(4.5, 5.5, 6.5)))
+    return false;
+  if (!all(dc4[2] == vec3(8.5, 9.5, 10.5)))
+    return false;
+  vec3 row = vec3(2, 3, 4);
+  if (!all(row_multiply(row, s3) == vec3(15.5, 42.5, 69.5)))
+    return false;
+  return true;
+}
+
+bool verify_matrix4_compat() {
+  Matrix4 diagonal = matrix4_diagonal((f32)-2.5);
+  if (!all(diagonal[0] == vec4(-2.5, 0, 0, 0)))
+    return false;
+  if (!all(diagonal[1] == vec4(0, -2.5, 0, 0)))
+    return false;
+  if (!all(diagonal[2] == vec4(0, 0, -2.5, 0)))
+    return false;
+  if (!all(diagonal[3] == vec4(0, 0, 0, -2.5)))
+    return false;
+  Matrix2 s2 = {{vec2(0.5, 1.5), vec2(2.5, 3.5)}};
+  Matrix4 c2 = matrix4_from(s2);
+  if (!all(c2[0] == vec4(0.5, 1.5, 0, 0)))
+    return false;
+  if (!all(c2[1] == vec4(2.5, 3.5, 0, 0)))
+    return false;
+  if (!all(c2[2] == vec4(0, 0, 1, 0)))
+    return false;
+  if (!all(c2[3] == vec4(0, 0, 0, 1)))
+    return false;
+  Matrix3 s3 = {{vec3(0.5, 1.5, 2.5), vec3(3.5, 4.5, 5.5), vec3(6.5, 7.5, 8.5)}};
+  Matrix4 c3 = matrix4_from(s3);
+  if (!all(c3[0] == vec4(0.5, 1.5, 2.5, 0)))
+    return false;
+  if (!all(c3[1] == vec4(3.5, 4.5, 5.5, 0)))
+    return false;
+  if (!all(c3[2] == vec4(6.5, 7.5, 8.5, 0)))
+    return false;
+  if (!all(c3[3] == vec4(0, 0, 0, 1)))
+    return false;
+  Matrix4 s4 = {{vec4(0.5, 1.5, 2.5, 3.5), vec4(4.5, 5.5, 6.5, 7.5), vec4(8.5, 9.5, 10.5, 11.5), vec4(12.5, 13.5, 14.5, 15.5)}};
+  Matrix4 c4 = matrix4_from(s4);
+  if (!all(c4[0] == vec4(0.5, 1.5, 2.5, 3.5)))
+    return false;
+  if (!all(c4[1] == vec4(4.5, 5.5, 6.5, 7.5)))
+    return false;
+  if (!all(c4[2] == vec4(8.5, 9.5, 10.5, 11.5)))
+    return false;
+  if (!all(c4[3] == vec4(12.5, 13.5, 14.5, 15.5)))
+    return false;
+  DMatrix2 ds2 = {{dvec2(0.5, 1.5), dvec2(2.5, 3.5)}};
+  Matrix4 dc2 = matrix4_from(ds2);
+  if (!all(dc2[0] == vec4(0.5, 1.5, 0, 0)))
+    return false;
+  if (!all(dc2[1] == vec4(2.5, 3.5, 0, 0)))
+    return false;
+  if (!all(dc2[2] == vec4(0, 0, 1, 0)))
+    return false;
+  if (!all(dc2[3] == vec4(0, 0, 0, 1)))
+    return false;
+  DMatrix3 ds3 = {{dvec3(0.5, 1.5, 2.5), dvec3(3.5, 4.5, 5.5), dvec3(6.5, 7.5, 8.5)}};
+  Matrix4 dc3 = matrix4_from(ds3);
+  if (!all(dc3[0] == vec4(0.5, 1.5, 2.5, 0)))
+    return false;
+  if (!all(dc3[1] == vec4(3.5, 4.5, 5.5, 0)))
+    return false;
+  if (!all(dc3[2] == vec4(6.5, 7.5, 8.5, 0)))
+    return false;
+  if (!all(dc3[3] == vec4(0, 0, 0, 1)))
+    return false;
+  DMatrix4 ds4 = {{dvec4(0.5, 1.5, 2.5, 3.5), dvec4(4.5, 5.5, 6.5, 7.5), dvec4(8.5, 9.5, 10.5, 11.5), dvec4(12.5, 13.5, 14.5, 15.5)}};
+  Matrix4 dc4 = matrix4_from(ds4);
+  if (!all(dc4[0] == vec4(0.5, 1.5, 2.5, 3.5)))
+    return false;
+  if (!all(dc4[1] == vec4(4.5, 5.5, 6.5, 7.5)))
+    return false;
+  if (!all(dc4[2] == vec4(8.5, 9.5, 10.5, 11.5)))
+    return false;
+  if (!all(dc4[3] == vec4(12.5, 13.5, 14.5, 15.5)))
+    return false;
+  vec4 row = vec4(2, 3, 4, 5);
+  if (!all(row_multiply(row, s4) == vec4(33.0, 89.0, 145.0, 201.0)))
+    return false;
+  return true;
+}
+
+bool verify_dmatrix2_compat() {
+  DMatrix2 diagonal = dmatrix2_diagonal((f64)-2.5);
+  if (!all(diagonal[0] == dvec2(-2.5, 0)))
+    return false;
+  if (!all(diagonal[1] == dvec2(0, -2.5)))
+    return false;
+  Matrix2 s2 = {{vec2(0.5, 1.5), vec2(2.5, 3.5)}};
+  DMatrix2 c2 = dmatrix2_from(s2);
+  if (!all(c2[0] == dvec2(0.5, 1.5)))
+    return false;
+  if (!all(c2[1] == dvec2(2.5, 3.5)))
+    return false;
+  Matrix3 s3 = {{vec3(0.5, 1.5, 2.5), vec3(3.5, 4.5, 5.5), vec3(6.5, 7.5, 8.5)}};
+  DMatrix2 c3 = dmatrix2_from(s3);
+  if (!all(c3[0] == dvec2(0.5, 1.5)))
+    return false;
+  if (!all(c3[1] == dvec2(3.5, 4.5)))
+    return false;
+  Matrix4 s4 = {{vec4(0.5, 1.5, 2.5, 3.5), vec4(4.5, 5.5, 6.5, 7.5), vec4(8.5, 9.5, 10.5, 11.5), vec4(12.5, 13.5, 14.5, 15.5)}};
+  DMatrix2 c4 = dmatrix2_from(s4);
+  if (!all(c4[0] == dvec2(0.5, 1.5)))
+    return false;
+  if (!all(c4[1] == dvec2(4.5, 5.5)))
+    return false;
+  DMatrix2 ds2 = {{dvec2(0.5, 1.5), dvec2(2.5, 3.5)}};
+  DMatrix2 dc2 = dmatrix2_from(ds2);
+  if (!all(dc2[0] == dvec2(0.5, 1.5)))
+    return false;
+  if (!all(dc2[1] == dvec2(2.5, 3.5)))
+    return false;
+  DMatrix3 ds3 = {{dvec3(0.5, 1.5, 2.5), dvec3(3.5, 4.5, 5.5), dvec3(6.5, 7.5, 8.5)}};
+  DMatrix2 dc3 = dmatrix2_from(ds3);
+  if (!all(dc3[0] == dvec2(0.5, 1.5)))
+    return false;
+  if (!all(dc3[1] == dvec2(3.5, 4.5)))
+    return false;
+  DMatrix4 ds4 = {{dvec4(0.5, 1.5, 2.5, 3.5), dvec4(4.5, 5.5, 6.5, 7.5), dvec4(8.5, 9.5, 10.5, 11.5), dvec4(12.5, 13.5, 14.5, 15.5)}};
+  DMatrix2 dc4 = dmatrix2_from(ds4);
+  if (!all(dc4[0] == dvec2(0.5, 1.5)))
+    return false;
+  if (!all(dc4[1] == dvec2(4.5, 5.5)))
+    return false;
+  dvec2 row = dvec2(2, 3);
+  if (!all(row_multiply(row, ds2) == dvec2(5.5, 15.5)))
+    return false;
+  return true;
+}
+
+bool verify_dmatrix3_compat() {
+  DMatrix3 diagonal = dmatrix3_diagonal((f64)-2.5);
+  if (!all(diagonal[0] == dvec3(-2.5, 0, 0)))
+    return false;
+  if (!all(diagonal[1] == dvec3(0, -2.5, 0)))
+    return false;
+  if (!all(diagonal[2] == dvec3(0, 0, -2.5)))
+    return false;
+  Matrix2 s2 = {{vec2(0.5, 1.5), vec2(2.5, 3.5)}};
+  DMatrix3 c2 = dmatrix3_from(s2);
+  if (!all(c2[0] == dvec3(0.5, 1.5, 0)))
+    return false;
+  if (!all(c2[1] == dvec3(2.5, 3.5, 0)))
+    return false;
+  if (!all(c2[2] == dvec3(0, 0, 1)))
+    return false;
+  Matrix3 s3 = {{vec3(0.5, 1.5, 2.5), vec3(3.5, 4.5, 5.5), vec3(6.5, 7.5, 8.5)}};
+  DMatrix3 c3 = dmatrix3_from(s3);
+  if (!all(c3[0] == dvec3(0.5, 1.5, 2.5)))
+    return false;
+  if (!all(c3[1] == dvec3(3.5, 4.5, 5.5)))
+    return false;
+  if (!all(c3[2] == dvec3(6.5, 7.5, 8.5)))
+    return false;
+  Matrix4 s4 = {{vec4(0.5, 1.5, 2.5, 3.5), vec4(4.5, 5.5, 6.5, 7.5), vec4(8.5, 9.5, 10.5, 11.5), vec4(12.5, 13.5, 14.5, 15.5)}};
+  DMatrix3 c4 = dmatrix3_from(s4);
+  if (!all(c4[0] == dvec3(0.5, 1.5, 2.5)))
+    return false;
+  if (!all(c4[1] == dvec3(4.5, 5.5, 6.5)))
+    return false;
+  if (!all(c4[2] == dvec3(8.5, 9.5, 10.5)))
+    return false;
+  DMatrix2 ds2 = {{dvec2(0.5, 1.5), dvec2(2.5, 3.5)}};
+  DMatrix3 dc2 = dmatrix3_from(ds2);
+  if (!all(dc2[0] == dvec3(0.5, 1.5, 0)))
+    return false;
+  if (!all(dc2[1] == dvec3(2.5, 3.5, 0)))
+    return false;
+  if (!all(dc2[2] == dvec3(0, 0, 1)))
+    return false;
+  DMatrix3 ds3 = {{dvec3(0.5, 1.5, 2.5), dvec3(3.5, 4.5, 5.5), dvec3(6.5, 7.5, 8.5)}};
+  DMatrix3 dc3 = dmatrix3_from(ds3);
+  if (!all(dc3[0] == dvec3(0.5, 1.5, 2.5)))
+    return false;
+  if (!all(dc3[1] == dvec3(3.5, 4.5, 5.5)))
+    return false;
+  if (!all(dc3[2] == dvec3(6.5, 7.5, 8.5)))
+    return false;
+  DMatrix4 ds4 = {{dvec4(0.5, 1.5, 2.5, 3.5), dvec4(4.5, 5.5, 6.5, 7.5), dvec4(8.5, 9.5, 10.5, 11.5), dvec4(12.5, 13.5, 14.5, 15.5)}};
+  DMatrix3 dc4 = dmatrix3_from(ds4);
+  if (!all(dc4[0] == dvec3(0.5, 1.5, 2.5)))
+    return false;
+  if (!all(dc4[1] == dvec3(4.5, 5.5, 6.5)))
+    return false;
+  if (!all(dc4[2] == dvec3(8.5, 9.5, 10.5)))
+    return false;
+  dvec3 row = dvec3(2, 3, 4);
+  if (!all(row_multiply(row, ds3) == dvec3(15.5, 42.5, 69.5)))
+    return false;
+  return true;
+}
+
+bool verify_dmatrix4_compat() {
+  DMatrix4 diagonal = dmatrix4_diagonal((f64)-2.5);
+  if (!all(diagonal[0] == dvec4(-2.5, 0, 0, 0)))
+    return false;
+  if (!all(diagonal[1] == dvec4(0, -2.5, 0, 0)))
+    return false;
+  if (!all(diagonal[2] == dvec4(0, 0, -2.5, 0)))
+    return false;
+  if (!all(diagonal[3] == dvec4(0, 0, 0, -2.5)))
+    return false;
+  Matrix2 s2 = {{vec2(0.5, 1.5), vec2(2.5, 3.5)}};
+  DMatrix4 c2 = dmatrix4_from(s2);
+  if (!all(c2[0] == dvec4(0.5, 1.5, 0, 0)))
+    return false;
+  if (!all(c2[1] == dvec4(2.5, 3.5, 0, 0)))
+    return false;
+  if (!all(c2[2] == dvec4(0, 0, 1, 0)))
+    return false;
+  if (!all(c2[3] == dvec4(0, 0, 0, 1)))
+    return false;
+  Matrix3 s3 = {{vec3(0.5, 1.5, 2.5), vec3(3.5, 4.5, 5.5), vec3(6.5, 7.5, 8.5)}};
+  DMatrix4 c3 = dmatrix4_from(s3);
+  if (!all(c3[0] == dvec4(0.5, 1.5, 2.5, 0)))
+    return false;
+  if (!all(c3[1] == dvec4(3.5, 4.5, 5.5, 0)))
+    return false;
+  if (!all(c3[2] == dvec4(6.5, 7.5, 8.5, 0)))
+    return false;
+  if (!all(c3[3] == dvec4(0, 0, 0, 1)))
+    return false;
+  Matrix4 s4 = {{vec4(0.5, 1.5, 2.5, 3.5), vec4(4.5, 5.5, 6.5, 7.5), vec4(8.5, 9.5, 10.5, 11.5), vec4(12.5, 13.5, 14.5, 15.5)}};
+  DMatrix4 c4 = dmatrix4_from(s4);
+  if (!all(c4[0] == dvec4(0.5, 1.5, 2.5, 3.5)))
+    return false;
+  if (!all(c4[1] == dvec4(4.5, 5.5, 6.5, 7.5)))
+    return false;
+  if (!all(c4[2] == dvec4(8.5, 9.5, 10.5, 11.5)))
+    return false;
+  if (!all(c4[3] == dvec4(12.5, 13.5, 14.5, 15.5)))
+    return false;
+  DMatrix2 ds2 = {{dvec2(0.5, 1.5), dvec2(2.5, 3.5)}};
+  DMatrix4 dc2 = dmatrix4_from(ds2);
+  if (!all(dc2[0] == dvec4(0.5, 1.5, 0, 0)))
+    return false;
+  if (!all(dc2[1] == dvec4(2.5, 3.5, 0, 0)))
+    return false;
+  if (!all(dc2[2] == dvec4(0, 0, 1, 0)))
+    return false;
+  if (!all(dc2[3] == dvec4(0, 0, 0, 1)))
+    return false;
+  DMatrix3 ds3 = {{dvec3(0.5, 1.5, 2.5), dvec3(3.5, 4.5, 5.5), dvec3(6.5, 7.5, 8.5)}};
+  DMatrix4 dc3 = dmatrix4_from(ds3);
+  if (!all(dc3[0] == dvec4(0.5, 1.5, 2.5, 0)))
+    return false;
+  if (!all(dc3[1] == dvec4(3.5, 4.5, 5.5, 0)))
+    return false;
+  if (!all(dc3[2] == dvec4(6.5, 7.5, 8.5, 0)))
+    return false;
+  if (!all(dc3[3] == dvec4(0, 0, 0, 1)))
+    return false;
+  DMatrix4 ds4 = {{dvec4(0.5, 1.5, 2.5, 3.5), dvec4(4.5, 5.5, 6.5, 7.5), dvec4(8.5, 9.5, 10.5, 11.5), dvec4(12.5, 13.5, 14.5, 15.5)}};
+  DMatrix4 dc4 = dmatrix4_from(ds4);
+  if (!all(dc4[0] == dvec4(0.5, 1.5, 2.5, 3.5)))
+    return false;
+  if (!all(dc4[1] == dvec4(4.5, 5.5, 6.5, 7.5)))
+    return false;
+  if (!all(dc4[2] == dvec4(8.5, 9.5, 10.5, 11.5)))
+    return false;
+  if (!all(dc4[3] == dvec4(12.5, 13.5, 14.5, 15.5)))
+    return false;
+  dvec4 row = dvec4(2, 3, 4, 5);
+  if (!all(row_multiply(row, ds4) == dvec4(33.0, 89.0, 145.0, 201.0)))
+    return false;
+  return true;
+}
+
+bool verify_matrix_compat() {
+  // Exercise rounding when the source value is not representable in f32
+  DMatrix2 precise = {{dvec2(16777217, -16777217), dvec2(1.25, -1.25)}};
+  Matrix2 narrowed = matrix2_from(precise);
+  if (!all(narrowed[0] == vec2(16777216, -16777216)))
+    return false;
+  DMatrix2 widened = dmatrix2_from(narrowed);
+  if (!all(widened[0] == dvec2(16777216, -16777216)) ||
+      !all(widened[1] == dvec2(1.25, -1.25)))
+    return false;
+  return verify_matrix2_compat() &&
+    verify_matrix3_compat() &&
+    verify_matrix4_compat() &&
+    verify_dmatrix2_compat() &&
+    verify_dmatrix3_compat() &&
+    verify_dmatrix4_compat();
+}
+
+const VERIFIED = verify_matrix_compat();
+
+i64 main() {
+  if (!VERIFIED || !verify_matrix_compat())
+    return 1;
+  // Distinguish row-vector multiplication from column-vector multiplication
+  mat2 m = {{vec2(1, 2), vec2(3, 4)}};
+  if (!all(row_multiply(vec2(2, 3), m) == vec2(8, 18)))
+    return 2;
+  if (!all(m * vec2(2, 3) == vec2(11, 16)))
+    return 3;
+  print(42);
+  return 0;
+}

@@ -1,0 +1,265 @@
+// Camera and projection matrices in ordinary Ultima code.
+// Column-major storage, column vectors, positive forward distances.
+include "matrix_algorithms.hult";
+include "vector_geometry.hult";
+
+internal Matrix4 ultima_matrix4_look_at(vec3 eye, vec3 forward_z, vec3 up) {
+  vec3 z = vector_normalize(forward_z);
+  vec3 x = vector_normalize(vector_cross(up, z));
+  vec3 y = vector_cross(z, x);
+  return {{
+    vec4(x.x, y.x, z.x, 0),
+    vec4(x.y, y.y, z.y, 0),
+    vec4(x.z, y.z, z.z, 0),
+    vec4(-dot(x, eye),
+          -dot(y, eye),
+          -dot(z, eye), 1)
+  }};
+}
+
+internal Matrix4 matrix4_look_at_rh(vec3 eye, vec3 target, vec3 up) @nodiscard {
+  return ultima_matrix4_look_at(eye, eye - target, up);
+}
+
+internal Matrix4 matrix4_look_at_lh(vec3 eye, vec3 target, vec3 up) @nodiscard {
+  return ultima_matrix4_look_at(eye, target - eye, up);
+}
+
+// NDC depth = scale + bias / positive forward distance.
+internal Matrix4 ultima_matrix4_perspective(f32 fov, f32 aspect,
+    f32 direction, f32 scale, f32 bias) {
+  f32 y = 1 / tan(fov * 0.5);
+  return {{
+    vec4(y / aspect, 0, 0, 0),
+    vec4(0, y, 0, 0),
+    vec4(0, 0, direction * scale, direction),
+    vec4(0, 0, bias, 0)
+  }};
+}
+
+internal Matrix4 ultima_matrix4_perspective_finite(f32 fov, f32 aspect,
+    f32 near_distance, f32 far_distance, f32 direction,
+    f32 near_depth, f32 far_depth) {
+  f32 span = far_distance - near_distance;
+  f32 delta = far_depth - near_depth;
+  f32 scale = far_depth + delta * (near_distance / span);
+  f32 bias = (-delta * near_distance) * (far_distance / span);
+  return ultima_matrix4_perspective(fov, aspect, direction, scale, bias);
+}
+
+internal Matrix4 ultima_matrix4_ortho(f32 left, f32 right, f32 bottom, f32 top,
+    f32 near_distance, f32 far_distance, f32 direction,
+    f32 near_depth, f32 far_depth) {
+  f32 width = right - left;
+  f32 height = top - bottom;
+  f32 depth = far_distance - near_distance;
+  f32 scale = (far_depth - near_depth) / depth;
+  return {{
+    vec4(2 / width, 0, 0, 0),
+    vec4(0, 2 / height, 0, 0),
+    vec4(0, 0, direction * scale, 0),
+    vec4(-(right + left) / width, -(top + bottom) / height,
+          near_depth - scale * near_distance, 1)
+  }};
+}
+
+internal Matrix4 matrix4_perspective_rh_zo(f32 fov, f32 aspect,
+    f32 near_distance, f32 far_distance) @nodiscard {
+  return ultima_matrix4_perspective_finite(fov, aspect, near_distance, far_distance, -1, 0, 1);
+}
+
+internal Matrix4 matrix4_ortho_rh_zo(f32 left, f32 right, f32 bottom, f32 top,
+    f32 near_distance, f32 far_distance) @nodiscard {
+  return ultima_matrix4_ortho(left, right, bottom, top, near_distance, far_distance, -1, 0, 1);
+}
+
+internal Matrix4 matrix4_perspective_rh_no(f32 fov, f32 aspect,
+    f32 near_distance, f32 far_distance) @nodiscard {
+  return ultima_matrix4_perspective_finite(fov, aspect, near_distance, far_distance, -1, -1, 1);
+}
+
+internal Matrix4 matrix4_ortho_rh_no(f32 left, f32 right, f32 bottom, f32 top,
+    f32 near_distance, f32 far_distance) @nodiscard {
+  return ultima_matrix4_ortho(left, right, bottom, top, near_distance, far_distance, -1, -1, 1);
+}
+
+internal Matrix4 matrix4_perspective_rh_zo_reversed(f32 fov, f32 aspect,
+    f32 near_distance, f32 far_distance) @nodiscard {
+  return ultima_matrix4_perspective_finite(fov, aspect, near_distance, far_distance, -1, 1, 0);
+}
+
+internal Matrix4 matrix4_ortho_rh_zo_reversed(f32 left, f32 right, f32 bottom, f32 top,
+    f32 near_distance, f32 far_distance) @nodiscard {
+  return ultima_matrix4_ortho(left, right, bottom, top, near_distance, far_distance, -1, 1, 0);
+}
+
+internal Matrix4 matrix4_perspective_rh_zo_reversed_infinite(f32 fov, f32 aspect,
+    f32 near_distance) @nodiscard {
+  return ultima_matrix4_perspective(fov, aspect, -1, 0, near_distance);
+}
+
+internal Matrix4 matrix4_perspective_lh_zo(f32 fov, f32 aspect,
+    f32 near_distance, f32 far_distance) @nodiscard {
+  return ultima_matrix4_perspective_finite(fov, aspect, near_distance, far_distance, 1, 0, 1);
+}
+
+internal Matrix4 matrix4_ortho_lh_zo(f32 left, f32 right, f32 bottom, f32 top,
+    f32 near_distance, f32 far_distance) @nodiscard {
+  return ultima_matrix4_ortho(left, right, bottom, top, near_distance, far_distance, 1, 0, 1);
+}
+
+internal Matrix4 matrix4_perspective_lh_no(f32 fov, f32 aspect,
+    f32 near_distance, f32 far_distance) @nodiscard {
+  return ultima_matrix4_perspective_finite(fov, aspect, near_distance, far_distance, 1, -1, 1);
+}
+
+internal Matrix4 matrix4_ortho_lh_no(f32 left, f32 right, f32 bottom, f32 top,
+    f32 near_distance, f32 far_distance) @nodiscard {
+  return ultima_matrix4_ortho(left, right, bottom, top, near_distance, far_distance, 1, -1, 1);
+}
+
+internal Matrix4 matrix4_perspective_lh_zo_reversed(f32 fov, f32 aspect,
+    f32 near_distance, f32 far_distance) @nodiscard {
+  return ultima_matrix4_perspective_finite(fov, aspect, near_distance, far_distance, 1, 1, 0);
+}
+
+internal Matrix4 matrix4_ortho_lh_zo_reversed(f32 left, f32 right, f32 bottom, f32 top,
+    f32 near_distance, f32 far_distance) @nodiscard {
+  return ultima_matrix4_ortho(left, right, bottom, top, near_distance, far_distance, 1, 1, 0);
+}
+
+internal Matrix4 matrix4_perspective_lh_zo_reversed_infinite(f32 fov, f32 aspect,
+    f32 near_distance) @nodiscard {
+  return ultima_matrix4_perspective(fov, aspect, 1, 0, near_distance);
+}
+
+internal DMatrix4 ultima_dmatrix4_look_at(dvec3 eye, dvec3 forward_z, dvec3 up) {
+  dvec3 z = vector_normalize(forward_z);
+  dvec3 x = vector_normalize(vector_cross(up, z));
+  dvec3 y = vector_cross(z, x);
+  return {{
+    dvec4(x.x, y.x, z.x, 0),
+    dvec4(x.y, y.y, z.y, 0),
+    dvec4(x.z, y.z, z.z, 0),
+    dvec4(-dot(x, eye),
+          -dot(y, eye),
+          -dot(z, eye), 1)
+  }};
+}
+
+internal DMatrix4 dmatrix4_look_at_rh(dvec3 eye, dvec3 target, dvec3 up) @nodiscard {
+  return ultima_dmatrix4_look_at(eye, eye - target, up);
+}
+
+internal DMatrix4 dmatrix4_look_at_lh(dvec3 eye, dvec3 target, dvec3 up) @nodiscard {
+  return ultima_dmatrix4_look_at(eye, target - eye, up);
+}
+
+// NDC depth = scale + bias / positive forward distance.
+internal DMatrix4 ultima_dmatrix4_perspective(f64 fov, f64 aspect,
+    f64 direction, f64 scale, f64 bias) {
+  f64 y = 1 / tan(fov * 0.5);
+  return {{
+    dvec4(y / aspect, 0, 0, 0),
+    dvec4(0, y, 0, 0),
+    dvec4(0, 0, direction * scale, direction),
+    dvec4(0, 0, bias, 0)
+  }};
+}
+
+internal DMatrix4 ultima_dmatrix4_perspective_finite(f64 fov, f64 aspect,
+    f64 near_distance, f64 far_distance, f64 direction,
+    f64 near_depth, f64 far_depth) {
+  f64 span = far_distance - near_distance;
+  f64 delta = far_depth - near_depth;
+  f64 scale = far_depth + delta * (near_distance / span);
+  f64 bias = (-delta * near_distance) * (far_distance / span);
+  return ultima_dmatrix4_perspective(fov, aspect, direction, scale, bias);
+}
+
+internal DMatrix4 ultima_dmatrix4_ortho(f64 left, f64 right, f64 bottom, f64 top,
+    f64 near_distance, f64 far_distance, f64 direction,
+    f64 near_depth, f64 far_depth) {
+  f64 width = right - left;
+  f64 height = top - bottom;
+  f64 depth = far_distance - near_distance;
+  f64 scale = (far_depth - near_depth) / depth;
+  return {{
+    dvec4(2 / width, 0, 0, 0),
+    dvec4(0, 2 / height, 0, 0),
+    dvec4(0, 0, direction * scale, 0),
+    dvec4(-(right + left) / width, -(top + bottom) / height,
+          near_depth - scale * near_distance, 1)
+  }};
+}
+
+internal DMatrix4 dmatrix4_perspective_rh_zo(f64 fov, f64 aspect,
+    f64 near_distance, f64 far_distance) @nodiscard {
+  return ultima_dmatrix4_perspective_finite(fov, aspect, near_distance, far_distance, -1, 0, 1);
+}
+
+internal DMatrix4 dmatrix4_ortho_rh_zo(f64 left, f64 right, f64 bottom, f64 top,
+    f64 near_distance, f64 far_distance) @nodiscard {
+  return ultima_dmatrix4_ortho(left, right, bottom, top, near_distance, far_distance, -1, 0, 1);
+}
+
+internal DMatrix4 dmatrix4_perspective_rh_no(f64 fov, f64 aspect,
+    f64 near_distance, f64 far_distance) @nodiscard {
+  return ultima_dmatrix4_perspective_finite(fov, aspect, near_distance, far_distance, -1, -1, 1);
+}
+
+internal DMatrix4 dmatrix4_ortho_rh_no(f64 left, f64 right, f64 bottom, f64 top,
+    f64 near_distance, f64 far_distance) @nodiscard {
+  return ultima_dmatrix4_ortho(left, right, bottom, top, near_distance, far_distance, -1, -1, 1);
+}
+
+internal DMatrix4 dmatrix4_perspective_rh_zo_reversed(f64 fov, f64 aspect,
+    f64 near_distance, f64 far_distance) @nodiscard {
+  return ultima_dmatrix4_perspective_finite(fov, aspect, near_distance, far_distance, -1, 1, 0);
+}
+
+internal DMatrix4 dmatrix4_ortho_rh_zo_reversed(f64 left, f64 right, f64 bottom, f64 top,
+    f64 near_distance, f64 far_distance) @nodiscard {
+  return ultima_dmatrix4_ortho(left, right, bottom, top, near_distance, far_distance, -1, 1, 0);
+}
+
+internal DMatrix4 dmatrix4_perspective_rh_zo_reversed_infinite(f64 fov, f64 aspect,
+    f64 near_distance) @nodiscard {
+  return ultima_dmatrix4_perspective(fov, aspect, -1, 0, near_distance);
+}
+
+internal DMatrix4 dmatrix4_perspective_lh_zo(f64 fov, f64 aspect,
+    f64 near_distance, f64 far_distance) @nodiscard {
+  return ultima_dmatrix4_perspective_finite(fov, aspect, near_distance, far_distance, 1, 0, 1);
+}
+
+internal DMatrix4 dmatrix4_ortho_lh_zo(f64 left, f64 right, f64 bottom, f64 top,
+    f64 near_distance, f64 far_distance) @nodiscard {
+  return ultima_dmatrix4_ortho(left, right, bottom, top, near_distance, far_distance, 1, 0, 1);
+}
+
+internal DMatrix4 dmatrix4_perspective_lh_no(f64 fov, f64 aspect,
+    f64 near_distance, f64 far_distance) @nodiscard {
+  return ultima_dmatrix4_perspective_finite(fov, aspect, near_distance, far_distance, 1, -1, 1);
+}
+
+internal DMatrix4 dmatrix4_ortho_lh_no(f64 left, f64 right, f64 bottom, f64 top,
+    f64 near_distance, f64 far_distance) @nodiscard {
+  return ultima_dmatrix4_ortho(left, right, bottom, top, near_distance, far_distance, 1, -1, 1);
+}
+
+internal DMatrix4 dmatrix4_perspective_lh_zo_reversed(f64 fov, f64 aspect,
+    f64 near_distance, f64 far_distance) @nodiscard {
+  return ultima_dmatrix4_perspective_finite(fov, aspect, near_distance, far_distance, 1, 1, 0);
+}
+
+internal DMatrix4 dmatrix4_ortho_lh_zo_reversed(f64 left, f64 right, f64 bottom, f64 top,
+    f64 near_distance, f64 far_distance) @nodiscard {
+  return ultima_dmatrix4_ortho(left, right, bottom, top, near_distance, far_distance, 1, 1, 0);
+}
+
+internal DMatrix4 dmatrix4_perspective_lh_zo_reversed_infinite(f64 fov, f64 aspect,
+    f64 near_distance) @nodiscard {
+  return ultima_dmatrix4_perspective(fov, aspect, 1, 0, near_distance);
+}
+

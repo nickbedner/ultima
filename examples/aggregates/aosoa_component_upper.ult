@@ -1,3 +1,5 @@
+include "../../lib/vector_aliases.hult";
+
 struct Body alias Body { vec3 position; }
 i64 main() {
   aosoa_components(4) Body[5] bodies;

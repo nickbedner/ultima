@@ -25,22 +25,24 @@ static inline b8 compiler_worker_write_path(FILE* f,const char* path) {
   return n && n<=COMPILER_WORKER_PATH_MAX && path[0]!='-' && path[0]!='@' &&
     compiler_worker_write_u32(f,(u32)n) && fwrite(path,1,n,f)==n;
 }
-static inline b8 compiler_worker_write(const char* path,const struct CompilerWorkerUnit* units,size_t count) {
-  if(!count||count>COMPILER_WORKER_BATCH_MAX) return FALSE;
-  FILE* f=fopen(path,"wb"); if(!f)return FALSE;
-  b8 ok=fwrite("ULTWORK1",1,8,f)==8 && compiler_worker_write_u32(f,(u32)count);
-  for(size_t i=0;ok&&i<count;i++)
-    ok=compiler_worker_write_path(f,units[i].source)&&compiler_worker_write_path(f,units[i].object);
-  if(fclose(f))ok=FALSE;
-  if(!ok)remove(path);
-  return ok;
-}
 static inline char* compiler_worker_read_path(FILE* f,struct CompilerArena* arena) {
   u32 n;
   if(!compiler_worker_read_u32(f,&n)||!n||n>COMPILER_WORKER_PATH_MAX)return NULL;
   char* s=compiler_arena_alloc(arena,(size_t)n+1,FALSE);
   if(!s||fread(s,1,n,f)!=n||memchr(s,0,n)||s[0]=='-'||s[0]=='@')return NULL;
   s[n]=0;return s;
+}
+// Keep one ordinary path block hot while waiting for the next request.
+// Oversized path buffers are not useful idle storage. No argument slot may
+// retain a pointer into the rewound request arena.
+#define COMPILER_WORKER_IDLE_PATH_BYTES ((size_t)64 * 1024)
+static inline void compiler_worker_finish_request(struct CompilerArena* request,
+    struct CompilerArenaMark mark, char** args, int first) {
+  args[first] = NULL;
+  args[first + 1] = NULL;
+  args[first + 2] = NULL;
+  compiler_arena_rewind(request, mark);
+  compiler_arena_trim_spares(request, COMPILER_WORKER_IDLE_PATH_BYTES);
 }
 static inline int compiler_worker_run(int argc,char** argv,int (*compile)(int,char**)) {
   struct CompilerArena storage={0};

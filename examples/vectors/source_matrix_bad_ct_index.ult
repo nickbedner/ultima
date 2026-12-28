@@ -1,0 +1,2 @@
+include "../../lib/math.hult";
+f32 f(i32 i){mat3 a=matrix3_identity();return a[i][0];} const X=f(3); i64 main(){return 0;}

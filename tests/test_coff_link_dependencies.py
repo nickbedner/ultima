@@ -1,9 +1,11 @@
 """Exercise the production COFF archive reader with real cross-target LLD."""
 from pathlib import Path
 import os
+import io
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 
 fixture, clang = (Path(p).resolve() for p in sys.argv[1:3])
@@ -83,12 +85,49 @@ with tempfile.TemporaryDirectory(prefix='ultima coff deps ') as temp:
         shutil.copyfile(exe, output)
     def record(op, ok=True):
         p = subprocess.run([str(fixture), 'coff-'+op, *map(str,(cache, stamp, output, pdb, unit, runtime, clang, archive, exe))], capture_output=True)
+        if (p.returncode == 0) != ok and archive.exists():
+            try:
+                with tarfile.open(archive, 'r:') as reproducer:
+                    print('LLD reproducer entries:', [(member.name, member.size) for member in reproducer])
+            except (tarfile.TarError, OSError) as exc:
+                print('LLD reproducer inspection failed:', exc)
         assert (p.returncode == 0) == ok, (op, p.returncode, p.stderr)
 
     library(42); link(); record('store'); record('hit')
     entry, = cache.glob('*.uld'); original = entry.read_bytes(); tar = archive.read_bytes()
     assert b'answer.lib' in original and b'runtime.obj' in original and b'unit.obj' not in original
     archive.unlink(); record('hit') # No reproducer required for a warm hit.
+    archive.write_bytes(tar)
+    # Force a USTAR split path independently of the installed LLVM version.
+    # Repack the actual captured bytes, changing only the path encoding.
+    def prefixed_archive(unsafe=False):
+        result = bytearray()
+        with tarfile.open(fileobj=io.BytesIO(tar), mode='r:') as original_tar:
+            for member in original_tar:
+                data = original_tar.extractfile(member).read()
+                if member.name.endswith('/runtime.obj'):
+                    prefix, name = member.name.rsplit('/', 1)
+                    if unsafe:
+                        prefix += '/private stage/..'
+                    prefix = prefix.encode('ascii')
+                    assert len(prefix) <= 155
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data)
+                    header = bytearray(info.tobuf(format=tarfile.USTAR_FORMAT))
+                    header[345:345+len(prefix)] = prefix
+                    header[148:156] = b' '*8
+                    header[148:156] = f'{sum(header):06o}\0 '.encode('ascii')
+                    result.extend(header)
+                else:
+                    result.extend(member.tobuf(format=tarfile.PAX_FORMAT))
+                result.extend(data)
+                result.extend(b'\0' * (-len(data) % 512))
+        return bytes(result) + b'\0'*1024
+
+    archive.write_bytes(prefixed_archive()); record('store'); record('hit')
+    assert entry.read_bytes() == original
+    archive.write_bytes(prefixed_archive(unsafe=True)); record('store', False)
+    assert entry.read_bytes() == original
     archive.write_bytes(tar)
     # Bad tar checksum, truncation and nonzero trailing content cannot be stored.
     for bad in (tar[:100], b'X'+tar[1:], tar[:-1024], tar+b'bad'):

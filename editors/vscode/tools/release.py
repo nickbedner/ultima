@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import struct
+import stat
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
@@ -17,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VSCE = '@vscode/vsce@4.1.1'
 FILES = (
     'package.json', 'README.md', 'CHANGELOG.md', 'IDE-PROTOCOL.md', 'LICENSE', 'media/icon.png',
-    'media/getting-started.md', 'projects.js', 'testing.js', 'testing-cases.js', 'benchmarks.js', 'code-inspection.js', 'object-metrics.js', 'extension.js', 'editing.js', 'checker.js', 'diagnostics.js', 'debugger.js', 'navigation.js',
+    'media/getting-started.md', 'projects.js', 'testing.js', 'testing-cases.js', 'benchmarks.js', 'code-inspection.js', 'object-metrics.js', 'native-profile.js', 'flamegraph.js', 'memory-profile.js', 'memory-errors.js', 'binary-inspection.js', 'archive-inspection.js', 'linker-map.js', 'size-explorer.js', 'build-performance.js', 'profile-history.js', 'profile-capture.js', 'profile-dashboard.js', 'profile-bisect.js', 'correctness-bisect.js', 'dependency-graph.js', 'extension.js', 'command-groups.js', 'tooling.js', 'lifetime.js', 'process-runner.js', 'editing.js', 'checker.js', 'diagnostics.js', 'debugger.js', 'navigation.js',
     'structure.js', 'client/structure.js', 'assistance.js', 'documentation.js', 'includes.js', 'client/include-fixes.js', 'client/include-organization.js', 'references.js', 'semantic.js', 'occurrences.js', 'build-run.js', 'cmake.js', 'toolchain.js',
     'language-configuration.json', 'syntaxes/ultima.tmLanguage.json', 'snippets/ultima.json',
     'client/connection.js', 'client/compiler-queries.js', 'client/compiler-diagnostics.js', 'client/compiler-inlay.js', 'client/compiler-hierarchy.js', 'client/compiler-codelens.js', 'client/compiler-session.js', 'client/session.js', 'client/providers.js', 'client/semantic.js',
@@ -27,6 +28,17 @@ FILES = (
 )
 VERSION = re.compile(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)')
 METADATA = {'extension.vsixmanifest', '[Content_Types].xml'}
+MAX_PACKED_FILE = 8 * 1024 * 1024
+MAX_PACKED_TOTAL = 32 * 1024 * 1024
+# Validate fields that affect extension host activation, execution and trust,
+# including fields absent from the source manifest. vsce may add packaging metadata.
+MANIFEST_FIELDS = (
+    'publisher', 'name', 'version', 'main', 'engines', 'contributes',
+    'activationEvents', 'icon', 'galleryBanner', 'repository', 'homepage', 'bugs',
+    'capabilities', 'extensionKind', 'extensionDependencies', 'extensionPack',
+    'dependencies', 'browser', 'enabledApiProposals', 'enableProposedApi',
+    'api', 'preview',
+)
 # vsce normalizes documentation names and adds .txt to an extensionless license.
 PACKED_NAMES = {'README.md': 'readme.md', 'CHANGELOG.md': 'changelog.md', 'LICENSE': 'LICENSE.txt'}
 
@@ -47,8 +59,10 @@ def check(root=ROOT, tag=None):
         raise ValueError(f'Tag {tag!r} does not match vscode-v{version}')
     if manifest['name'] != 'ultima-language' or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]*', manifest['publisher']):
         raise ValueError('Unexpected extension identity')
-    if manifest.get('dependencies') or manifest.get('extensionPack'):
+    if any(manifest.get(key) for key in ('dependencies', 'extensionPack', 'extensionDependencies', 'browser', 'enabledApiProposals', 'enableProposedApi')):
         raise ValueError('Review packaging allowlist before adding dependencies')
+    if manifest.get('capabilities', {}).get('untrustedWorkspaces', {}).get('supported') != 'limited':
+        raise ValueError('Review workspace trust policy before packaging')
     if not re.search(r'^##\s+' + re.escape(version) + r'\s*$', (root / 'CHANGELOG.md').read_text(encoding='utf-8'), re.M):
         raise ValueError('Missing matching changelog entry')
     icon = manifest.get('icon')
@@ -77,16 +91,21 @@ def stage(root, dest):
         shutil.copyfile(root / rel, target)
 
 
-def verify(archive, root, manifest):
+def verify(archive, root, manifest, *, normalize_line_endings=False):
     expected = {packed_path(p) for p in FILES}
     with zipfile.ZipFile(archive) as z:
         names = [i.filename for i in z.infolist() if not i.is_dir()]
         if len(names) != len(set(names)) or set(names) != expected | METADATA:
             raise ValueError('Unexpected, duplicate or missing VSIX files: ' + str(set(names) ^ (expected | METADATA)))
+        entries = [i for i in z.infolist() if not i.is_dir()]
+        if any(i.file_size > MAX_PACKED_FILE or i.flag_bits & 1 for i in entries) or sum(i.file_size for i in entries) > MAX_PACKED_TOTAL:
+            raise ValueError('VSIX exceeds size limits or contains encrypted files')
+        if any(i.create_system == 3 and stat.S_IFMT(i.external_attr >> 16) not in (0, stat.S_IFREG) for i in entries):
+            raise ValueError('VSIX contains a non-regular file')
         if z.testzip() is not None:
             raise ValueError('Corrupt VSIX')
         packed = json.loads(z.read('extension/package.json'))
-        for key in ('publisher', 'name', 'version', 'main', 'engines', 'contributes', 'activationEvents', 'icon', 'galleryBanner', 'repository', 'homepage', 'bugs'):
+        for key in MANIFEST_FIELDS:
             if packed.get(key) != manifest.get(key):
                 raise ValueError('Manifest mismatch: ' + key)
         identity = ET.fromstring(z.read('extension.vsixmanifest')).find('.//{*}Identity')
@@ -97,7 +116,12 @@ def verify(archive, root, manifest):
         ET.fromstring(z.read('[Content_Types].xml'))
         for rel in FILES:
             # vsce may normalize package metadata and documentation links.
-            if rel not in ('package.json', 'README.md', 'CHANGELOG.md') and z.read(packed_path(rel)) != (root / rel).read_bytes():
+            if rel in ('package.json', 'README.md', 'CHANGELOG.md'):
+                continue
+            archived, source = z.read(packed_path(rel)), (root / rel).read_bytes()
+            if normalize_line_endings and not rel.endswith('.png'):
+                archived, source = (b.replace(b'\r\n', b'\n') for b in (archived, source))
+            if archived != source:
                 raise ValueError('Packaged file differs from source: ' + rel)
 
 
@@ -148,16 +172,30 @@ def marketplace_check(root, tag, archive, publisher):
     return manifest
 
 
+def publication_policy(manifest, integration_approved=False):
+    """A human acceptance gate, not proof that integration tests ran."""
+    if int(manifest['version'].split('.')[0]) == 0:
+        return 'preview'
+    if not integration_approved:
+        raise ValueError('Stable publication requires explicit native integration approval; see RELEASE-READINESS.md')
+    return 'stable'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['check', 'package', 'verify', 'marketplace-check'])
+    parser.add_argument('command', choices=['check', 'package', 'verify', 'marketplace-check', 'publication-policy'])
     parser.add_argument('--tag', help='Require exact extension release tag')
     parser.add_argument('--archive', type=Path, help='VSIX to verify')
     parser.add_argument('--publisher', help='Explicitly confirmed Marketplace publisher ID')
+    parser.add_argument('--integration-approved', action='store_true', help='Maintainer confirms completed native acceptance checklist')
     args = parser.parse_args()
     try:
         manifest = check(ROOT, args.tag)
-        if args.command == 'marketplace-check':
+        if args.command == 'publication-policy':
+            if not args.tag:
+                parser.error('publication-policy requires --tag')
+            print(publication_policy(manifest, args.integration_approved))
+        elif args.command == 'marketplace-check':
             marketplace_check(ROOT, args.tag, args.archive, args.publisher)
             print('Marketplace archive and publisher checks passed')
         elif args.command == 'package':

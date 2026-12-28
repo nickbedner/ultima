@@ -33,25 +33,30 @@ with tempfile.TemporaryDirectory(prefix='ultima persistent ') as directory:
         return p
 
     if kind == 'profile':
-        (work/'unit with spaces.ult').write_text('u32 answer() { return 42; }\n')
+        sources = ['heavy unit.ult', 'light unit.ult', 'third unit.ult', 'fourth unit.ult']
+        # Distinct units share symbol names but differ in content and size.
+        for index, source in enumerate(sources):
+            aliases = ''.join(f'alias u32 WorkerAlias{i};\n' for i in range(1024)) if index == 0 else ''
+            (work/source).write_text(aliases + f'u32 answer() {{ return {42 + index}; }}\n')
+        requests = [0, 1, 0, 2, 1, 3, 2, 3]
         with (work/'worker.stdout').open('wb') as stdout, (work/'worker.stderr').open('wb') as stderr:
             proc = subprocess.Popen([compiler, '--worker-live', 'profile-mail', str(os.getpid()),
                                      '-Odev', '--object-cache', 'objects', '--object-cache-stats',
                                      '--profile-compile=json'], cwd=work, stdout=stdout, stderr=stderr)
             try:
-                def send(seq, output=None):
+                def send(seq, source=None, output=None):
                     data = b'ULTLIVE1' + struct.pack('<I', seq)
                     if seq:
-                        for value in ('unit with spaces.ult', output):
+                        for value in (source, output):
                             raw = os.fsencode(value)
                             data += struct.pack('<I', len(raw)) + raw
                     (work/'profile-mail.request.tmp').write_bytes(data)
                     os.replace(work/'profile-mail.request.tmp', work/'profile-mail.request')
-                for seq, output in enumerate(('one.obj', 'two.obj'), 1):
-                    send(seq, output)
+                for seq, source_index in enumerate(requests, 1):
+                    send(seq, sources[source_index], f'{seq}.obj')
                     deadline = time.monotonic()+60
                     while not (work/'profile-mail.response').exists():
-                        assert proc.poll() is None and time.monotonic() < deadline
+                        assert proc.poll() is None and time.monotonic() < deadline, (seq, proc.poll(), (work/'worker.stderr').read_text(errors='replace'))
                         time.sleep(.005)
                     assert (work/'profile-mail.response').read_bytes() == b'ULTDONE1'+struct.pack('<I', seq)
                     (work/'profile-mail.response').unlink()
@@ -61,15 +66,27 @@ with tempfile.TemporaryDirectory(prefix='ultima persistent ') as directory:
                 if proc.poll() is None: proc.kill(); proc.wait()
         diagnostics = (work/'worker.stderr').read_text()
         profiles = [json.loads(line) for line in diagnostics.splitlines() if line.startswith('{')]
-        assert len(profiles) == 2, diagnostics
-        a, b = profiles
-        assert a['object_cache']['status'] == 'miss' and a['object_cache']['stored']
-        assert b['object_cache']['status'] == 'hit' and not b['object_cache']['stored']
-        assert a['stages']['parse']['calls'] == 1 and b['stages']['parse']['calls'] == 0
-        assert b['stages']['object_generation']['calls'] == 0
-        assert b['identifiers']['requests'] == 0 and b['arenas']['parser_nodes']['allocations'] == 0
-        assert all(x['live_bytes'] == 0 for q in profiles for x in q['arenas'].values())
-        assert (work/'one.obj').read_bytes() == (work/'two.obj').read_bytes()
+        assert len(profiles) == len(requests), diagnostics
+        seen = {}
+        for seq, (source_index, q) in enumerate(zip(requests, profiles), 1):
+            hit = source_index in seen
+            assert q['object_cache']['status'] == ('hit' if hit else 'miss'), q
+            assert q['object_cache']['stored'] == (not hit), q
+            assert q['stages']['parse']['calls'] == (0 if hit else 1), q
+            assert q['stages']['object_generation']['calls'] == (0 if hit else 1), q
+            assert q['arenas']['object_cache_temporary']['allocations'] > 0, q
+            for name, a in q['arenas'].items():
+                assert a['live_bytes'] == 0, (seq, name, a)
+                assert 0 <= a['peak_bytes'] <= a['mapped_bytes'], (seq, name, a)
+            if hit:
+                assert q['identifiers']['requests'] == 0, q
+                assert q['arenas']['parser_nodes']['allocations'] == 0, q
+                assert q['arenas']['backend_scratch']['allocations'] == 0, q
+                assert (work/f'{seq}.obj').read_bytes() == (work/f'{seen[source_index]}.obj').read_bytes()
+            else:
+                seen[source_index] = seq
+        assert profiles[0]['arenas']['parser_metadata']['allocations'] > profiles[1]['arenas']['parser_metadata']['allocations']
+        assert len(seen) == 4
     else:
         count = 17
         sources = ['main with spaces.ult'] + [f'part {i}.ult' for i in range(1, count)]
@@ -115,6 +132,14 @@ with tempfile.TemporaryDirectory(prefix='ultima persistent ') as directory:
         run([*base, '--persistent-workers', '--persistent-workers', *sources], ok=False)
         # Validate the whole manifest before executing even the first request.
         valid = manifest([(sources[1], 'first.obj'), (sources[3], 'second.obj')])
+        # The retired C manifest writer was not used by the scheduler. The
+        # private batch reader remains supported for prebuilt manifests.
+        (work/'valid.batch').write_bytes(valid)
+        p = run([compiler, '--worker-batch', 'valid.batch', '-O0'])
+        assert p.stdout.count('Ultima worker: request ') == 2, p.stdout
+        for name in ('first.obj', 'second.obj'):
+            assert (work/name).stat().st_size > 0
+            (work/name).unlink()
         for data in (valid[:-1], valid+b'junk', b'ULTWORK1'+struct.pack('<I',9),
                      b'ULTWORK1'+struct.pack('<II',1,2**32-1),
                      manifest([(sources[1], 'first.obj'), ('-c','second.obj')]),

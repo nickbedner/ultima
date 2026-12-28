@@ -1,3 +1,5 @@
+include "../../lib/vector_aliases.hult";
+
 // Broadcast one scalar evaluation, preserving operand order and lane width.
 global i32 calls = 0;
 f32 factor() @noinline { calls = calls + 1; return 2.0; }

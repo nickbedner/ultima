@@ -1,3 +1,5 @@
+include "../lib/vector_aliases.hult";
+
 struct Motion alias Motion { vec3 position; u32 flags; }
 struct Particle alias Particle { Motion motion; vec3 velocity; }
 struct Body alias Body { vec3 position; f32 mass; }

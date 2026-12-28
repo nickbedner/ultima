@@ -1,0 +1,320 @@
+// Canonical vector geometry, including all supported floating SIMD widths.
+include "vector_geometry.hult";
+
+internal f32 length_squared(vec2 a) @expression @nodiscard {
+  vector_length_squared(a);
+}
+
+internal f32 length(vec2 a) @expression @nodiscard {
+  vector_length(a);
+}
+
+internal f32 distance(vec2 a, vec2 b) @expression @nodiscard {
+  vector_distance(a, b);
+}
+
+internal vec2 normalize(vec2 a) @expression @nodiscard {
+  vector_normalize(a);
+}
+
+internal vec2 reflect(vec2 incident, vec2 normal) @expression @nodiscard {
+  vector_reflect(incident, normal);
+}
+
+internal vec2 refract(vec2 incident, vec2 normal, f32 eta) @expression @nodiscard {
+  vector_refract(incident, normal, eta);
+}
+
+internal vec2 lerp(vec2 a, vec2 b, f32 t) @expression @nodiscard {
+  vector_lerp(a, b, t);
+}
+
+internal vec2 lerp(vec2 a, vec2 b, vec2 t) @expression @nodiscard {
+  vector_lerp(a, b, t);
+}
+
+internal f32 length_squared(vec3 a) @expression @nodiscard {
+  vector_length_squared(a);
+}
+
+internal f32 length(vec3 a) @expression @nodiscard {
+  vector_length(a);
+}
+
+internal f32 distance(vec3 a, vec3 b) @expression @nodiscard {
+  vector_distance(a, b);
+}
+
+internal vec3 normalize(vec3 a) @expression @nodiscard {
+  vector_normalize(a);
+}
+
+internal vec3 reflect(vec3 incident, vec3 normal) @expression @nodiscard {
+  vector_reflect(incident, normal);
+}
+
+internal vec3 refract(vec3 incident, vec3 normal, f32 eta) @expression @nodiscard {
+  vector_refract(incident, normal, eta);
+}
+
+internal vec3 lerp(vec3 a, vec3 b, f32 t) @expression @nodiscard {
+  vector_lerp(a, b, t);
+}
+
+internal vec3 lerp(vec3 a, vec3 b, vec3 t) @expression @nodiscard {
+  vector_lerp(a, b, t);
+}
+
+internal vec3 cross(vec3 a, vec3 b) @expression @nodiscard {
+  vector_cross(a, b);
+}
+
+internal f32 length_squared(vec4 a) @expression @nodiscard {
+  vector_length_squared(a);
+}
+
+internal f32 length(vec4 a) @expression @nodiscard {
+  vector_length(a);
+}
+
+internal f32 distance(vec4 a, vec4 b) @expression @nodiscard {
+  vector_distance(a, b);
+}
+
+internal vec4 normalize(vec4 a) @expression @nodiscard {
+  vector_normalize(a);
+}
+
+internal vec4 reflect(vec4 incident, vec4 normal) @expression @nodiscard {
+  vector_reflect(incident, normal);
+}
+
+internal vec4 refract(vec4 incident, vec4 normal, f32 eta) @expression @nodiscard {
+  vector_refract(incident, normal, eta);
+}
+
+internal vec4 lerp(vec4 a, vec4 b, f32 t) @expression @nodiscard {
+  vector_lerp(a, b, t);
+}
+
+internal vec4 lerp(vec4 a, vec4 b, vec4 t) @expression @nodiscard {
+  vector_lerp(a, b, t);
+}
+
+internal f64 length_squared(dvec2 a) @expression @nodiscard {
+  vector_length_squared(a);
+}
+
+internal f64 length(dvec2 a) @expression @nodiscard {
+  vector_length(a);
+}
+
+internal f64 distance(dvec2 a, dvec2 b) @expression @nodiscard {
+  vector_distance(a, b);
+}
+
+internal dvec2 normalize(dvec2 a) @expression @nodiscard {
+  vector_normalize(a);
+}
+
+internal dvec2 reflect(dvec2 incident, dvec2 normal) @expression @nodiscard {
+  vector_reflect(incident, normal);
+}
+
+internal dvec2 refract(dvec2 incident, dvec2 normal, f64 eta) @expression @nodiscard {
+  vector_refract(incident, normal, eta);
+}
+
+internal dvec2 lerp(dvec2 a, dvec2 b, f64 t) @expression @nodiscard {
+  vector_lerp(a, b, t);
+}
+
+internal dvec2 lerp(dvec2 a, dvec2 b, dvec2 t) @expression @nodiscard {
+  vector_lerp(a, b, t);
+}
+
+internal f64 length_squared(dvec3 a) @expression @nodiscard {
+  vector_length_squared(a);
+}
+
+internal f64 length(dvec3 a) @expression @nodiscard {
+  vector_length(a);
+}
+
+internal f64 distance(dvec3 a, dvec3 b) @expression @nodiscard {
+  vector_distance(a, b);
+}
+
+internal dvec3 normalize(dvec3 a) @expression @nodiscard {
+  vector_normalize(a);
+}
+
+internal dvec3 reflect(dvec3 incident, dvec3 normal) @expression @nodiscard {
+  vector_reflect(incident, normal);
+}
+
+internal dvec3 refract(dvec3 incident, dvec3 normal, f64 eta) @expression @nodiscard {
+  vector_refract(incident, normal, eta);
+}
+
+internal dvec3 lerp(dvec3 a, dvec3 b, f64 t) @expression @nodiscard {
+  vector_lerp(a, b, t);
+}
+
+internal dvec3 lerp(dvec3 a, dvec3 b, dvec3 t) @expression @nodiscard {
+  vector_lerp(a, b, t);
+}
+
+internal dvec3 cross(dvec3 a, dvec3 b) @expression @nodiscard {
+  vector_cross(a, b);
+}
+
+internal f64 length_squared(dvec4 a) @expression @nodiscard {
+  vector_length_squared(a);
+}
+
+internal f64 length(dvec4 a) @expression @nodiscard {
+  vector_length(a);
+}
+
+internal f64 distance(dvec4 a, dvec4 b) @expression @nodiscard {
+  vector_distance(a, b);
+}
+
+internal dvec4 normalize(dvec4 a) @expression @nodiscard {
+  vector_normalize(a);
+}
+
+internal dvec4 reflect(dvec4 incident, dvec4 normal) @expression @nodiscard {
+  vector_reflect(incident, normal);
+}
+
+internal dvec4 refract(dvec4 incident, dvec4 normal, f64 eta) @expression @nodiscard {
+  vector_refract(incident, normal, eta);
+}
+
+internal dvec4 lerp(dvec4 a, dvec4 b, f64 t) @expression @nodiscard {
+  vector_lerp(a, b, t);
+}
+
+internal dvec4 lerp(dvec4 a, dvec4 b, dvec4 t) @expression @nodiscard {
+  vector_lerp(a, b, t);
+}
+
+internal f32 length_squared(simd f32[8] a) @expression @nodiscard {
+  dot(a, a);
+}
+
+internal f32 length(simd f32[8] a) @expression @nodiscard {
+  sqrt(dot(a, a));
+}
+
+internal f32 distance(simd f32[8] a, simd f32[8] b) @expression @nodiscard {
+  length(a - b);
+}
+
+internal simd f32[8] normalize(simd f32[8] a) @expression @nodiscard {
+  a / length(a);
+}
+
+internal simd f32[8] reflect(simd f32[8] a, simd f32[8] n) @expression @nodiscard {
+  a - n * (2 * dot(a, n));
+}
+
+internal simd f32[8] lerp(simd f32[8] a, simd f32[8] b, f32 t) @expression @nodiscard {
+  a + (b - a) * t;
+}
+
+internal simd f32[8] lerp(simd f32[8] a, simd f32[8] b, simd f32[8] t) @expression @nodiscard {
+  a + (b - a) * t;
+}
+
+internal simd f32[8] refract(simd f32[8] incident, simd f32[8] normal, f32 eta) @nodiscard {
+  f32 d = dot(incident, normal);
+  f32 k = 1 - (eta * eta) * (1 - d * d);
+  if (k < 0) {
+    simd f32[8] zero = {0, 0, 0, 0, 0, 0, 0, 0};
+    return zero;
+  }
+
+  return incident * eta - normal * (eta * d + sqrt(k));
+}
+
+internal f32 length_squared(simd f32[16] a) @expression @nodiscard {
+  dot(a, a);
+}
+
+internal f32 length(simd f32[16] a) @expression @nodiscard {
+  sqrt(dot(a, a));
+}
+
+internal f32 distance(simd f32[16] a, simd f32[16] b) @expression @nodiscard {
+  length(a - b);
+}
+
+internal simd f32[16] normalize(simd f32[16] a) @expression @nodiscard {
+  a / length(a);
+}
+
+internal simd f32[16] reflect(simd f32[16] a, simd f32[16] n) @expression @nodiscard {
+  a - n * (2 * dot(a, n));
+}
+
+internal simd f32[16] lerp(simd f32[16] a, simd f32[16] b, f32 t) @expression @nodiscard {
+  a + (b - a) * t;
+}
+
+internal simd f32[16] lerp(simd f32[16] a, simd f32[16] b, simd f32[16] t) @expression @nodiscard {
+  a + (b - a) * t;
+}
+
+internal simd f32[16] refract(simd f32[16] incident, simd f32[16] normal, f32 eta) @nodiscard {
+  f32 d = dot(incident, normal);
+  f32 k = 1 - (eta * eta) * (1 - d * d);
+  if (k < 0) {
+    simd f32[16] zero = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    return zero;
+  }
+
+  return incident * eta - normal * (eta * d + sqrt(k));
+}
+
+internal f64 length_squared(simd f64[8] a) @expression @nodiscard {
+  dot(a, a);
+}
+
+internal f64 length(simd f64[8] a) @expression @nodiscard {
+  sqrt(dot(a, a));
+}
+
+internal f64 distance(simd f64[8] a, simd f64[8] b) @expression @nodiscard {
+  length(a - b);
+}
+
+internal simd f64[8] normalize(simd f64[8] a) @expression @nodiscard {
+  a / length(a);
+}
+
+internal simd f64[8] reflect(simd f64[8] a, simd f64[8] n) @expression @nodiscard {
+  a - n * (2 * dot(a, n));
+}
+
+internal simd f64[8] lerp(simd f64[8] a, simd f64[8] b, f64 t) @expression @nodiscard {
+  a + (b - a) * t;
+}
+
+internal simd f64[8] lerp(simd f64[8] a, simd f64[8] b, simd f64[8] t) @expression @nodiscard {
+  a + (b - a) * t;
+}
+
+internal simd f64[8] refract(simd f64[8] incident, simd f64[8] normal, f64 eta) @nodiscard {
+  f64 d = dot(incident, normal);
+  f64 k = 1 - (eta * eta) * (1 - d * d);
+  if (k < 0) {
+    simd f64[8] zero = {0, 0, 0, 0, 0, 0, 0, 0};
+    return zero;
+  }
+
+  return incident * eta - normal * (eta * d + sqrt(k));
+}
+

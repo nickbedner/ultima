@@ -1,8 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const {execFile} = require('node:child_process');
-const {promisify} = require('node:util');
+const {run_process}=require('./process-runner');
 const { resolve_path, string_array } = require('./debugger');
 const configurations = Object.freeze({Development:'RelWithDebInfo', Debug:'Debug', Release:'Release'});
 const is_file = p => { try { return fs.statSync(p).isFile(); } catch { return false; } };
@@ -22,10 +21,12 @@ function preset_name(value) {
     throw new Error('Unsupported CMake configure preset name.');
   return value;
 }
-async function list_presets(builder, source) {
+async function list_presets(builder, source, token) {
   literal(builder); literal(source);
   if (!is_file(path.join(source,'CMakePresets.json')) && !is_file(path.join(source,'CMakeUserPresets.json'))) return [];
-  const {stdout}=await promisify(execFile)(builder,['--list-presets=configure'],{cwd:source,windowsHide:true,timeout:10000,maxBuffer:256*1024});
+  const result=await run_process(builder,['--list-presets=configure'],source,10000,token,undefined,{outputLimit:256*1024});
+  if(result.kind!=='exit'||result.code!==0||result.truncated)throw Error('CMake preset discovery failed or was canceled.');
+  const {stdout}=result;
   return [...new Set(stdout.split(/\r?\n/).map(line=>/^\s+"([A-Za-z0-9_][A-Za-z0-9_.+-]{0,79})"(?:\s|$)/.exec(line)?.[1]).filter(Boolean))];
 }
 // Explicit configureArgs win. Never combine an unrelated runtime with a compiler

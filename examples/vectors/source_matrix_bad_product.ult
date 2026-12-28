@@ -1,0 +1,2 @@
+include "../../lib/math.hult";
+i64 main(){mat3 a=matrix3_identity();mat3 b=a*matrix2_identity();return 0;}

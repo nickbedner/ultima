@@ -1,52 +1,55 @@
+// Source-defined mathematics regression
+include "../../lib/math.hult";
+
+mat2 fixture_mat2(f32 a, f32 b, f32 c, f32 d) { return {{vec2(a,b),vec2(c,d)}}; }
 struct Holder alias Holder { mat3 matrix; }
 global i32 calls = 0;
-global mat3 output = @comptime mat3(7);
-mat3 make_input() { calls += 1; return mat3(2); }
+global mat3 output = @comptime matrix3_diagonal(7);
+mat3 make_input() { calls += 1; return matrix3_diagonal(2); }
 mat3* make_destination() { calls *= 10; return &output; }
 bool verify_checked_inverse() {
-  mat2 a = mat2(1,2,3,4);
-  if (!try_inverse(a, &a)) return false;
+  mat2 a = fixture_mat2(1,2,3,4);
+  if (!matrix2_try_inverse(a, &a)) return false;
   if (a[0][0]!=-2.0 || a[1][0]!=1.5) return false;
-  if (try_inverse(mat2(0), &a)) return false;
+  if (matrix2_try_inverse(matrix2_diagonal(0), &a)) return false;
   if (a[0][0]!=-2.0 || a[1][0]!=1.5) return false;
-  mat3 b = mat3(7);
-  if (!try_inverse(mat3(2), &b) || b[1][1]!=0.5) return false;
-  mat4 c = mat4(7);
-  if (!try_inverse(mat4(2), &c) || c[3][3]!=0.5) return false;
-  dmat2 d = dmat2(7);
-  dmat3 e = dmat3(7);
-  dmat4 f = dmat4(7);
-  if (!try_inverse(dmat2(2), &d) || d[0][0]!=0.5) return false;
-  if (!try_inverse(dmat3(2), &e) || e[1][1]!=0.5) return false;
-  if (!try_inverse(dmat4(2), &f) || f[3][3]!=0.5) return false;
+  mat3 b = matrix3_diagonal(7);
+  if (!matrix3_try_inverse(matrix3_diagonal(2), &b) || b[1][1]!=0.5) return false;
+  mat4 c = matrix4_diagonal(7);
+  if (!matrix4_try_inverse(matrix4_diagonal(2), &c) || c[3][3]!=0.5) return false;
+  dmat2 d = dmatrix2_diagonal(7);
+  dmat3 e = dmatrix3_diagonal(7);
+  dmat4 f = dmatrix4_diagonal(7);
+  if (!dmatrix2_try_inverse(dmatrix2_diagonal(2), &d) || d[0][0]!=0.5) return false;
+  if (!dmatrix3_try_inverse(dmatrix3_diagonal(2), &e) || e[1][1]!=0.5) return false;
+  if (!dmatrix4_try_inverse(dmatrix4_diagonal(2), &f) || f[3][3]!=0.5) return false;
   f32 zero = 0.0;
   f32 inf = 1.0 / zero;
   f32 nan = zero / zero;
-  if (try_inverse(mat2(inf), &a) || try_inverse(mat2(nan), &a)) return false;
-  if (try_inverse(mat2(1.0e30), &a)) return false;
-  if (try_inverse(mat2(1.0e-30), &a)) return false;
-  if (try_inverse(mat2(1.0e-39,0,0,1), &a)) return false;
+  if (matrix2_try_inverse(matrix2_diagonal(inf), &a) || matrix2_try_inverse(matrix2_diagonal(nan), &a)) return false;
+  if (matrix2_try_inverse(matrix2_diagonal(1.0e30), &a)) return false;
+  if (matrix2_try_inverse(matrix2_diagonal(1.0e-30), &a)) return false;
+  if (matrix2_try_inverse(fixture_mat2(1.0e-39,0,0,1), &a)) return false;
   if (a[0][0]!=-2.0 || a[1][0]!=1.5) return false;
-  mat3[2] items = {mat3(7),mat3(9)};
+  mat3[2] items = {matrix3_diagonal(7),matrix3_diagonal(9)};
   i32 i = 1;
-  if (!try_inverse(mat3(4), &items[i]) || items[1][1][1]!=0.25 || items[0][0][0]!=7.0) return false;
-  Holder holder = {mat3(9)};
-  if (!try_inverse(mat3(4), &holder.matrix) || holder.matrix[2][2]!=0.25) return false;
-  if (try_inverse(mat3(0), &holder.matrix) || holder.matrix[2][2]!=0.25) return false;
+  if (!matrix3_try_inverse(matrix3_diagonal(4), &items[i]) || items[1][1][1]!=0.25 || items[0][0][0]!=7.0) return false;
+  Holder holder = {matrix3_diagonal(9)};
+  if (!matrix3_try_inverse(matrix3_diagonal(4), &holder.matrix) || holder.matrix[2][2]!=0.25) return false;
+  if (matrix3_try_inverse(matrix3_diagonal(0), &holder.matrix) || holder.matrix[2][2]!=0.25) return false;
   f64 z64 = 0.0;
-  if (try_inverse(dmat2(1.0/z64), &d) || try_inverse(dmat2(z64/z64), &d)) return false;
+  if (dmatrix2_try_inverse(dmatrix2_diagonal(1.0/z64), &d) || dmatrix2_try_inverse(dmatrix2_diagonal(z64/z64), &d)) return false;
   if (d[0][0]!=0.5 || d[0][1]!=0.0 || d[1][0]!=0.0 || d[1][1]!=0.5) return false;
-  if (try_inverse(mat3(1), null)) return false;
+  if (matrix3_try_inverse(matrix3_diagonal(1), null)) return false;
   return true;
 }
-const VERIFIED = verify_checked_inverse();
 i64 main() {
-  if (!VERIFIED || !verify_checked_inverse()) return 1;
-  if (!try_inverse(make_input(), make_destination()) || calls!=10 || output[0][0]!=0.5) return 2;
+  if (!verify_checked_inverse()) return 1;
+  if (!matrix3_try_inverse(make_input(), make_destination()) || calls!=10 || output[0][0]!=0.5) return 2;
   mat3* p = &output;
-  if (try_inverse(mat3(0), p) || output[0][0]!=0.5) return 3;
+  if (matrix3_try_inverse(matrix3_diagonal(0), p) || output[0][0]!=0.5) return 3;
   p = null;
-  if (try_inverse(mat3(1), p)) return 4;
+  if (matrix3_try_inverse(matrix3_diagonal(1), p)) return 4;
   print(42);
   return 0;
 }

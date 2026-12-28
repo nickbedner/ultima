@@ -1,5 +1,116 @@
 # Changelog
 
+## 0.62.0
+
+- Complete the independent extension consolidation and document the native integration/release acceptance gates.
+- Revalidate packaged runtime files, manifest trust settings and archive metadata before cross-platform editor tests.
+- Label pre-1.0 GitHub releases as previews; require explicit integration approval for stable tags and defer Marketplace publication until stable release.
+
+## 0.61.0
+
+- Consolidate core compiler integration milestones and add explicit offline release-bundle verification and native IDE smoke checks.
+- Share capability negotiation between the editor and the conformance probe; reject malformed one-shot UTF-8 and UTF-16 surrogate-splitting ranges.
+- Keep experimental native queries opt-in and the existing LSP fallback available.
+
+## 0.60.0
+
+- Link tool, testing, diagnostic, build-task, debug-build and compiler-download cancellation to extension shutdown.
+- Bound subprocess output storage and stream debug build output within the same capture budget.
+- Make persistent compiler response accumulation amortized linear and force-stop disconnected language-server processes.
+- Allow bounded cleanup time before extension deactivation completes.
+
+## 0.59.0
+
+- Defer twelve command-only tooling groups until first use; preserve existing commands and shared per-group state.
+- Centralize command registration, failed initialization cleanup and live webview panel ownership.
+- Document activation and ownership boundaries for maintenance.
+
+## 0.58.0
+
+- Bisect compilation or executable correctness regressions using a fixed source workload, historical compiler and builder, explicit runtime expectations, and isolated worktrees.
+- Reuse the performance bisection lifecycle and stop on inconclusive trials.
+
+## 0.57.0
+
+- Bisect compiler performance budgets across a first-parent Git history using isolated detached worktrees, a fixed workload and repeated captures.
+- Validate both endpoints and report inconclusive measurements rather than guessing a culprit.
+
+## 0.56.0
+
+- Capture compatible compiler profile snapshots from a headless CLI and inspect historical timing trends in a secure interactive dashboard.
+
+## 0.55.0
+
+- Export versioned per-unit compiler profiles, compare historical snapshots and enforce timing budgets in CI.
+- Reject incompatible source sets, flags, environments and stage schemas; report compiler identity changes.
+
+## 0.54.0
+
+- Profile each configured translation unit independently without caches or linking.
+- Rank compiler totals and top-level stage timings, separating overlapping detail timings and reporting workload imbalance.
+
+## 0.53.0
+
+- Compare native build wall times, cache statistics, speedup and parallel efficiency across worker counts with isolated cache pairs.
+- Reverse the second trial order, report ranges and require confirmation before running the sweep.
+
+## 0.52.0
+
+- Review cyclic include groups, distinct direct coupling, transitive source volume and rebuild exposure.
+- Separate unconditional and conditional cycle groups, and never modify includes automatically.
+
+## 0.51.0
+
+- Inspect saved native-build include graphs and translation-unit rebuild impact.
+- Export bounded syntax-based dependency graphs as Graphviz DOT.
+- Report conditional and incomplete paths explicitly without running the compiler.
+
+## 0.50.0
+
+- Measure isolated first and repeated native builds with compiler cache counters.
+- Keep bounded per-workspace build timing history and compare matching configurations.
+
+## 0.49.0
+
+- Explore linker map section, contribution and symbol weights in separate interactive treemaps.
+- Check explicit JSON size budgets in VS Code or CI, with optional baseline growth limits.
+
+## 0.48.0
+
+- Inspect ELF LLD and PE MAP linker reports; rank explicit section, object, archive and symbol sizes where available.
+- Compare two maps by exact names, without estimating missing PE symbol sizes.
+
+## 0.47.0
+
+- Inspect regular GNU/BSD/COFF archives and select individual native members without extracting to the workspace.
+- Analyze selected objects and archive members by architecture, listing potential duplicate definitions and matched/unmatched strong linker names.
+
+## 0.46.0
+
+- Inspect native ELF, PE/COFF and thin Mach-O binaries without executing them.
+- Check two relocatable objects for exact strong linker-name matches and header differences.
+
+## 0.45.0
+
+- Run Linux Valgrind Memcheck on selected native executables and save completed reports.
+- Import Memcheck and AddressSanitizer/LeakSanitizer text reports and navigate validated workspace source locations.
+
+## 0.44.0
+
+- Measure Linux peak resident memory using GNU time, save and compare reports.
+- Import Valgrind Massif snapshots and rank detailed heap allocation paths.
+
+## 0.43.0
+
+- Open folded CPU call stacks or Linux perf CPU-clock samples in an interactive flame graph.
+- Compare normalized profile shares, zoom into call paths, and highlight matching frames without executing profile content.
+
+## 0.42.0
+
+- Prepare isolated profiling executables at selectable optimization levels, with debug symbols on Windows and Linux.
+- Record user-mode CPU samples and call graphs with Linux perf, or Instruments Time Profiler traces on macOS.
+- Save native traces and bounded reports in fresh user-selected directories; document manual Windows recording.
+
 ## 0.41.0
 
 - Inspect object file, section and explicit ELF symbol sizes, plus static decoded instruction counts.

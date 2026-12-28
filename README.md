@@ -131,18 +131,18 @@ SIMD types and masks are built into the language. Names like `vec3` are availabl
 Move, rotate and scale a point using the mathematics library
 
 ```ult
-include "lib/matrix_algorithms.hult";
+include "lib/math.hult";
 
 vec4 transform_position(vec3 position, f32 angle) {
-  Matrix4 world = matrix4_translation(vec3(10, 0, 0));
-  world *= matrix4_rotate_y(angle);
-  world *= matrix4_scale(vec3(2));
+  mat4 world = translate(vec3(10, 0, 0));
+  world *= rotate_y(angle);
+  world *= scale(vec3(2));
 
   return world * vec4(position.x, position.y, position.z, 1);
 }
 ```
 
-`Matrix4` is a structure defined in the library
+`mat4` is a structure alias defined in the library
 
 ## Systems programming
 

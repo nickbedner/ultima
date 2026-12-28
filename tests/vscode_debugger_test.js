@@ -82,7 +82,7 @@ async function main() {
         activeTextEditor: { document: { uri: { fsPath: active, scheme: 'file' } } },
         createOutputChannel: () => ({ appendLine: s => lines.push(s), append: s => lines.push(s), clear: () => {}, show: () => {} }),
         showErrorMessage: s => errors.push(s),
-        withProgress: async (options, task) => { assert.equal(options.cancellable, false); return task(); }
+        withProgress: async (options, task) => { assert.equal(options.cancellable, true); return task(); }
       },
       debug: { registerDebugConfigurationProvider: (type, p) => { assert.equal(type, 'ultima'); registered = p; return {}; },
         startDebugging: async (f, c) => { started.push([f, c]); return true; } },

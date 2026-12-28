@@ -1,3 +1,4 @@
+// Source-library counterpart of matrix_orthographic.ult; legacy fixture retained during migration
 include "../../lib/math.hult";
 include "../../lib/math.hult"; // Native include-once guards.
 

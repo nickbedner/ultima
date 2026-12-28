@@ -82,23 +82,6 @@ static inline enum TypeKind type_vector(enum TypeKind element, unsigned lanes) {
   return (enum TypeKind)(TYPE_VECTOR_BASE + lanes * 32 + element);
 }
 
-// Contextual GLSL-style names map to the exact same native SIMD type ID.
-// Not keywords: the parser may prefer an explicitly declared nominal type.
-static inline enum TypeKind type_game_vector_alias(const char* name, size_t length) {
-  enum TypeKind element = TYPE_R32;
-  if (length == 5) {
-    switch (*name++) {
-      case 'd': element = TYPE_R64; break;
-      case 'i': element = TYPE_I32; break;
-      case 'u': element = TYPE_U32; break;
-      default: return TYPE_INVALID;
-    }
-  } else if (length != 4) return TYPE_INVALID;
-  if (name[0] != 'v' || name[1] != 'e' || name[2] != 'c' ||
-      name[3] < '2' || name[3] > '4') return TYPE_INVALID;
-  return type_vector(element, (unsigned)(name[3] - '0'));
-}
-
 static inline b8 type_is_mask(enum TypeKind type) {
   return type_is_vector(type) && type_vector_element(type) == TYPE_BOOL;
 }

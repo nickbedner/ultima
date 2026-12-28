@@ -57,14 +57,15 @@ with tempfile.TemporaryDirectory(prefix='ultima notification ') as folder:
     def ack(prefix, proc, seq):
         path = Path(str(prefix)+'.response')
         until(lambda: path.exists() or proc.poll() is not None)
-        assert path.exists(), proc.poll()
+        assert path.exists(), (proc.poll(), (work/'worker.stderr').read_text(errors='replace'))
         assert path.read_bytes() == b'ULTDONE1' + struct.pack('<I', seq)
         path.unlink()
         assert (work/f'output-{seq}.obj').stat().st_size
 
     def launch(prefix):
-        return subprocess.Popen([compiler, '--worker-live', str(prefix), str(os.getpid())],
-                                cwd=work, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with (work/'worker.stderr').open('wb') as stderr:
+            return subprocess.Popen([compiler, '--worker-live', str(prefix), str(os.getpid())],
+                                    cwd=work, stdout=subprocess.DEVNULL, stderr=stderr)
 
     prefix = work / 'mail box'
     send(prefix, 1)  # no notification is available for a pre-existing request

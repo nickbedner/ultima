@@ -4,10 +4,11 @@ The language keyword is `simd`, replacing the former `vector` spelling.
 For example, `simd f32[8]` is an eight-lane floating-point SIMD value.
 The old keyword is no longer reserved. Existing `vector_load_*` and
 `vector_store_*` intrinsics retain their names, as do masks and `@vectorize`.
-For native square matrices built from SIMD columns, see [matrix types](matrices.md).
+For library-defined square matrices built from SIMD columns, see [matrix types](matrices.md).
 
-## Built-in game-math aliases
+## Standard library game-math aliases
 
+Include `lib/vector_aliases.hult` (or `lib/math.hult`) before using these names.
 For each width N in 2, 3, and 4, `vecN` is identical to `simd f32[N]`,
 `dvecN` to `simd f64[N]`, `ivecN` to `simd i32[N]`, and `uvecN` to
 `simd u32[N]`. These are exact aliases, not wrapper structs: assignments,
@@ -15,6 +16,7 @@ function parameters, return values, arrays and casts require no conversion
 between the two spellings. All existing SIMD operations and layout rules apply.
 
 ```ultima
+include "lib/vector_aliases.hult";
 vec3 add(vec3 a, simd f32[3] b) { return a + b; }
 i64 main() {
   vec3 a = {1.0, 2.0, 3.0};
@@ -25,16 +27,12 @@ i64 main() {
 }
 ```
 
-The aliases are contextual identifiers, not lexer keywords. A struct/union
-with an explicit alias, an enum, or a callback type of the same name takes
-precedence when declared before the first built-in type use in a translation
-unit (including headers). A later conflicting nominal declaration is rejected;
-move it earlier or use the explicit `simd T[N]` spelling for native values.
-A bare struct tag alone does not shadow an alias: `struct vec3` and `vec3`
-can refer to distinct types. Bare `size`/`alignment` names retain value-first
-resolution. As with other contextual type names, a parenthesized alias followed
-by a unary operand can be interpreted as a cast; avoid using a built-in type
-name as a value name in ambiguous expressions.
+These names are ordinary transparent aliases, not lexer keywords or compiler
+fallbacks. Without the header, programmers may declare their own types or
+functions using the same names. A duplicate type declaration is rejected
+under the normal type-name rules. A bare struct tag and an alias may still
+refer to different types. Bare `size`/`alignment` names retain value-first
+resolution. Avoid alias names as local value names in ambiguous casts.
 
 Single named components and multi-component swizzles are supported on stored
 and temporary numeric vectors with two, three or four lanes.
@@ -528,9 +526,11 @@ libraries at the operand precision (`fmaf` for `f32`, `fma` for `f64`).
 Use a `const` declaration or `@comptime` to evaluate it for static initialization.
 Unevaluated layout queries may inspect its result type.
 
-## Geometric intrinsics
+## Library-defined geometry
 
-| Intrinsic | Result |
+Include `lib/math.hult` for these ordinary functions.
+
+| Function | Result |
 | --- | --- |
 | `length_squared(v)` | `dot(v, v)` |
 | `length(v)` | `sqrt(dot(v, v))` |
@@ -549,7 +549,7 @@ mathematical aliases. Two operands must have identical types; `cross` requires
 exactly three lanes. The magnitude operations return the element type;
 `normalize` and `cross` return the original vector type. All evaluate their
 arguments once in source order, support compile-time execution, are `@nodiscard`,
-and follow ordinary intrinsic shadowing rules.
+and follow ordinary function overload rules.
 
 The operations use the existing adjacent-pair sum, with rounding at the element
 precision, no implicit FMA or fast-math flags, and ordinary IEEE division and
@@ -576,14 +576,14 @@ All three require matching floating-point SIMD vector operands, including
 wide SIMD and the mathematical aliases. `eta` is a numeric scalar implicitly
 convertible to the element type. `t` may be such a scalar or a matching
 vector for lane-wise interpolation. Results preserve the vector type.
-Arguments are evaluated once in source order; the intrinsics support
+Arguments are evaluated once in source order; the library functions support
 compile-time evaluation and are `@nodiscard`. There are no implicit
 fast-math flags or fused multiply-add operations.
 
 ```c
 vec3 bounce = reflect(vec3(0, -1, 0), vec3(0, 1, 0));
-vec3 transmitted = refract(vec3(0, -1, 0), vec3(0, 1, 0), 0.75);
-vec3 midpoint = lerp(vec3(0), vec3(10), 0.5);
+vec3 transmitted = refract(vec3(0, -1, 0), vec3(0, 1, 0), (f32)0.75);
+vec3 midpoint = lerp(vec3(0), vec3(10), (f32)0.5);
 ```
 
 ## Component-wise numeric limits
@@ -666,7 +666,7 @@ linking applies where LLVM needs scalar math calls.
 ## Trigonometric, exponential and logarithmic intrinsics
 
 These operations accept `f32` and `f64` scalars or numeric SIMD vectors with
-floating-point lanes, including the built-in game-math aliases.
+floating-point lanes, including the standard library game-math aliases.
 
 | Intrinsic | Operation |
 | --- | --- |

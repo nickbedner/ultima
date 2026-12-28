@@ -1,6 +1,7 @@
 #pragma once
-// Windows driver-only transport. Included after LiveJob and the command-line
-// quoting helper. Each overlapped read owns stable storage in its worker slot.
+// Windows driver-only transport. Included after LiveJob.
+// Each overlapped read owns stable storage in its worker slot.
+#include "compiler_windows_args.h"
 #ifdef _WIN32
 #define COMPILER_PIPE_WRITE_MS 2000u
 
@@ -132,7 +133,7 @@ static Worker start_pipe_worker(struct CompilerArena* arena,struct LiveJob* j,co
   char* command=allocate(arena,32767,1);size_t length=0;
   if(!command)goto done;
   for(size_t i=0;i<n;i++) {
-    char* quoted=quote_argument(arena,args[i]);if(!quoted)goto done;
+    char* quoted=compiler_windows_quote_argument(arena,args[i],TRUE);if(!quoted)goto done;
     size_t len=strlen(quoted);
     if(length+(i?1:0)>32766||len>32766-length-(i?1:0))goto done;
     if(i)command[length++]=' ';

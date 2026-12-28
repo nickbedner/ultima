@@ -445,3 +445,88 @@ Limits: 512 lenses, 512 locations per lens, 2048 locations overall. Oversize or
 malformed responses are rejected wholesale; omit the capability if unsupported.
 The editor requeries on click before opening Peek Locations. Existing clients
 ignore the new optional method; no protocol version bump is necessary.
+
+## Core compiler integration handoff (editor 0.61.0)
+
+This is the **editor-side v1 proposal**, not an implementation in
+`src/main.c` or a requirement to implement all optional methods in one change.
+The supplied compiler snapshot has `--check --diagnostic-format=json`,
+`--source-path`, native object emission and `--depfile`, but no `--ide-*`
+entry points. A newer compiler checkout must be checked independently.
+The existing syntax-based LSP is the default until native integration is
+verified; keep `ultima.intellisense.compilerQueries` opt-in.
+
+### Implementation and acceptance order
+
+1. Preserve existing compiler and UltimaBuild CLI compatibility. Run the
+   repository's existing native JSON diagnostic tests. Do not change the
+   legacy diagnostic format to the IDE format: the former reports one-based
+   UTF-8 byte columns; v1 IDE positions are zero-based UTF-16 code units.
+2. Implement overlay-aware frontend entry points and the two initial
+   one-shot methods (`hover`, `definition`). Resolve a transitive include
+   against the supplied overlay even when its file path is a relative alias.
+   Test Unicode, CRLF, incomplete code, reused document versions, closed
+   headers, and file identity. Reuse the core parser and semantic analyzer;
+   do not introduce a separate compiler-side heuristic implementation.
+3. Add optional methods individually, with native correctness tests before
+   advertising each capability. In particular, return unavailable for
+   incomplete analysis, do not claim whole-workspace rename completeness
+   without a build graph, and do not execute target programs or external
+   build tools from editor queries. Keep all v1 request/output limits and
+   the 1.2-second per-process/request editor deadline in mind. A compiler
+   must retain its own resource limits rather than trust the client.
+4. Add persistent NDJSON and acknowledged overlay deltas only after the
+   corresponding one-shot queries are correct. Cache dependency validity,
+   not just document versions. Revalidate closed headers and changes in
+   include resolution. Preserve frontend ownership and bounded memory;
+   do not retain AST or semantic pointers into released source arenas.
+5. Native compiler distribution is a separate gate (README, Compiler release
+   contract). Test each published OS/architecture on an actual target host.
+   A release must work after relocation away from the build machine and
+   from an unrelated project working directory. The supplied snapshot uses
+   build-time `ULTIMA_RUNTIME_PATH`, `ULTIMA_RUNTIME_OBJECT_PATH` and toolchain
+   paths: ensure these resolve correctly in the installed bundle or through
+   supported external tool/SDK discovery. Include both Ultima and UltimaBuild,
+   runtime/standard-library files, required redistributable dependencies, and
+   document externally required SDKs. Smoke-test checks, object compilation,
+   dependency files, multi-unit linking, and execution. Do not infer native
+   architecture or linker compatibility from the manifest alone.
+6. After real native contract tests and platform smoke tests, run the
+   extension's real VS Code integration suite on Windows, Linux and macOS.
+   Review language syntax changes (including the move of game-oriented
+   math types to the standard library) against syntax fallback and snippets.
+   Only then consider enabling native queries by default. Changing the
+   protocol or release schema incompatibly requires a negotiated version.
+
+### Source-repository conformance commands
+
+From `editors/vscode` (Node.js, no npm dependencies for these commands):
+
+```sh
+node test/compiler-contract.js ide /absolute/path/to/Ultima
+node test/compiler-contract.js release release.json linux-x64 /path/to/downloaded-assets
+```
+
+The first command **executes the explicitly supplied trusted compiler** with
+its normal editor flags and deadlines. It checks the initial hover/definition
+milestone using a saved root that differs from the supplied unsaved root,
+a transitive header overlay with CRLF and Unicode, a changed overlay with a
+reused version, and closure of that header. If advertised, it checks the
+persistent transport and delta acknowledgement/update/removal as well. It
+reports other negotiated methods as `notExercised`; passing is not proof of
+full semantic correctness, safety, or dependency cache completeness. A
+compiler with no IDE protocol fails this explicitly requested check, as
+intended. The fixture directory is temporary; this command is not a sandbox.
+
+The second command reads a saved GitHub release API JSON object and local
+release assets. It is offline and uses the same manifest/asset validation as
+the managed installer, including stable tags, exact target, required
+executables, canonical release URLs, unique safe paths, sizes, and SHA-256.
+It verifies the bytes of the named manifest and each payload without
+executing or installing anything. It does not certify executable architecture,
+SDK compatibility, publisher identity, or runtime relocatability. Repeat for
+every published target. The input must represent a published stable release;
+use actual GitHub asset metadata (including digests) for release acceptance.
+Both commands return nonzero on failure and are intentionally not bundled in
+the VSIX. A successful unit test using a test double does not satisfy either
+native acceptance gate.

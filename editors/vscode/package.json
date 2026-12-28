@@ -2,7 +2,7 @@
   "name": "ultima-language",
   "displayName": "Ultima",
   "description": "Ultima systems programming language: syntax highlighting, IntelliSense, build, run and native debugging.",
-  "version": "0.41.0",
+  "version": "0.62.0",
   "main": "./extension.js",
   "activationEvents": [
     "onLanguage:ultima",
@@ -33,7 +33,35 @@
     "onCommand:ultima.inspectAssembly",
     "onCommand:ultima.inspectIR",
     "onCommand:ultima.compareGeneratedCode",
-    "onCommand:ultima.inspectObjectMetrics"
+    "onCommand:ultima.inspectObjectMetrics",
+    "onCommand:ultima.prepareProfilingExecutable",
+    "onCommand:ultima.profileNativeExecutable",
+    "onCommand:ultima.openFlameGraph",
+    "onCommand:ultima.compareProfiles",
+    "onCommand:ultima.profileMemory",
+    "onCommand:ultima.openMemoryProfile",
+    "onCommand:ultima.compareMemoryProfiles",
+    "onCommand:ultima.runMemcheck",
+    "onCommand:ultima.openMemoryErrors",
+    "onCommand:ultima.inspectBinary",
+    "onCommand:ultima.checkObjectInterop",
+    "onCommand:ultima.inspectArchive",
+    "onCommand:ultima.analyzeObjects",
+    "onCommand:ultima.inspectLinkerMap",
+    "onCommand:ultima.compareLinkerMaps",
+    "onCommand:ultima.openSizeTreemap",
+    "onCommand:ultima.checkSizeBudgets",
+    "onCommand:ultima.measureBuildPerformance",
+    "onCommand:ultima.measureCompilationScalability",
+    "onCommand:ultima.showBuildPerformanceHistory",
+    "onCommand:ultima.inspectDependencies",
+    "onCommand:ultima.exportDependencyGraph",
+    "onCommand:ultima.reviewHeaderCoupling",
+    "onCommand:ultima.profileTranslationUnits",
+    "onCommand:ultima.exportUnitProfile",
+    "onCommand:ultima.compareUnitProfiles",
+    "onCommand:ultima.checkProfileBudgets",
+    "onCommand:ultima.openProfileDashboard"
   ],
   "engines": {
     "vscode": "^1.90.0"
@@ -159,6 +187,118 @@
       {
         "command": "ultima.inspectObjectMetrics",
         "title": "Ultima: Inspect Object Metrics"
+      },
+      {
+        "command": "ultima.prepareProfilingExecutable",
+        "title": "Ultima: Prepare Profiling Executable"
+      },
+      {
+        "command": "ultima.profileNativeExecutable",
+        "title": "Ultima: Profile Native Executable"
+      },
+      {
+        "command": "ultima.openFlameGraph",
+        "title": "Ultima: Open CPU Flame Graph"
+      },
+      {
+        "command": "ultima.compareProfiles",
+        "title": "Ultima: Compare CPU Profiles"
+      },
+      {
+        "command": "ultima.profileMemory",
+        "title": "Ultima: Profile Peak Memory"
+      },
+      {
+        "command": "ultima.openMemoryProfile",
+        "title": "Ultima: Open Memory Profile"
+      },
+      {
+        "command": "ultima.compareMemoryProfiles",
+        "title": "Ultima: Compare Memory Profiles"
+      },
+      {
+        "command": "ultima.runMemcheck",
+        "title": "Ultima: Run Memcheck"
+      },
+      {
+        "command": "ultima.openMemoryErrors",
+        "title": "Ultima: Open Memory Error Report"
+      },
+      {
+        "command": "ultima.inspectBinary",
+        "title": "Ultima: Inspect Native Binary"
+      },
+      {
+        "command": "ultima.checkObjectInterop",
+        "title": "Ultima: Check Object Interoperability"
+      },
+      {
+        "command": "ultima.inspectArchive",
+        "title": "Ultima: Inspect Static Archive"
+      },
+      {
+        "command": "ultima.analyzeObjects",
+        "title": "Ultima: Analyze Native Objects and Archives"
+      },
+      {
+        "command": "ultima.inspectLinkerMap",
+        "title": "Ultima: Inspect Linker Map"
+      },
+      {
+        "command": "ultima.compareLinkerMaps",
+        "title": "Ultima: Compare Linker Maps"
+      },
+      {
+        "command": "ultima.openSizeTreemap",
+        "title": "Ultima: Open Size Treemap"
+      },
+      {
+        "command": "ultima.checkSizeBudgets",
+        "title": "Ultima: Check Size Budgets"
+      },
+      {
+        "command": "ultima.measureBuildPerformance",
+        "title": "Ultima: Measure Build Performance"
+      },
+      {
+        "command": "ultima.measureCompilationScalability",
+        "title": "Ultima: Measure Compilation Scalability"
+      },
+      {
+        "command": "ultima.showBuildPerformanceHistory",
+        "title": "Ultima: Show Build Performance History"
+      },
+      {
+        "command": "ultima.inspectDependencies",
+        "title": "Ultima: Inspect Compilation Dependencies"
+      },
+      {
+        "command": "ultima.exportDependencyGraph",
+        "title": "Ultima: Export Dependency Graph (DOT)"
+      },
+      {
+        "command": "ultima.reviewHeaderCoupling",
+        "title": "Ultima: Review Header Coupling"
+      },
+      {
+        "command": "ultima.profileTranslationUnits",
+        "title": "Ultima: Profile Translation Units"
+      },
+      {
+        "command": "ultima.exportUnitProfile",
+        "title": "Ultima: Export Translation Unit Profile"
+      },
+      {
+        "command": "ultima.compareUnitProfiles",
+        "title": "Ultima: Compare Translation Unit Profiles"
+      },
+      {
+        "command": "ultima.checkProfileBudgets",
+        "title": "Ultima: Check Compiler Profile Budgets"
+      },
+      {
+        "command": "ultima.openProfileDashboard",
+        "title": "Ultima: Open Compiler Performance Dashboard"
       }
     ],
     "configuration": {
@@ -566,6 +706,59 @@
           "maximum": 600,
           "scope": "resource",
           "description": "Timeout in seconds per compiler or LLVM tool invocation."
+        },
+        "ultima.profiling.duration": {
+          "type": "integer",
+          "default": 30,
+          "minimum": 1,
+          "maximum": 120,
+          "scope": "resource",
+          "description": "Maximum recording time in seconds. Linux requires the workload to exit before this deadline; macOS uses an Instruments time limit."
+        },
+        "ultima.profiling.frequency": {
+          "type": "integer",
+          "default": 99,
+          "minimum": 1,
+          "maximum": 499,
+          "scope": "resource",
+          "description": "Linux CPU-clock sampling frequency in Hz."
+        },
+        "ultima.profiling.jobs": {
+          "type": "integer",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 64,
+          "scope": "resource",
+          "description": "Parallel jobs for isolated profiling builds."
+        },
+        "ultima.profiling.buildTimeout": {
+          "type": "integer",
+          "default": 120,
+          "minimum": 1,
+          "maximum": 600,
+          "scope": "resource",
+          "description": "Profiling build deadline in seconds."
+        },
+        "ultima.profiling.perfPath": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Optional path to Linux perf. Empty searches absolute PATH directories."
+        },
+        "ultima.profiling.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "Arguments passed directly to the selected executable during recording."
+        },
+        "ultima.profiling.valgrindPath": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Optional path to Linux Valgrind. Empty searches absolute PATH directories."
         }
       }
     },
@@ -779,16 +972,21 @@
     "language server"
   ],
   "scripts": {
-    "test": "node --test test/discovery.test.js test/manifest.test.js test/trust.test.js test/navigation.test.js test/assistance.test.js test/references.test.js test/lsp.test.js test/client.test.js test/semantic.test.js test/occurrences.test.js test/build-run.test.js test/toolchain.test.js test/workspace.test.js test/performance.test.js test/members.test.js test/cmake.test.js test/e2e-runner.test.js test/projects.test.js test/compiler-queries.test.js test/compiler-session.test.js test/compiler-diagnostics.test.js test/compiler-inlay.test.js test/compiler-hierarchy.test.js test/compiler-codelens.test.js test/structure.test.js test/editing.test.js test/formatting.test.js test/documentation.test.js test/includes.test.js test/include-organization.test.js test/testing.test.js test/benchmarks.test.js test/code-inspection.test.js test/object-metrics.test.js",
+    "test": "node --test test/discovery.test.js test/manifest.test.js test/trust.test.js test/navigation.test.js test/assistance.test.js test/references.test.js test/lsp.test.js test/client.test.js test/semantic.test.js test/occurrences.test.js test/build-run.test.js test/toolchain.test.js test/workspace.test.js test/performance.test.js test/members.test.js test/cmake.test.js test/e2e-runner.test.js test/projects.test.js test/compiler-queries.test.js test/compiler-session.test.js test/compiler-diagnostics.test.js test/compiler-inlay.test.js test/compiler-hierarchy.test.js test/compiler-codelens.test.js test/structure.test.js test/editing.test.js test/formatting.test.js test/documentation.test.js test/includes.test.js test/include-organization.test.js test/testing.test.js test/benchmarks.test.js test/code-inspection.test.js test/object-metrics.test.js test/native-profile.test.js test/flamegraph.test.js test/memory-profile.test.js test/memory-errors.test.js test/binary-inspection.test.js test/archive-inspection.test.js test/linker-map.test.js test/size-explorer.test.js test/build-performance.test.js test/dependency-graph.test.js test/profile-history.test.js test/profile-dashboard.test.js test/profile-bisect.test.js test/correctness-bisect.test.js test/tooling.test.js test/reliability.test.js test/compiler-contract.test.js",
     "package": "python tools/release.py package",
     "language-server": "node server/main.js",
     "release:check": "python tools/release.py check",
-    "test:e2e": "node test/e2e/run.js"
+    "test:e2e": "node test/e2e/run.js",
+    "size:check": "node size-explorer.js",
+    "profile:check": "node profile-history.js check",
+    "profile:capture": "node profile-capture.js",
+    "profile:bisect": "node profile-bisect.js",
+    "correctness:bisect": "node correctness-bisect.js"
   },
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Syntax highlighting, snippets, formatting, document navigation and current-file semantic highlighting, suggestions, hover and definitions work in Restricted Mode; included-header language assistance, native compiler checks and debug launches require trust. Build and run tasks also require trust. Managed compiler downloads require trust. Workspace symbol search is limited to open documents in Restricted Mode. Test discovery and execution require trust. Benchmarking and compiler profiling require trust. Generated code inspection requires trust."
+      "description": "Syntax highlighting, snippets, formatting, document navigation and current-file semantic highlighting, suggestions, hover and definitions work in Restricted Mode; included-header language assistance, native compiler checks and debug launches require trust. Build and run tasks also require trust. Managed compiler downloads require trust. Workspace symbol search is limited to open documents in Restricted Mode. Test discovery and execution require trust. Benchmarking and compiler profiling require trust. Generated code inspection requires trust. Native CPU recording and profiling builds require trust. Memory profiling and profile imports require trust. Memory error checks and imports require trust. Native binary inspection requires trust. Linker map and size budget inspection require trust. Compilation dependency inspection requires trust."
     },
     "virtualWorkspaces": {
       "supported": "limited",

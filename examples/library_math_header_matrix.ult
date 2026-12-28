@@ -1,0 +1,28 @@
+include "../lib/matrix_math.hult";
+include "../lib/matrix_types.hult";
+
+// Canonical vector and camera functions must not be imported here
+internal vec3 normalize(vec3 a) @expression { a; }
+internal mat4 look_at_rh(vec3 eye, vec3 target, vec3 up) {
+  return matrix4_identity();
+}
+
+bool verify() {
+  mat4 world = translate(vec3(1, 2, 3));
+  world *= scale(vec3(2));
+  dmat4 precise = dmatrix4_from(world);
+  return determinant(world) == 8 &&
+    all(world * vec4(1, 1, 1, 1) == vec4(3, 4, 5, 1)) &&
+    all(precise[3] == dvec4(1, 2, 3, 1)) &&
+    all(normalize(vec3(2)) == vec3(2)) &&
+    all(look_at_rh(vec3(0), vec3(0), vec3(0))[0] == vec4(1, 0, 0, 0));
+}
+
+const VERIFIED = verify();
+
+i64 main() {
+  if (!VERIFIED || !verify())
+    return 1;
+  print(42);
+  return 0;
+}

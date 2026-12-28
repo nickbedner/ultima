@@ -383,9 +383,9 @@ an identifier-heavy source workload.
 
 ### Source and token-cache arenas
 
-Three additional profiled arenas separate source lifetimes from transient lexer
+Four profiled arenas separate source lifetimes from transient parser and lexer
 work. `parser_sources` owns the root source (when supplied by the command-line
-driver), included source bytes, saved paths, file identities and include frames.
+driver), included source bytes and saved paths.
 These allocations survive semantic analysis and code generation so diagnostics
 can still refer to the original text after an include ends. C callers of
 `parser_init` may continue to supply borrowed root source text.
@@ -403,8 +403,11 @@ character decoding and unusually long floating-point tokens. Decimal integer
 literals are converted directly from their bounded token slices, with explicit
 `u64` overflow checks; shorter floating-point literals use a 128-byte stack
 buffer and the existing `strtod` conversion. Numeric syntax, rounding, and
-range diagnostics remain unchanged. All three arenas are released by
-`parser_dispose`; the profiler reports their logical and native mapping counts.
+range diagnostics remain unchanged. Token and temporary arenas are released
+at the end of parsing; source bytes and filenames survive until `parser_dispose`.
+The `parser_metadata` arena holds include identities and lexer frames, nominal
+type indexes (including superseded tables), and conditional traversal frames.
+It is released at the end of parsing. The profiler reports all arena counts.
 
 The source-storage benchmark compares numeric-heavy parsing, uncached header
 processing, and warm token-cache processing with separate cache directories for
@@ -417,8 +420,8 @@ python tools/benchmark_source_storage.py path/to/Ultima --baseline path/to/previ
 ### Compact parser arrays
 
 The `parser_arrays` arena owns exact-sized argument, parameter, statement,
-initializer, field, constant and enum-member arrays, plus parser-owned type
-and conditional-frame records. Empty lists have no allocation. The
+initializer, field, constant and enum-member arrays, plus surviving type
+declarations. Conditional traversal frames are parsing-only metadata. Empty lists have no allocation. The
 `parser_builders` scratch arena holds geometrically grown lists and assembly
 text while parsing. Nested marks preserve the enclosing builder; after the
 final list or string is copied into persistent storage, the builder rewinds.
@@ -429,8 +432,9 @@ Method lowering allocates a new argument array in semantic storage when
 inserting the implicit receiver, including for zero-argument methods and
 copied conditional prefixes. Parser lookahead restores only the lexer and
 current token, not snapshots of arena ownership. Existing syntactic list
-limits remain unchanged for practical inputs. Both new arenas are released
-by `parser_dispose` and reported by `--profile-compile=json`. The remaining
+limits remain unchanged for practical inputs. Builders are released at the end
+of parsing; final arrays survive until `parser_dispose`. Both are reported
+by `--profile-compile=json`. The remaining
 frontend parser, lexer and semantic code no longer directly calls the C
 heap allocation API; backend and LLVM allocations are separate.
 
@@ -821,7 +825,7 @@ loads the file once, repeatedly scans through EOF without a token cache, and
 prints bytes, token count, an aggregate token/span checksum, elapsed seconds
 (from C `clock()`), and MiB/s. Compare the same input and repeat count with the
 same host compiler and optimization level, using several runs. For a baseline,
-build the updated test harness against the previous `src/token.c` in a separate
+build the updated test harness against the previous `src/frontend/token.c` in a separate
 build tree. Matching counts and checksum are a smoke check, not a proof of
 identical streams. The measurement excludes parsing, semantic analysis, LLVM,
 and file loading; it is not an end-to-end compilation benchmark.

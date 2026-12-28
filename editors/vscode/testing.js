@@ -13,7 +13,8 @@ const { cases_for, check_result, ctest_plan, ctest_names, exact_regex, ctest_sta
 const GLOB = '**/*.test.ult';
 const EXCLUDE = '**/{.git,.cache,node_modules,build,build-*,cmake-build-*,out,dist,.ultima-debug}/**';
 const LIMIT = 512;
-const OUTPUT_LIMIT = 128 * 1024;
+const {run_process}=require('./process-runner');
+const {lifetimeFor}=require('./lifetime');
 function within(root, file) {
   const rel = path.relative(root, file);
   return !!rel && !path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep);
@@ -38,47 +39,6 @@ function plan_test(config, info, directory, debug) {
   return {...plan, buildTimeout: duration(config.buildTimeout, 60), runTimeout: duration(config.runTimeout, 15)};
 }
 
-// Bounded capture, no shell, no interactive stdin. POSIX process groups also
-// terminate compiler/linker descendants. Windows only guarantees direct-child kill.
-function run_process(executable, args, cwd, timeout, token, spawnProcess = spawn, options = {}) {
-  if (token?.isCancellationRequested) return Promise.resolve({kind:'canceled', output:''});
-  return new Promise(resolve => {
-    let child, timer, forceTimer, cancellation, done = false, stopped, bytes = 0, truncated = false;
-    const chunks = [], stdout = [], stderr = [];
-    const limit = options.outputLimit ?? OUTPUT_LIMIT;
-    const finish = (kind, code, error) => {
-      if (done) return; done = true; clearTimeout(timer); clearTimeout(forceTimer); cancellation?.dispose();
-      const output = Buffer.concat(chunks).toString('utf8') + (truncated ? '\n[output truncated]\n' : '');
-      resolve({kind, code, error, output, truncated, stdout:Buffer.concat(stdout).toString('utf8'), stderr:Buffer.concat(stderr).toString('utf8')});
-    };
-    const stop = kind => {
-      if (done || stopped) return; stopped = kind;
-      try {
-        if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, 'SIGKILL');
-        else child.kill('SIGKILL');
-      } catch { try { child.kill('SIGKILL'); } catch {} }
-      // A descendant may keep inherited pipes open, especially on Windows.
-      forceTimer = setTimeout(() => {
-        child.stdout?.destroy(); child.stderr?.destroy(); child.unref?.(); finish(kind);
-      }, 1000);
-    };
-    try { child = spawnProcess(executable, args, {cwd, shell:false, windowsHide:true,
-      detached: process.platform !== 'win32', stdio:[options.stdin === undefined ? 'ignore' : 'pipe','pipe','pipe']}); }
-    catch (error) { finish('error', undefined, error.message); return; }
-    const capture = target => data => {
-      const chunk = Buffer.from(data), remaining = limit - bytes;
-      if (remaining > 0) { const part = chunk.subarray(0, remaining); chunks.push(part); target.push(part); bytes += part.length; }
-      if (chunk.length > remaining) truncated = true;
-    };
-    child.stdout?.on('data', capture(stdout)); child.stderr?.on('data', capture(stderr));
-    if(child.stdin){child.stdin.on('error',()=>{});child.stdin.end(options.stdin);}
-    child.once('error', error => finish(stopped || 'error', undefined, error.message));
-    child.once('close', (code, signal) => finish(stopped || (signal ? 'signal' : 'exit'), code, signal));
-    timer = setTimeout(() => stop('timeout'), timeout);
-    cancellation = token?.onCancellationRequested(() => stop('canceled'));
-    if (token?.isCancellationRequested) stop('canceled');
-  });
-}
 function output_text(value) {
   return String(value).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g,'').replace(/\r\n|\r|\n/g,'\r\n');
 }
@@ -94,15 +54,20 @@ function register_testing(vscode, context, dependencies = {}) {
   const output = vscode.window.createOutputChannel('Ultima Tests');
   const platform = dependencies.platform ?? process.platform;
   const execute = dependencies.run_process ?? ((exe,args,cwd,timeout,token,options)=>run_process(exe,args,cwd,timeout,token,spawn,options));
+  const lifetime = lifetimeFor(context);
   let generation = 0, disposed = false, busy = false, refreshTimer;
-  const trusted = () => vscode.workspace.isTrusted === true;
+  function shutdown(){if(disposed)return;disposed=true;generation++;clearTimeout(refreshTimer);}
+  const shutdownSubscription=lifetime.token.onCancellationRequested(shutdown);
+  const trusted = () => !lifetime.token.isCancellationRequested && vscode.workspace.isTrusted === true;
   const enabled = folder => vscode.workspace.getConfiguration('ultima.testing', folder.uri).get('enabled', true);
   const local = folder => folder?.uri?.scheme === 'file';
   const current = new Map();
   const metadata = new Map();
   const activeDebug = new Map();
-  const remove = dir => fsp.rm(dir,{recursive:true,force:true}).catch(error => output.appendLine('Test cleanup: '+error.message));
-  async function refresh(token) {
+  const remove = dir => fsp.rm(dir,{recursive:true,force:true}).catch(error => {if(!disposed && trusted()) output.appendLine('Test cleanup: '+error.message);});
+  const refresh = token => lifetime.run(token,refreshImpl);
+  async function refreshImpl(token) {
+    if (disposed || token.isCancellationRequested) return;
     const revision = ++generation, found = new Map(), details = new Map();
     if (trusted()) {
       try {
@@ -163,7 +128,7 @@ function register_testing(vscode, context, dependencies = {}) {
       if (entry && session.configuration?.program === entry.program) {
         activeDebug.delete(session.configuration.name); void remove(entry.directory);
       }
-    }), {dispose(){disposed=true; generation++; clearTimeout(refreshTimer);}});
+    }), {dispose(){shutdownSubscription.dispose();shutdown();}});
 
   function tool_info(folder, active) {
     const root = folder.uri.fsPath;
@@ -174,7 +139,9 @@ function register_testing(vscode, context, dependencies = {}) {
     const builder = configuredBuilder ? resolve_path(configuredBuilder,root,active) : compiler && path.join(path.dirname(compiler),platform==='win32'?'UltimaBuild.exe':'UltimaBuild');
     return {root,active,compiler,builder,platform};
   }
-  async function run_tests(request, token, debug = false) {
+  const run_tests = (request,token,debug=false) => lifetime.run(token,combined=>runTestsImpl(request,combined,debug));
+  async function runTestsImpl(request, token, debug) {
+    if (disposed || lifetime.token.isCancellationRequested) return;
     const run = controller.createTestRun(request);
     const excluded = new Set((request.exclude || []).map(i=>i.id));
     const items = [...new Map((request.include || [...current.values()]).filter(i=>!excluded.has(i.id)).map(i=>[i.id,i])).values()];

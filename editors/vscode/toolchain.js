@@ -1,4 +1,5 @@
 'use strict';
+const {lifetimeFor}=require('./lifetime');
 
 // Managed toolchains are optional and never override explicit paths, source
 // builds or PATH. All downloads come from the extension's fixed public repo.
@@ -187,7 +188,9 @@ async function install(context, candidate, t, signal, get = download, progress =
   } finally { if (!committed) await fsp.rm(directory,{recursive:true,force:true}); }
 }
 function register_toolchain(vscode, context, refresh = () => {}) {
+  const lifetime=lifetimeFor(context);
   let running = false, offered = false, disposed = false, controller;
+  const shutdown=lifetime.token.onCancellationRequested(()=>{disposed=true;controller?.abort();});
   const t = target();
   const trusted = () => !disposed && vscode.workspace.isTrusted === true && rootFor(context) && !(vscode.workspace.workspaceFolders ?? []).some(f => f.uri.scheme !== 'file') && (!active() || ['file','untitled'].includes(active().uri.scheme));
   const active = () => vscode.window.activeTextEditor?.document;
@@ -196,7 +199,9 @@ function register_toolchain(vscode, context, refresh = () => {}) {
     const configured = vscode.workspace.getConfiguration('ultima.diagnostics',d?.uri).get('compilerPath','').trim();
     return configured || find_compiler(vscode.workspace.workspaceFolders,context.extensionPath,'',d?.uri.scheme === 'file' ? d.uri.fsPath : '',process.env,managedCompiler(context));
   };
-  async function check(manual = true) {
+  const check = (manual=true)=>lifetime.track(checkImpl(manual));
+  async function checkImpl(manual) {
+    if (disposed) return;
     if (!trusted() || !t) { if (manual) vscode.window.showWarningMessage('Managed Ultima requires a trusted local workspace and a supported host.'); return; }
     if (running) return;
     running = true; controller = new AbortController();
@@ -232,7 +237,7 @@ function register_toolchain(vscode, context, refresh = () => {}) {
       const current = selected(context,t);
       vscode.window.showInformationMessage(current ? `Managed Ultima ${current.version}: ${current.compiler}` : 'No managed Ultima compiler installed.');
     }),
-    vscode.window.onDidChangeActiveTextEditor(offer),{dispose(){disposed = true; controller?.abort();}});
+    vscode.window.onDidChangeActiveTextEditor(offer),{dispose(){shutdown.dispose();disposed = true; controller?.abort();}});
   if (vscode.workspace.onDidGrantWorkspaceTrust) context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(offer));
   offer();
   if (trusted() && t && selected(context,t) && vscode.workspace.getConfiguration('ultima.toolchain').get('checkForUpdates',false)) void check(false);

@@ -25,4 +25,7 @@ struct CompilerArenaMark {
 struct CompilerArenaMark compiler_arena_mark(struct CompilerArena* arena);
 void compiler_arena_rewind(struct CompilerArena* arena, struct CompilerArenaMark mark);
 void* compiler_arena_alloc(struct CompilerArena* arena, size_t bytes, b8 clear);
+// Release idle spare mappings above the caller's retention budget.
+// Active allocations and outstanding marks are unaffected.
+void compiler_arena_trim_spares(struct CompilerArena* arena, size_t max_bytes);
 void compiler_arena_dispose(struct CompilerArena* arena);

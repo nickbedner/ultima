@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const {lifetimeFor}=require('./lifetime');
 const path = require('node:path');
 const { find_compiler } = require('./diagnostics');
 const { managedCompiler } = require('./toolchain');
@@ -70,32 +71,42 @@ function task_for(vscode, folder, definition, plan, run = false, name) {
 
 // Register before executeTask: a very fast process may exit before that
 // promise resolves. Match only the returned TaskExecution, not task names.
-async function execute_and_wait(vscode, task) {
-  let execution, finish, settled = false;
-  const early = new Map();
-  const result = new Promise(resolve => { finish = resolve; });
-  const record = (e, code) => {
-    if (execution) {
-      if (e.execution === execution && !settled) { settled = true; finish(code); }
-    } else {
-      // EndTask may follow EndTaskProcess. Keep the actual process code.
-      if (!early.has(e.execution) || code !== undefined) early.set(e.execution, code);
-    }
+async function execute_and_wait(vscode, task, token) {
+  if(token?.isCancellationRequested)return undefined;
+  let execution, finish, settled=false, canceled=false;
+  const early=new Map(),result=new Promise(resolve=>{finish=resolve;});
+  const settle=code=>{if(!settled){settled=true;finish(code);}};
+  const terminate=()=>{try{execution?.terminate?.();}catch{/* Already ended. */}};
+  const cancel=()=>{canceled=true;settle(undefined);terminate();};
+  const record=(e,code)=>{
+    if(settled)return;
+    if(execution){if(e.execution===execution)settle(code);}
+    else if(!early.has(e.execution)||code!==undefined)early.set(e.execution,code);
   };
-  const processEnd = vscode.tasks.onDidEndTaskProcess(e => record(e, e.exitCode));
-  const taskEnd = vscode.tasks.onDidEndTask(e => record(e, undefined));
+  const processEnd=vscode.tasks.onDidEndTaskProcess(e=>record(e,e.exitCode));
+  const taskEnd=vscode.tasks.onDidEndTask(e=>record(e,undefined));
+  let subscription;
   try {
-    execution = await vscode.tasks.executeTask(task);
-    if (early.has(execution) && !settled) { settled = true; finish(early.get(execution)); }
-    early.clear();
-    return await result;
-  } finally { processEnd.dispose(); taskEnd.dispose(); }
+    subscription=token?.onCancellationRequested?.(cancel);
+    if(token?.isCancellationRequested)cancel();
+    if(canceled)return undefined;
+    const start=Promise.resolve(vscode.tasks.executeTask(task)).then(value=>{
+      execution=value;
+      if(canceled)terminate();else if(early.has(execution))settle(early.get(execution));
+      early.clear();return result;
+    });
+    // Cancel even if VS Code has not yet returned the TaskExecution. If it
+    // arrives later, the continuation terminates only that owned execution.
+    return await Promise.race([start,result]);
+  } finally {early.clear();subscription?.dispose();processEnd.dispose();taskEnd.dispose();}
 }
 
 function register_build(vscode, context, dependencies = {}) {
   const platform = dependencies.platform ?? process.platform;
   let running = false;
-  const trusted = () => vscode.workspace.isTrusted === true;
+  const lifetime=lifetimeFor(context), token=lifetime.token;
+  const trusted = () => !token.isCancellationRequested && vscode.workspace.isTrusted === true;
+  const wait=task=>lifetime.track(execute_and_wait(vscode,task,token));
   const active_file = () => {
     const d = vscode.window.activeTextEditor?.document;
     return d?.uri.scheme === 'file' ? d.uri.fsPath : undefined;
@@ -126,7 +137,7 @@ function register_build(vscode, context, dependencies = {}) {
     cmake.prepare_query(plan);
     const task = new vscode.Task({type:'ultima',target:'configure',backend:'cmake'},folder,'Configure CMake','Ultima',
       new vscode.ProcessExecution(plan.builder,plan.configureArgs,{cwd:plan.source}),[]);
-    return await execute_and_wait(vscode,task);
+    return await wait(task);
   };
   const plan_for = (folder, definition) => {
     if (!trusted() || !local_folder(folder)) throw new Error('Open and trust a local workspace before building or running Ultima.');
@@ -193,14 +204,14 @@ function register_build(vscode, context, dependencies = {}) {
           if (!vscode.extensions.getExtension(adapter.extension)) throw new Error(`Install ${adapter.label} (${adapter.extension}) to debug CMake targets.`);
         }
         if (!await vscode.workspace.saveAll(false)) throw new Error('Save failed; CMake build canceled.');
-        if (await configure(folder,plan)!==0) { vscode.window.showWarningMessage('CMake configure failed or was canceled; no executable was launched.'); return; }
+        if (await configure(folder,plan)!==0) { if(!token.isCancellationRequested)vscode.window.showWarningMessage('CMake configure failed or was canceled; no executable was launched.'); return; }
         if (!trusted()) throw new Error('Workspace trust is required.');
         cmake.validate_configured(plan);
         if (configureOnly) return;
         if (run) plan=cmake.runnable(plan,cmake.read_reply(plan));
         const definition={type:'ultima',target:'build',backend:'cmake'};
-        if (await execute_and_wait(vscode,task_for(vscode,folder,definition,plan,false,'Build CMake'+(plan.target?' '+plan.target:'')))!==0) {
-          vscode.window.showWarningMessage('CMake build failed or was canceled; no executable was launched.'); return;
+        if (await wait(task_for(vscode,folder,definition,plan,false,'Build CMake'+(plan.target?' '+plan.target:'')))!==0) {
+          if(!token.isCancellationRequested)vscode.window.showWarningMessage('CMake build failed or was canceled; no executable was launched.'); return;
         }
         if (!run) return;
         if (!trusted()) throw new Error('Workspace trust is required.');
@@ -212,7 +223,7 @@ function register_build(vscode, context, dependencies = {}) {
         if (debug) {
           const native=make_debug_plan({build:false,program:plan.program,cwd:plan.cwd,args:plan.args,name:'Ultima: Debug CMake '+plan.target},{root:plan.root,platform}).native;
           if (!await vscode.debug.startDebugging(folder,native)) throw new Error('Native debugger did not start.');
-        } else await execute_and_wait(vscode,task_for(vscode,folder,{...definition,target:'run'},plan,true,'Run CMake '+plan.target));
+        } else await wait(task_for(vscode,folder,{...definition,target:'run'},plan,true,'Run CMake '+plan.target));
         return;
       }
       const definition = definition_for(folder, active);
@@ -220,15 +231,15 @@ function register_build(vscode, context, dependencies = {}) {
       const plan = plan_for(folder, definition);
       if (!await vscode.workspace.saveAll(false)) throw new Error('Save failed; Ultima build canceled.');
       if (!trusted()) throw new Error('Workspace trust is required.');
-      const code = await execute_and_wait(vscode, task_for(vscode, folder, definition, plan));
-      if (code !== 0) { if (run) vscode.window.showWarningMessage('Ultima build failed or was canceled; no executable was launched.'); return; }
+      const code = await wait(task_for(vscode, folder, definition, plan));
+      if (code !== 0) { if (run && !token.isCancellationRequested) vscode.window.showWarningMessage('Ultima build failed or was canceled; no executable was launched.'); return; }
       if (!run) return;
       if (!trusted()) throw new Error('Workspace trust is required.');
       if (!is_file(plan.program)) throw new Error('UltimaBuild did not produce the executable.');
       if (!is_directory(plan.cwd)) throw new Error('Run working directory does not exist: ' + plan.cwd);
       const runDefinition = { ...definition, target: 'run' };
-      await execute_and_wait(vscode, task_for(vscode, folder, runDefinition, plan, true));
-    } catch (error) { vscode.window.showErrorMessage(error.message); }
+      await wait(task_for(vscode, folder, runDefinition, plan, true));
+    } catch (error) { if(!token.isCancellationRequested)vscode.window.showErrorMessage(error.message); }
     finally { running = false; }
   };
   const select = async () => {
@@ -259,7 +270,7 @@ function register_build(vscode, context, dependencies = {}) {
       const source=cmake.project(root,cfg);
       if (!source) throw new Error('No CMakeLists.txt in the selected CMake source directory.');
       const builder=cfg.cmakePath ? resolve_path(cfg.cmakePath,root) : 'cmake';
-      const names=await (dependencies.list_presets??cmake.list_presets)(builder,source);
+      const names=await (dependencies.list_presets??cmake.list_presets)(builder,source,token);
       if (!trusted()) return;
       const choice=await vscode.window.showQuickPick([{label:'(no preset)',preset:''},...names.map(p=>({label:p,preset:p}))],{placeHolder:'Select CMake configure preset'});
       if (choice && trusted()) {

@@ -1,0 +1,237 @@
+// Floating-point vector geometry on top of core SIMD.
+// Explicit concrete overloads; no allocations or runtime dispatch.
+include "vector_aliases.hult";
+
+internal f32 vector_length_squared(vec2 a) @expression @nodiscard {
+  reduce_add(a * a);
+}
+
+internal f32 vector_length(vec2 a) @expression @nodiscard {
+  sqrt(vector_length_squared(a));
+}
+
+internal f32 vector_distance(vec2 a, vec2 b) @expression @nodiscard {
+  vector_length(a - b);
+}
+
+internal vec2 vector_normalize(vec2 a) @expression @nodiscard {
+  a / vector_length(a);
+}
+
+internal vec2 vector_reflect(vec2 incident, vec2 normal) @expression @nodiscard {
+  incident - normal * (2 * reduce_add(incident * normal));
+}
+
+internal vec2 vector_refract(vec2 incident, vec2 normal, f32 eta) @nodiscard {
+  f32 d = reduce_add(incident * normal);
+  f32 k = 1 - (eta * eta) * (1 - d * d);
+  if (k < 0)
+    return vec2(0);
+
+  return incident * eta - normal * (eta * d + sqrt(k));
+}
+
+internal vec2 vector_lerp(vec2 a, vec2 b, f32 t) @expression @nodiscard {
+  a + (b - a) * t;
+}
+
+internal vec2 vector_lerp(vec2 a, vec2 b, vec2 t) @expression @nodiscard {
+  a + (b - a) * t;
+}
+
+internal f32 vector_length_squared(vec3 a) @expression @nodiscard {
+  reduce_add(a * a);
+}
+
+internal f32 vector_length(vec3 a) @expression @nodiscard {
+  sqrt(vector_length_squared(a));
+}
+
+internal f32 vector_distance(vec3 a, vec3 b) @expression @nodiscard {
+  vector_length(a - b);
+}
+
+internal vec3 vector_normalize(vec3 a) @expression @nodiscard {
+  a / vector_length(a);
+}
+
+internal vec3 vector_reflect(vec3 incident, vec3 normal) @expression @nodiscard {
+  incident - normal * (2 * reduce_add(incident * normal));
+}
+
+internal vec3 vector_refract(vec3 incident, vec3 normal, f32 eta) @nodiscard {
+  f32 d = reduce_add(incident * normal);
+  f32 k = 1 - (eta * eta) * (1 - d * d);
+  if (k < 0)
+    return vec3(0);
+
+  return incident * eta - normal * (eta * d + sqrt(k));
+}
+
+internal vec3 vector_lerp(vec3 a, vec3 b, f32 t) @expression @nodiscard {
+  a + (b - a) * t;
+}
+
+internal vec3 vector_lerp(vec3 a, vec3 b, vec3 t) @expression @nodiscard {
+  a + (b - a) * t;
+}
+
+internal vec3 vector_cross(vec3 a, vec3 b) @expression @nodiscard {
+  vec3(a.y * b.z - a.z * b.y,
+      a.z * b.x - a.x * b.z,
+      a.x * b.y - a.y * b.x);
+}
+
+internal f32 vector_length_squared(vec4 a) @expression @nodiscard {
+  reduce_add(a * a);
+}
+
+internal f32 vector_length(vec4 a) @expression @nodiscard {
+  sqrt(vector_length_squared(a));
+}
+
+internal f32 vector_distance(vec4 a, vec4 b) @expression @nodiscard {
+  vector_length(a - b);
+}
+
+internal vec4 vector_normalize(vec4 a) @expression @nodiscard {
+  a / vector_length(a);
+}
+
+internal vec4 vector_reflect(vec4 incident, vec4 normal) @expression @nodiscard {
+  incident - normal * (2 * reduce_add(incident * normal));
+}
+
+internal vec4 vector_refract(vec4 incident, vec4 normal, f32 eta) @nodiscard {
+  f32 d = reduce_add(incident * normal);
+  f32 k = 1 - (eta * eta) * (1 - d * d);
+  if (k < 0)
+    return vec4(0);
+
+  return incident * eta - normal * (eta * d + sqrt(k));
+}
+
+internal vec4 vector_lerp(vec4 a, vec4 b, f32 t) @expression @nodiscard {
+  a + (b - a) * t;
+}
+
+internal vec4 vector_lerp(vec4 a, vec4 b, vec4 t) @expression @nodiscard {
+  a + (b - a) * t;
+}
+
+internal f64 vector_length_squared(dvec2 a) @expression @nodiscard {
+  reduce_add(a * a);
+}
+
+internal f64 vector_length(dvec2 a) @expression @nodiscard {
+  sqrt(vector_length_squared(a));
+}
+
+internal f64 vector_distance(dvec2 a, dvec2 b) @expression @nodiscard {
+  vector_length(a - b);
+}
+
+internal dvec2 vector_normalize(dvec2 a) @expression @nodiscard {
+  a / vector_length(a);
+}
+
+internal dvec2 vector_reflect(dvec2 incident, dvec2 normal) @expression @nodiscard {
+  incident - normal * (2 * reduce_add(incident * normal));
+}
+
+internal dvec2 vector_refract(dvec2 incident, dvec2 normal, f64 eta) @nodiscard {
+  f64 d = reduce_add(incident * normal);
+  f64 k = 1 - (eta * eta) * (1 - d * d);
+  if (k < 0)
+    return dvec2(0);
+
+  return incident * eta - normal * (eta * d + sqrt(k));
+}
+
+internal dvec2 vector_lerp(dvec2 a, dvec2 b, f64 t) @expression @nodiscard {
+  a + (b - a) * t;
+}
+
+internal dvec2 vector_lerp(dvec2 a, dvec2 b, dvec2 t) @expression @nodiscard {
+  a + (b - a) * t;
+}
+
+internal f64 vector_length_squared(dvec3 a) @expression @nodiscard {
+  reduce_add(a * a);
+}
+
+internal f64 vector_length(dvec3 a) @expression @nodiscard {
+  sqrt(vector_length_squared(a));
+}
+
+internal f64 vector_distance(dvec3 a, dvec3 b) @expression @nodiscard {
+  vector_length(a - b);
+}
+
+internal dvec3 vector_normalize(dvec3 a) @expression @nodiscard {
+  a / vector_length(a);
+}
+
+internal dvec3 vector_reflect(dvec3 incident, dvec3 normal) @expression @nodiscard {
+  incident - normal * (2 * reduce_add(incident * normal));
+}
+
+internal dvec3 vector_refract(dvec3 incident, dvec3 normal, f64 eta) @nodiscard {
+  f64 d = reduce_add(incident * normal);
+  f64 k = 1 - (eta * eta) * (1 - d * d);
+  if (k < 0)
+    return dvec3(0);
+
+  return incident * eta - normal * (eta * d + sqrt(k));
+}
+
+internal dvec3 vector_lerp(dvec3 a, dvec3 b, f64 t) @expression @nodiscard {
+  a + (b - a) * t;
+}
+
+internal dvec3 vector_lerp(dvec3 a, dvec3 b, dvec3 t) @expression @nodiscard {
+  a + (b - a) * t;
+}
+
+internal dvec3 vector_cross(dvec3 a, dvec3 b) @expression @nodiscard {
+  dvec3(a.y * b.z - a.z * b.y,
+      a.z * b.x - a.x * b.z,
+      a.x * b.y - a.y * b.x);
+}
+
+internal f64 vector_length_squared(dvec4 a) @expression @nodiscard {
+  reduce_add(a * a);
+}
+
+internal f64 vector_length(dvec4 a) @expression @nodiscard {
+  sqrt(vector_length_squared(a));
+}
+
+internal f64 vector_distance(dvec4 a, dvec4 b) @expression @nodiscard {
+  vector_length(a - b);
+}
+
+internal dvec4 vector_normalize(dvec4 a) @expression @nodiscard {
+  a / vector_length(a);
+}
+
+internal dvec4 vector_reflect(dvec4 incident, dvec4 normal) @expression @nodiscard {
+  incident - normal * (2 * reduce_add(incident * normal));
+}
+
+internal dvec4 vector_refract(dvec4 incident, dvec4 normal, f64 eta) @nodiscard {
+  f64 d = reduce_add(incident * normal);
+  f64 k = 1 - (eta * eta) * (1 - d * d);
+  if (k < 0)
+    return dvec4(0);
+
+  return incident * eta - normal * (eta * d + sqrt(k));
+}
+
+internal dvec4 vector_lerp(dvec4 a, dvec4 b, f64 t) @expression @nodiscard {
+  a + (b - a) * t;
+}
+
+internal dvec4 vector_lerp(dvec4 a, dvec4 b, dvec4 t) @expression @nodiscard {
+  a + (b - a) * t;
+}

@@ -1,0 +1,154 @@
+// Canonical matrix names, algebra, transformations and conversions.
+include "matrix_algorithms.hult";
+include "matrix_compat.hult";
+
+alias Matrix2 mat2;
+alias Matrix3 mat3;
+alias Matrix4 mat4;
+alias DMatrix2 dmat2;
+alias DMatrix3 dmat3;
+alias DMatrix4 dmat4;
+
+internal Matrix2 transpose(Matrix2 m) @expression @nodiscard {
+  matrix2_transpose(m);
+}
+
+internal Matrix2 adjugate(Matrix2 m) @expression @nodiscard {
+  matrix2_adjugate(m);
+}
+
+internal f32 determinant(Matrix2 m) @expression @nodiscard {
+  matrix2_determinant(m);
+}
+
+internal Matrix2 inverse(Matrix2 m) @expression @nodiscard {
+  matrix2_inverse(m);
+}
+
+internal Matrix3 transpose(Matrix3 m) @expression @nodiscard {
+  matrix3_transpose(m);
+}
+
+internal Matrix3 adjugate(Matrix3 m) @expression @nodiscard {
+  matrix3_adjugate(m);
+}
+
+internal f32 determinant(Matrix3 m) @expression @nodiscard {
+  matrix3_determinant(m);
+}
+
+internal Matrix3 inverse(Matrix3 m) @expression @nodiscard {
+  matrix3_inverse(m);
+}
+
+internal Matrix4 transpose(Matrix4 m) @expression @nodiscard {
+  matrix4_transpose(m);
+}
+
+internal Matrix4 adjugate(Matrix4 m) @expression @nodiscard {
+  matrix4_adjugate(m);
+}
+
+internal f32 determinant(Matrix4 m) @expression @nodiscard {
+  matrix4_determinant(m);
+}
+
+internal Matrix4 inverse(Matrix4 m) @expression @nodiscard {
+  matrix4_inverse(m);
+}
+
+internal Matrix4 translate(vec3 offset) @expression @nodiscard {
+  matrix4_translation(offset);
+}
+
+internal Matrix4 scale(vec3 factors) @expression @nodiscard {
+  matrix4_scale(factors);
+}
+
+internal DMatrix2 transpose(DMatrix2 m) @expression @nodiscard {
+  dmatrix2_transpose(m);
+}
+
+internal DMatrix2 adjugate(DMatrix2 m) @expression @nodiscard {
+  dmatrix2_adjugate(m);
+}
+
+internal f64 determinant(DMatrix2 m) @expression @nodiscard {
+  dmatrix2_determinant(m);
+}
+
+internal DMatrix2 inverse(DMatrix2 m) @expression @nodiscard {
+  dmatrix2_inverse(m);
+}
+
+internal DMatrix3 transpose(DMatrix3 m) @expression @nodiscard {
+  dmatrix3_transpose(m);
+}
+
+internal DMatrix3 adjugate(DMatrix3 m) @expression @nodiscard {
+  dmatrix3_adjugate(m);
+}
+
+internal f64 determinant(DMatrix3 m) @expression @nodiscard {
+  dmatrix3_determinant(m);
+}
+
+internal DMatrix3 inverse(DMatrix3 m) @expression @nodiscard {
+  dmatrix3_inverse(m);
+}
+
+internal DMatrix4 transpose(DMatrix4 m) @expression @nodiscard {
+  dmatrix4_transpose(m);
+}
+
+internal DMatrix4 adjugate(DMatrix4 m) @expression @nodiscard {
+  dmatrix4_adjugate(m);
+}
+
+internal f64 determinant(DMatrix4 m) @expression @nodiscard {
+  dmatrix4_determinant(m);
+}
+
+internal DMatrix4 inverse(DMatrix4 m) @expression @nodiscard {
+  dmatrix4_inverse(m);
+}
+
+internal DMatrix4 translate(dvec3 offset) @expression @nodiscard {
+  dmatrix4_translation(offset);
+}
+
+internal DMatrix4 scale(dvec3 factors) @expression @nodiscard {
+  dmatrix4_scale(factors);
+}
+
+internal Matrix4 rotate_x(f32 angle) @expression @nodiscard {
+  matrix4_rotate_x(angle);
+}
+
+internal Matrix4 rotate_y(f32 angle) @expression @nodiscard {
+  matrix4_rotate_y(angle);
+}
+
+internal Matrix4 rotate_z(f32 angle) @expression @nodiscard {
+  matrix4_rotate_z(angle);
+}
+
+internal Matrix4 rotate(vec3 axis, f32 angle) @expression @nodiscard {
+  matrix4_rotate(axis, angle);
+}
+
+internal DMatrix4 rotate_x(f64 angle) @expression @nodiscard {
+  dmatrix4_rotate_x(angle);
+}
+
+internal DMatrix4 rotate_y(f64 angle) @expression @nodiscard {
+  dmatrix4_rotate_y(angle);
+}
+
+internal DMatrix4 rotate_z(f64 angle) @expression @nodiscard {
+  dmatrix4_rotate_z(angle);
+}
+
+internal DMatrix4 rotate(dvec3 axis, f64 angle) @expression @nodiscard {
+  dmatrix4_rotate(axis, angle);
+}

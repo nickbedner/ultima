@@ -1,0 +1,119 @@
+include "../lib/math.hult";
+
+bool verify() {
+  {
+    simd f32[2] a_f32_2 = {0, 0};
+    simd f32[2] b_f32_2 = {0, 0};
+    a_f32_2[0] = 1;
+    b_f32_2[1] = 1;
+    simd f32[2] z_f32_2 = {0, 0};
+    simd f32[2] x_f32_2 = a_f32_2 * 2;
+    if (length_squared(x_f32_2) != 4 || length(x_f32_2) != 2 || distance(x_f32_2, a_f32_2) != 1) return false;
+    if (!all(normalize(x_f32_2) == a_f32_2) || !all(reflect(a_f32_2, a_f32_2) == (z_f32_2 - a_f32_2))) return false;
+    if (!all(refract(a_f32_2, b_f32_2, (f32)2) == z_f32_2) || !all(refract((z_f32_2 - b_f32_2), b_f32_2, (f32)0.5) == (z_f32_2 - b_f32_2))) return false;
+    if (!all(lerp(z_f32_2, x_f32_2, (f32)0.5) == a_f32_2) || !all(lerp(z_f32_2, x_f32_2, (simd f32[2])0.5) == a_f32_2)) return false;
+  }
+  {
+    simd f32[3] a_f32_3 = {0, 0, 0};
+    simd f32[3] b_f32_3 = {0, 0, 0};
+    a_f32_3[0] = 1;
+    b_f32_3[1] = 1;
+    simd f32[3] z_f32_3 = {0, 0, 0};
+    simd f32[3] x_f32_3 = a_f32_3 * 2;
+    if (length_squared(x_f32_3) != 4 || length(x_f32_3) != 2 || distance(x_f32_3, a_f32_3) != 1) return false;
+    if (!all(normalize(x_f32_3) == a_f32_3) || !all(reflect(a_f32_3, a_f32_3) == (z_f32_3 - a_f32_3))) return false;
+    if (!all(refract(a_f32_3, b_f32_3, (f32)2) == z_f32_3) || !all(refract((z_f32_3 - b_f32_3), b_f32_3, (f32)0.5) == (z_f32_3 - b_f32_3))) return false;
+    if (!all(lerp(z_f32_3, x_f32_3, (f32)0.5) == a_f32_3) || !all(lerp(z_f32_3, x_f32_3, (simd f32[3])0.5) == a_f32_3)) return false;
+  }
+  {
+    simd f32[4] a_f32_4 = {0, 0, 0, 0};
+    simd f32[4] b_f32_4 = {0, 0, 0, 0};
+    a_f32_4[0] = 1;
+    b_f32_4[1] = 1;
+    simd f32[4] z_f32_4 = {0, 0, 0, 0};
+    simd f32[4] x_f32_4 = a_f32_4 * 2;
+    if (length_squared(x_f32_4) != 4 || length(x_f32_4) != 2 || distance(x_f32_4, a_f32_4) != 1) return false;
+    if (!all(normalize(x_f32_4) == a_f32_4) || !all(reflect(a_f32_4, a_f32_4) == (z_f32_4 - a_f32_4))) return false;
+    if (!all(refract(a_f32_4, b_f32_4, (f32)2) == z_f32_4) || !all(refract((z_f32_4 - b_f32_4), b_f32_4, (f32)0.5) == (z_f32_4 - b_f32_4))) return false;
+    if (!all(lerp(z_f32_4, x_f32_4, (f32)0.5) == a_f32_4) || !all(lerp(z_f32_4, x_f32_4, (simd f32[4])0.5) == a_f32_4)) return false;
+  }
+  {
+    simd f32[8] a_f32_8 = {0, 0, 0, 0, 0, 0, 0, 0};
+    simd f32[8] b_f32_8 = {0, 0, 0, 0, 0, 0, 0, 0};
+    a_f32_8[0] = 1;
+    b_f32_8[1] = 1;
+    simd f32[8] z_f32_8 = {0, 0, 0, 0, 0, 0, 0, 0};
+    simd f32[8] x_f32_8 = a_f32_8 * 2;
+    if (length_squared(x_f32_8) != 4 || length(x_f32_8) != 2 || distance(x_f32_8, a_f32_8) != 1) return false;
+    if (!all(normalize(x_f32_8) == a_f32_8) || !all(reflect(a_f32_8, a_f32_8) == (z_f32_8 - a_f32_8))) return false;
+    if (!all(refract(a_f32_8, b_f32_8, (f32)2) == z_f32_8) || !all(refract((z_f32_8 - b_f32_8), b_f32_8, (f32)0.5) == (z_f32_8 - b_f32_8))) return false;
+    if (!all(lerp(z_f32_8, x_f32_8, (f32)0.5) == a_f32_8) || !all(lerp(z_f32_8, x_f32_8, (simd f32[8])0.5) == a_f32_8)) return false;
+  }
+  {
+    simd f32[16] a_f32_16 = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    simd f32[16] b_f32_16 = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    a_f32_16[0] = 1;
+    b_f32_16[1] = 1;
+    simd f32[16] z_f32_16 = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    simd f32[16] x_f32_16 = a_f32_16 * 2;
+    if (length_squared(x_f32_16) != 4 || length(x_f32_16) != 2 || distance(x_f32_16, a_f32_16) != 1) return false;
+    if (!all(normalize(x_f32_16) == a_f32_16) || !all(reflect(a_f32_16, a_f32_16) == (z_f32_16 - a_f32_16))) return false;
+    if (!all(refract(a_f32_16, b_f32_16, (f32)2) == z_f32_16) || !all(refract((z_f32_16 - b_f32_16), b_f32_16, (f32)0.5) == (z_f32_16 - b_f32_16))) return false;
+    if (!all(lerp(z_f32_16, x_f32_16, (f32)0.5) == a_f32_16) || !all(lerp(z_f32_16, x_f32_16, (simd f32[16])0.5) == a_f32_16)) return false;
+  }
+  {
+    simd f64[2] a_f64_2 = {0, 0};
+    simd f64[2] b_f64_2 = {0, 0};
+    a_f64_2[0] = 1;
+    b_f64_2[1] = 1;
+    simd f64[2] z_f64_2 = {0, 0};
+    simd f64[2] x_f64_2 = a_f64_2 * 2;
+    if (length_squared(x_f64_2) != 4 || length(x_f64_2) != 2 || distance(x_f64_2, a_f64_2) != 1) return false;
+    if (!all(normalize(x_f64_2) == a_f64_2) || !all(reflect(a_f64_2, a_f64_2) == (z_f64_2 - a_f64_2))) return false;
+    if (!all(refract(a_f64_2, b_f64_2, (f64)2) == z_f64_2) || !all(refract((z_f64_2 - b_f64_2), b_f64_2, (f64)0.5) == (z_f64_2 - b_f64_2))) return false;
+    if (!all(lerp(z_f64_2, x_f64_2, (f64)0.5) == a_f64_2) || !all(lerp(z_f64_2, x_f64_2, (simd f64[2])0.5) == a_f64_2)) return false;
+  }
+  {
+    simd f64[3] a_f64_3 = {0, 0, 0};
+    simd f64[3] b_f64_3 = {0, 0, 0};
+    a_f64_3[0] = 1;
+    b_f64_3[1] = 1;
+    simd f64[3] z_f64_3 = {0, 0, 0};
+    simd f64[3] x_f64_3 = a_f64_3 * 2;
+    if (length_squared(x_f64_3) != 4 || length(x_f64_3) != 2 || distance(x_f64_3, a_f64_3) != 1) return false;
+    if (!all(normalize(x_f64_3) == a_f64_3) || !all(reflect(a_f64_3, a_f64_3) == (z_f64_3 - a_f64_3))) return false;
+    if (!all(refract(a_f64_3, b_f64_3, (f64)2) == z_f64_3) || !all(refract((z_f64_3 - b_f64_3), b_f64_3, (f64)0.5) == (z_f64_3 - b_f64_3))) return false;
+    if (!all(lerp(z_f64_3, x_f64_3, (f64)0.5) == a_f64_3) || !all(lerp(z_f64_3, x_f64_3, (simd f64[3])0.5) == a_f64_3)) return false;
+  }
+  {
+    simd f64[4] a_f64_4 = {0, 0, 0, 0};
+    simd f64[4] b_f64_4 = {0, 0, 0, 0};
+    a_f64_4[0] = 1;
+    b_f64_4[1] = 1;
+    simd f64[4] z_f64_4 = {0, 0, 0, 0};
+    simd f64[4] x_f64_4 = a_f64_4 * 2;
+    if (length_squared(x_f64_4) != 4 || length(x_f64_4) != 2 || distance(x_f64_4, a_f64_4) != 1) return false;
+    if (!all(normalize(x_f64_4) == a_f64_4) || !all(reflect(a_f64_4, a_f64_4) == (z_f64_4 - a_f64_4))) return false;
+    if (!all(refract(a_f64_4, b_f64_4, (f64)2) == z_f64_4) || !all(refract((z_f64_4 - b_f64_4), b_f64_4, (f64)0.5) == (z_f64_4 - b_f64_4))) return false;
+    if (!all(lerp(z_f64_4, x_f64_4, (f64)0.5) == a_f64_4) || !all(lerp(z_f64_4, x_f64_4, (simd f64[4])0.5) == a_f64_4)) return false;
+  }
+  {
+    simd f64[8] a_f64_8 = {0, 0, 0, 0, 0, 0, 0, 0};
+    simd f64[8] b_f64_8 = {0, 0, 0, 0, 0, 0, 0, 0};
+    a_f64_8[0] = 1;
+    b_f64_8[1] = 1;
+    simd f64[8] z_f64_8 = {0, 0, 0, 0, 0, 0, 0, 0};
+    simd f64[8] x_f64_8 = a_f64_8 * 2;
+    if (length_squared(x_f64_8) != 4 || length(x_f64_8) != 2 || distance(x_f64_8, a_f64_8) != 1) return false;
+    if (!all(normalize(x_f64_8) == a_f64_8) || !all(reflect(a_f64_8, a_f64_8) == (z_f64_8 - a_f64_8))) return false;
+    if (!all(refract(a_f64_8, b_f64_8, (f64)2) == z_f64_8) || !all(refract((z_f64_8 - b_f64_8), b_f64_8, (f64)0.5) == (z_f64_8 - b_f64_8))) return false;
+    if (!all(lerp(z_f64_8, x_f64_8, (f64)0.5) == a_f64_8) || !all(lerp(z_f64_8, x_f64_8, (simd f64[8])0.5) == a_f64_8)) return false;
+  }
+  return true;
+}
+const VERIFIED = verify();
+i64 main() {
+  if (!VERIFIED || !verify()) return 1;
+  print(42);
+  return 0;
+}

@@ -1,4 +1,6 @@
 'use strict';
+const {withToolProgress}=require('./lifetime');
+const {registerHandlers}=require('./command-groups');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const os = require('node:os');
@@ -112,10 +114,12 @@ function profile_plan(info,cfg,dir,mode) {
   if(!['check','object'].includes(mode)||!Object.hasOwn(LEVELS,cfg.configuration))throw new Error('Invalid profile mode.');
   return ['--profile-compile=json','-'+LEVELS[cfg.configuration],...(mode==='check'?['--check','--diagnostic-format=json']:['-c','--no-token-dump','-o',path.join(dir,info.platform==='win32'?'profile.obj':'profile.o')]),info.active];
 }
-function register_benchmarks(vscode,context,deps={}) {
+function create_benchmarks_commands(vscode,context,deps={}) {
   const output=vscode.window.createOutputChannel('Ultima Performance');
-  let busy=false;
-  const trusted=()=>vscode.workspace.isTrusted===true;
+  context.subscriptions.push(output);
+  let busy=false,disposed=false;
+  context.subscriptions.push({dispose(){disposed=true;}});
+  const trusted=()=>!disposed&&vscode.workspace.isTrusted===true;
   const execute=deps.execute??execute_default;
   const platform=deps.platform??process.platform;
   function info_for(folder,active) {
@@ -158,7 +162,7 @@ function register_benchmarks(vscode,context,deps={}) {
       ensure_live(null,trusted);
       const {folder,active}=selected,info=info_for(folder,active),cfg=settings(vscode.workspace.getConfiguration('ultima.benchmarks',folder.uri));
       dir=await fsp.mkdtemp(path.join(os.tmpdir(),'ultima-performance-'));
-      await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:bench?'Ultima benchmark':'Ultima compiler profiling',cancellable:true},async(progress,token)=>{
+      await withToolProgress(vscode,context,{location:vscode.ProgressLocation.Notification,title:bench?'Ultima benchmark':'Ultima compiler profiling',cancellable:true},async(progress,token)=>{
         ensure_live(token,trusted);output.show(true);log('\n'+active);
         if(bench) {
           const plan=plan_benchmark(cfg,info,dir),key=baseline_key(info,cfg,plan);
@@ -185,6 +189,12 @@ function register_benchmarks(vscode,context,deps={}) {
     }catch(error){log(error.message);vscode.window.showWarningMessage('Ultima performance: '+error.message);}
     finally{if(dir)await fsp.rm(dir,{recursive:true,force:true}).catch(e=>log('Cleanup: '+e.message));busy=false;}
   }
-  context.subscriptions.push(output,vscode.commands.registerCommand('ultima.runBenchmark',()=>command(true)),vscode.commands.registerCommand('ultima.profileCompiler',()=>command(false)));
+  return {
+    'ultima.runBenchmark': ()=>command(true),
+    'ultima.profileCompiler': ()=>command(false)
+  };
 }
-module.exports={register_benchmarks,source_ok,settings,plan_benchmark,summarize,compare,baseline_key,updated_baselines,benchmark,parse_profile,profile_plan};
+function register_benchmarks(vscode, context, ...args) {
+  registerHandlers(vscode, context, create_benchmarks_commands(vscode, context, ...args));
+}
+module.exports={create_benchmarks_commands,register_benchmarks,source_ok,settings,plan_benchmark,summarize,compare,baseline_key,updated_baselines,benchmark,parse_profile,profile_plan};

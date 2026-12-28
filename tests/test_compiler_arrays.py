@@ -22,11 +22,12 @@ with tempfile.TemporaryDirectory(prefix='ultima-arrays-') as directory:
         a = profile['arenas']
         assert not a['parser_arrays']['live_bytes'] and not a['parser_builders']['live_bytes'], a
         if expected is not None:
-            assert subprocess.check_output([str(work / 'sample.exe')], cwd=work).decode().strip() == expected
+            actual = subprocess.check_output([str(work / 'sample.exe')], cwd=work, text=True).strip()
+            assert actual == expected, (actual, expected)
         return a
     if case == 'compact':
         a = run('i64 main() { return 0; }')
-        assert a['parser_arrays']['allocations'] == 2 and a['parser_arrays']['requested_bytes'] == 40, a
+        assert a['parser_arrays']['allocations'] == 2 and a['parser_arrays']['requested_bytes'] == 48, a
         a = run('u32 id(u32 x) { return x; }\nvoid empty() {}\n' +
                 '\n'.join(f'u32 fn_{i}() {{ return id(id({i})); }}' for i in range(80)) + '\ni64 main() { return 0; }')
         assert a['parser_arrays']['requested_bytes'] < 4096, a

@@ -1,3 +1,5 @@
+include "../../lib/vector_aliases.hult";
+
 global i32 calls = 0;
 vec3 make(f32 x) { vec3 v = {x, x+1.0, x+2.0}; return v; }
 vec3 make_once() @noinline { calls += 1; return make(1.0); }

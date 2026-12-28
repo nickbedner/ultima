@@ -1,3 +1,5 @@
+include "../../lib/vector_aliases.hult";
+
 f64 too_large() @noinline { return 1.0e30; }
 i64 main() {
   ivec3 a = ivec3(1, too_large(), 3);

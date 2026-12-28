@@ -132,7 +132,11 @@ function validate_tokens(data, doc) {
     if (tuple.some(n => !Number.isSafeInteger(n) || n < 0 || n > 0x7fffffff)) return false;
     const [dl, dc, length, type, mods] = tuple;
     if (dl) { line += dl; column = dc; end = 0; } else column += dc;
-    if (!length || type >= legend.tokenTypes.length || mods >= 2 ** legend.tokenModifiers.length || column < end || line >= doc.lineCount || column + length > doc.lineAt(line).text.length) return false;
+    if (!length || type >= legend.tokenTypes.length || mods >= 2 ** legend.tokenModifiers.length || column < end || line >= doc.lineCount) return false;
+    const text = doc.lineAt(line).text;
+    const splits = n => text.charCodeAt(n-1) >= 0xd800 && text.charCodeAt(n-1) <= 0xdbff &&
+      text.charCodeAt(n) >= 0xdc00 && text.charCodeAt(n) <= 0xdfff;
+    if (column + length > text.length || splits(column) || splits(column + length)) return false;
     end = column + length;
   }
   return true;

@@ -18,14 +18,15 @@ with tempfile.TemporaryDirectory(prefix='ultima-sources-') as directory:
             return p
         assert p.returncode == 0, (p.stdout[-1000:], p.stderr)
         profile = next(json.loads(line) for line in p.stderr.splitlines() if line.startswith('{"version":1,"kind":"compile_profile"'))
-        for name in ('parser_sources', 'header_tokens', 'parser_temporary'):
+        for name in ('parser_sources', 'header_tokens', 'parser_temporary', 'parser_metadata'):
             assert profile['arenas'][name]['live_bytes'] == 0, profile
         return profile['arenas'], p.stderr
     if case == 'root':
         text = 'i64 main() { return 0; }\n'
         source.write_bytes(text.encode())
         a, _ = run('--check')
-        assert a['parser_sources']['allocations'] == 2, a # root bytes and file identity
+        assert a['parser_sources']['allocations'] == 1, a # root bytes
+        assert a['parser_metadata']['allocations'] == 1, a # root file identity
         assert a['parser_sources']['requested_bytes'] >= len(text) + 1
         assert a['header_tokens']['allocations'] == a['parser_temporary']['allocations'] == 0
     elif case == 'nested':

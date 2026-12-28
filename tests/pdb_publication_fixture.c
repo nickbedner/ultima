@@ -1,4 +1,5 @@
 #include "compiler_pdb.h"
+#include "compiler_arena.h"
 #include "compiler_object_cache.h"
 #include <string.h>
 #include <stdio.h>

@@ -1,0 +1,131 @@
+// Canonical camera and projection functions; includes matrix algebra.
+include "matrix_camera.hult";
+include "matrix_math.hult";
+
+internal Matrix4 look_at_rh(vec3 eye, vec3 target, vec3 up) @expression @nodiscard {
+  matrix4_look_at_rh(eye, target, up);
+}
+
+internal Matrix4 look_at_lh(vec3 eye, vec3 target, vec3 up) @expression @nodiscard {
+  matrix4_look_at_lh(eye, target, up);
+}
+
+internal Matrix4 perspective_rh_zo(f32 fov, f32 aspect, f32 near_distance, f32 far_distance) @expression @nodiscard {
+  matrix4_perspective_rh_zo(fov, aspect, near_distance, far_distance);
+}
+
+internal Matrix4 ortho_rh_zo(f32 left, f32 right, f32 bottom, f32 top, f32 near_distance, f32 far_distance) @expression @nodiscard {
+  matrix4_ortho_rh_zo(left, right, bottom, top, near_distance, far_distance);
+}
+
+internal Matrix4 perspective_rh_no(f32 fov, f32 aspect, f32 near_distance, f32 far_distance) @expression @nodiscard {
+  matrix4_perspective_rh_no(fov, aspect, near_distance, far_distance);
+}
+
+internal Matrix4 ortho_rh_no(f32 left, f32 right, f32 bottom, f32 top, f32 near_distance, f32 far_distance) @expression @nodiscard {
+  matrix4_ortho_rh_no(left, right, bottom, top, near_distance, far_distance);
+}
+
+internal Matrix4 perspective_rh_zo_reversed(f32 fov, f32 aspect, f32 near_distance, f32 far_distance) @expression @nodiscard {
+  matrix4_perspective_rh_zo_reversed(fov, aspect, near_distance, far_distance);
+}
+
+internal Matrix4 ortho_rh_zo_reversed(f32 left, f32 right, f32 bottom, f32 top, f32 near_distance, f32 far_distance) @expression @nodiscard {
+  matrix4_ortho_rh_zo_reversed(left, right, bottom, top, near_distance, far_distance);
+}
+
+internal Matrix4 perspective_rh_zo_reversed_infinite(f32 fov, f32 aspect, f32 near_distance) @expression @nodiscard {
+  matrix4_perspective_rh_zo_reversed_infinite(fov, aspect, near_distance);
+}
+
+internal Matrix4 perspective_lh_zo(f32 fov, f32 aspect, f32 near_distance, f32 far_distance) @expression @nodiscard {
+  matrix4_perspective_lh_zo(fov, aspect, near_distance, far_distance);
+}
+
+internal Matrix4 ortho_lh_zo(f32 left, f32 right, f32 bottom, f32 top, f32 near_distance, f32 far_distance) @expression @nodiscard {
+  matrix4_ortho_lh_zo(left, right, bottom, top, near_distance, far_distance);
+}
+
+internal Matrix4 perspective_lh_no(f32 fov, f32 aspect, f32 near_distance, f32 far_distance) @expression @nodiscard {
+  matrix4_perspective_lh_no(fov, aspect, near_distance, far_distance);
+}
+
+internal Matrix4 ortho_lh_no(f32 left, f32 right, f32 bottom, f32 top, f32 near_distance, f32 far_distance) @expression @nodiscard {
+  matrix4_ortho_lh_no(left, right, bottom, top, near_distance, far_distance);
+}
+
+internal Matrix4 perspective_lh_zo_reversed(f32 fov, f32 aspect, f32 near_distance, f32 far_distance) @expression @nodiscard {
+  matrix4_perspective_lh_zo_reversed(fov, aspect, near_distance, far_distance);
+}
+
+internal Matrix4 ortho_lh_zo_reversed(f32 left, f32 right, f32 bottom, f32 top, f32 near_distance, f32 far_distance) @expression @nodiscard {
+  matrix4_ortho_lh_zo_reversed(left, right, bottom, top, near_distance, far_distance);
+}
+
+internal Matrix4 perspective_lh_zo_reversed_infinite(f32 fov, f32 aspect, f32 near_distance) @expression @nodiscard {
+  matrix4_perspective_lh_zo_reversed_infinite(fov, aspect, near_distance);
+}
+
+internal DMatrix4 look_at_rh(dvec3 eye, dvec3 target, dvec3 up) @expression @nodiscard {
+  dmatrix4_look_at_rh(eye, target, up);
+}
+
+internal DMatrix4 look_at_lh(dvec3 eye, dvec3 target, dvec3 up) @expression @nodiscard {
+  dmatrix4_look_at_lh(eye, target, up);
+}
+
+internal DMatrix4 perspective_rh_zo(f64 fov, f64 aspect, f64 near_distance, f64 far_distance) @expression @nodiscard {
+  dmatrix4_perspective_rh_zo(fov, aspect, near_distance, far_distance);
+}
+
+internal DMatrix4 ortho_rh_zo_f64(f64 left, f64 right, f64 bottom, f64 top, f64 near_distance, f64 far_distance) @expression @nodiscard {
+  dmatrix4_ortho_rh_zo(left, right, bottom, top, near_distance, far_distance);
+}
+
+internal DMatrix4 perspective_rh_no(f64 fov, f64 aspect, f64 near_distance, f64 far_distance) @expression @nodiscard {
+  dmatrix4_perspective_rh_no(fov, aspect, near_distance, far_distance);
+}
+
+internal DMatrix4 ortho_rh_no_f64(f64 left, f64 right, f64 bottom, f64 top, f64 near_distance, f64 far_distance) @expression @nodiscard {
+  dmatrix4_ortho_rh_no(left, right, bottom, top, near_distance, far_distance);
+}
+
+internal DMatrix4 perspective_rh_zo_reversed(f64 fov, f64 aspect, f64 near_distance, f64 far_distance) @expression @nodiscard {
+  dmatrix4_perspective_rh_zo_reversed(fov, aspect, near_distance, far_distance);
+}
+
+internal DMatrix4 ortho_rh_zo_reversed_f64(f64 left, f64 right, f64 bottom, f64 top, f64 near_distance, f64 far_distance) @expression @nodiscard {
+  dmatrix4_ortho_rh_zo_reversed(left, right, bottom, top, near_distance, far_distance);
+}
+
+internal DMatrix4 perspective_rh_zo_reversed_infinite(f64 fov, f64 aspect, f64 near_distance) @expression @nodiscard {
+  dmatrix4_perspective_rh_zo_reversed_infinite(fov, aspect, near_distance);
+}
+
+internal DMatrix4 perspective_lh_zo(f64 fov, f64 aspect, f64 near_distance, f64 far_distance) @expression @nodiscard {
+  dmatrix4_perspective_lh_zo(fov, aspect, near_distance, far_distance);
+}
+
+internal DMatrix4 ortho_lh_zo_f64(f64 left, f64 right, f64 bottom, f64 top, f64 near_distance, f64 far_distance) @expression @nodiscard {
+  dmatrix4_ortho_lh_zo(left, right, bottom, top, near_distance, far_distance);
+}
+
+internal DMatrix4 perspective_lh_no(f64 fov, f64 aspect, f64 near_distance, f64 far_distance) @expression @nodiscard {
+  dmatrix4_perspective_lh_no(fov, aspect, near_distance, far_distance);
+}
+
+internal DMatrix4 ortho_lh_no_f64(f64 left, f64 right, f64 bottom, f64 top, f64 near_distance, f64 far_distance) @expression @nodiscard {
+  dmatrix4_ortho_lh_no(left, right, bottom, top, near_distance, far_distance);
+}
+
+internal DMatrix4 perspective_lh_zo_reversed(f64 fov, f64 aspect, f64 near_distance, f64 far_distance) @expression @nodiscard {
+  dmatrix4_perspective_lh_zo_reversed(fov, aspect, near_distance, far_distance);
+}
+
+internal DMatrix4 ortho_lh_zo_reversed_f64(f64 left, f64 right, f64 bottom, f64 top, f64 near_distance, f64 far_distance) @expression @nodiscard {
+  dmatrix4_ortho_lh_zo_reversed(left, right, bottom, top, near_distance, far_distance);
+}
+
+internal DMatrix4 perspective_lh_zo_reversed_infinite(f64 fov, f64 aspect, f64 near_distance) @expression @nodiscard {
+  dmatrix4_perspective_lh_zo_reversed_infinite(fov, aspect, near_distance);
+}

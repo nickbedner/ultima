@@ -1,37 +1,19 @@
 #pragma once
+#include "compiler_member_index_types.h"
 #include "compiler_arena.h"
+#include "compiler_hash.h"
 #include <string.h>
 #include <limits.h>
-
-// The first member of each indexed record is a name pointer. Store only
-// one-based ordinals so an identical copy of the record array shares the
-// index safely. Ordinals support lists up to the signed native index range.
-struct CompilerMemberIndex {
-  u32* slots;
-  size_t capacity;
-};
-#define COMPILER_MEMBER_INDEX_THRESHOLD 8
 
 static inline const char* compiler_member_name(const void* records, size_t stride, unsigned i) {
   char* name;
   memcpy(&name, (const unsigned char*)records + stride * i, sizeof(name));
   return name;
 }
-static inline u64 compiler_member_hash(const char* name) {
-  u64 hash = UINT64_C(14695981039346656037);
-  for (; *name; name++) {
-    hash ^= (unsigned char)*name;
-    hash *= UINT64_C(1099511628211);
-  }
-  return hash;
-}
-static inline b8 compiler_member_equal(const char* a, const char* b) {
-  return a == b || strcmp(a, b) == 0;
-}
 static inline size_t compiler_member_slot(struct CompilerMemberIndex index,
     const void* records, size_t stride, const char* name) {
-  size_t slot = (size_t)compiler_member_hash(name) & (index.capacity - 1);
-  while (index.slots[slot] && !compiler_member_equal(
+  size_t slot = (size_t)compiler_hash_name(name) & (index.capacity - 1);
+  while (index.slots[slot] && !compiler_name_equal(
       compiler_member_name(records, stride, index.slots[slot] - 1), name))
     slot = (slot + 1) & (index.capacity - 1);
   return slot;
@@ -41,7 +23,7 @@ static inline int compiler_member_find(struct CompilerMemberIndex index,
   if (index.capacity)
     return (int)index.slots[compiler_member_slot(index, records, stride, name)] - 1;
   for (unsigned i = 0; i < count; i++)
-    if (compiler_member_equal(compiler_member_name(records, stride, i), name)) return (int)i;
+    if (compiler_name_equal(compiler_member_name(records, stride, i), name)) return (int)i;
   return -1;
 }
 static inline b8 compiler_member_build(struct CompilerArena* arena, struct CompilerMemberIndex* index,

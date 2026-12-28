@@ -269,3 +269,15 @@ types are supported. Array-pointer fields, persistent pointer-to-array
 declarations, additional pointer indirection, pointers to multidimensional
 arrays and compile-time pointer storage are not supported in this stage.
 No allocation, lifetime tracking or ownership is introduced.
+
+## Designated array initializers
+
+```c
+i32[256] lookup = {
+  [10] = 100,
+  [20] = 200,
+  [50] = 500,
+};
+```
+
+A designated list initializes selected elements; all other elements start at zero (null for pointer elements). Indices must be compile-time nonnegative integer or enum expressions within the declared extent. Duplicate indices are errors, and each explicit value is evaluated once in written order. Nested array fields and multidimensional arrays can use nested braces or chained selectors such as `[2][3] = 42` and `[1].health = 100`. Chained paths cannot overlap. Positional and designated entries may share a brace list: `{10, 20, [5] = 50, 60}` initializes indices 0, 1, 5 and 6. After a chained designator, the next positional entry selects the next sibling, ascending to the next enclosing sibling when necessary. Braces are still required for nested element lists (no implicit brace elision). Pure positional lists retain their exact-count rules. Direct SIMD lane designators and traversal through union members are not supported.

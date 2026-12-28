@@ -1,3 +1,5 @@
+include "../lib/vector_aliases.hult";
+
 struct P alias P{vec3 p;i32 n;}
 struct T alias T{vec3 p;} struct E alias E{T t;i32 n;}
 global i32 calls=0;

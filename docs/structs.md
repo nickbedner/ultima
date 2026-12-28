@@ -2,9 +2,9 @@
 
 Struct tags and aliases are different namespaces. A declaration without an alias
 must use `struct S`. An optional alias enables a bare type name. The custom
-`vec3` in the following examples intentionally shadows the predeclared native
-vector alias; declare it before any built-in use of that name. For ordinary game
-math, use the [built-in vectors](vectors.md) instead.
+`vec3` in the following examples is a user-defined structure. Do not import
+the standard library aliases into the same scope if you use this name. For
+ordinary game math, use the [SIMD vector aliases](vectors.md) instead.
 
 ```c
 struct vec3 alias vec3 {
@@ -205,10 +205,36 @@ A receiver expression is evaluated once. Parameters and local declarations
 shadow unqualified field names. Plain field assignment writes through the
 receiver; scalar, pointer and whole-vector field compound assignments also work through it. A method can
 accept arguments or return any currently supported function result type.
+Methods can overload by the number and types of explicit value parameters:
+
+```ult
+struct Player alias Player {
+  vec3 position;
+
+  void move(vec3 offset) {
+    position += offset;
+  }
+
+  void move(f32 x, f32 y, f32 z) {
+    position += vec3(x, y, z);
+  }
+}
+```
+
+`player.move(vec3(1))` and `player.move(1.0, 2.0, 3.0)` select different
+functions during compilation. Exact matches outrank permitted implicit
+conversions; equally ranked candidates are errors. Aliases do not distinguish
+signatures, and return types alone cannot distinguish overloads. The receiver
+is an implicit pointer in every signature, is evaluated once before explicit
+arguments, and is not used to rank candidates. Overloaded methods use private
+native symbols and must be defined in the same compilation unit. Explicit
+pointer, array and callback parameters and pointer-shaped returns are not yet
+supported in overload sets.
+
 Bare calls to other instance methods are not yet resolved implicitly. Methods
-on temporary struct values, external methods, overloads, and static methods
-are not supported. Ordinary functions and explicit by-value struct arguments
-retain their existing semantics.
+on temporary struct values, external methods and type-level functions are not
+supported. Instance methods remain runtime-only. Ordinary functions and explicit
+by-value struct arguments retain their existing semantics.
 
 ## Data-oriented storage
 
@@ -231,3 +257,24 @@ g.cells[1][2] += 5;
 
 Each dimension is inline, contiguous, and independently bounds checked. See
 [arrays](arrays.md) for literal extent limits, initializer and row-copy rules.
+
+## Designated initializers
+
+An ordinary struct can be initialized by field name rather than field position:
+
+```ult
+struct Player alias Player {
+  f32 x, y;
+  f32 speed;
+  i32 health;
+}
+
+Player player = {
+  .health = 100,
+  .speed = 5,
+};
+```
+
+Fields may be written in any order. Initializer expressions execute once, in written order. Omitted fields are zero-initialized, including numeric SIMD lanes, inline arrays, nested records and null pointer fields. Nested braces may themselves contain designated fields. A trailing comma is allowed. Unknown and duplicate field names are errors. Positional initializers retain their existing exact-count rule.
+
+This stage supports ordinary struct literals, including array elements and compile-time evaluation for the existing supported aggregate types. Chained designators select inline subobjects directly, for example `.transform.position`, `.inventory[3]`, or `.children[1].health`. They may be interleaved with other named fields. Equal paths and parent/child overlaps are errors; omitted subobjects remain zero. Paths cannot traverse pointers, SIMD lanes, unions or compiler-generated layout descriptors. A list can mix positional and designated entries, for example `{25, .cooldown = 0.5}`. A positional entry following a designator continues at the next declared field or array element; following a chained selector it continues at the next sibling, ascending when that level is exhausted. No implicit brace elision is introduced. Any overlapping initialization remains an error. Union designators are described in [Untagged unions](unions.md). Native view descriptor literals cannot use field designators.

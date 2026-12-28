@@ -1,0 +1,64 @@
+include "source_math_abi.hult";
+
+const VERIFIED = same_type(mat3, Matrix3) && same_type(dmat4, DMatrix4);
+
+mat2 math_abi_mat2(mat2 input, f32 scale, vec2 delta, mat2* saved) {
+  *saved = input;
+  for (usize c = 0; c < 2; c++) {
+    input[c] = input[c] * scale + delta;
+  }
+  return input;
+}
+usize math_abi_size_mat2() { return size(mat2); }
+usize math_abi_alignment_mat2() { return alignment(mat2); }
+
+mat3 math_abi_mat3(mat3 input, f32 scale, vec3 delta, mat3* saved) {
+  *saved = input;
+  for (usize c = 0; c < 3; c++) {
+    input[c] = input[c] * scale + delta;
+  }
+  return input;
+}
+usize math_abi_size_mat3() { return size(mat3); }
+usize math_abi_alignment_mat3() { return alignment(mat3); }
+
+mat4 math_abi_mat4(mat4 input, f32 scale, vec4 delta, mat4* saved) {
+  *saved = input;
+  for (usize c = 0; c < 4; c++) {
+    input[c] = input[c] * scale + delta;
+  }
+  return input;
+}
+usize math_abi_size_mat4() { return size(mat4); }
+usize math_abi_alignment_mat4() { return alignment(mat4); }
+
+dmat2 math_abi_dmat2(dmat2 input, f64 scale, dvec2 delta, dmat2* saved) {
+  *saved = input;
+  for (usize c = 0; c < 2; c++) {
+    input[c] = input[c] * scale + delta;
+  }
+  return input;
+}
+usize math_abi_size_dmat2() { return size(dmat2); }
+usize math_abi_alignment_dmat2() { return alignment(dmat2); }
+
+dmat3 math_abi_dmat3(dmat3 input, f64 scale, dvec3 delta, dmat3* saved) {
+  *saved = input;
+  for (usize c = 0; c < 3; c++) {
+    input[c] = input[c] * scale + delta;
+  }
+  return input;
+}
+usize math_abi_size_dmat3() { return size(dmat3); }
+usize math_abi_alignment_dmat3() { return alignment(dmat3); }
+
+dmat4 math_abi_dmat4(dmat4 input, f64 scale, dvec4 delta, dmat4* saved) {
+  *saved = input;
+  for (usize c = 0; c < 4; c++) {
+    input[c] = input[c] * scale + delta;
+  }
+  return input;
+}
+usize math_abi_size_dmat4() { return size(dmat4); }
+usize math_abi_alignment_dmat4() { return alignment(dmat4); }
+

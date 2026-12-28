@@ -139,7 +139,7 @@ static inline int compiler_worker_ipc_run(int argc,char** argv,int (*compile)(in
     args[n]=source;args[n+1]="-o";args[n+2]=object;args[n+3]=NULL;
     printf("Ultima worker: request %u: %s\n",seq,source);fflush(stdout);
     result=compile(n+3,args);fflush(stdout);fflush(stderr);
-    compiler_arena_rewind(&request,mark);
+    compiler_worker_finish_request(&request, mark, args, n);
     if(result)break;
     result=2;
     u8 ack[COMPILER_IPC_ACK];memcpy(ack,"ULTACK01",8);compiler_ipc_store(ack+8,seq);

@@ -225,7 +225,9 @@ int main(void) {
     }
   }
   CHECK(!compiler_debug_vector(&debug, TYPE_U32, 32, 32));
-  CHECK(!compiler_debug_vector(&debug, type_vector(TYPE_U32, 3), 96, 128));
+  LLVMMetadataRef vec3 = compiler_debug_vector(&debug, type_vector(TYPE_U32, 3), 128, 128);
+  CHECK(vec3 && LLVMDITypeGetSizeInBits(vec3) == 128);
+  CHECK(!compiler_debug_vector(&debug, type_vector(TYPE_U32, 3), 64, 128));
   CHECK(!compiler_debug_vector(&debug, type_mask(8), 8, 8));
   LLVMMetadataRef vec = compiler_debug_vector(&debug, type_vector(TYPE_R32, 4), 128, 128);
   LLVMMetadataRef vec_array = compiler_debug_shape_sized(&debug, vec, FALSE, 3, FALSE, 64, 128);

@@ -1,0 +1,56 @@
+struct Point alias Point { i32 x, y; }
+struct Item alias Item {
+  i32 id;
+  Point position;
+  i32[3] values;
+  simd f32[4] color;
+  bool enabled;
+}
+
+i32 record_order(i32[1] state, i32 n) {
+  state[0] = state[0] * 10 + n;
+  return n;
+}
+bool verify_designated() {
+  i32[1] state = 0;
+  Point ordered = {.y = record_order(state, 1), .x = record_order(state, 2)};
+  if (state[0] != 12 || ordered.x != 2 || ordered.y != 1)
+    return false;
+  Item item = {
+    .enabled = true,
+    .position = {.y = 7},
+    .id = 42,
+    .values = {1, 2, 3},
+  };
+  if (item.id != 42 || item.position.x != 0 || item.position.y != 7 || !item.enabled)
+    return false;
+  if (item.values[2] != 3 || item.color.x != 0.0)
+    return false;
+  Item empty = {.id = 5};
+  if (empty.values[2] != 0 || empty.enabled || empty.position.y != 0)
+    return false;
+  Point[2] points = {{.y = 3}, {.x = 4}};
+  return points[0].x == 0 && points[0].y == 3 && points[1].x == 4 && points[1].y == 0;
+}
+const VERIFIED = verify_designated();
+global Item GLOBAL_ITEM = {.position = {.y = 11}, .id = 3};
+global i32 trace = 0;
+struct Ref alias Ref { i32* pointer; i32 value; }
+i32 next_value(i32 value) {
+  trace = trace * 10 + value;
+  return value;
+}
+i64 main() {
+  if (!VERIFIED || !verify_designated())
+    return 1;
+  Point point = {.y = next_value(1), .x = next_value(2)};
+  if (trace != 12 || point.x != 2 || point.y != 1)
+    return 2;
+  if (GLOBAL_ITEM.id != 3 || GLOBAL_ITEM.position.y != 11 || GLOBAL_ITEM.values[2] != 0)
+    return 3;
+  Ref ref = {.value = 9};
+  if (ref.pointer != null || ref.value != 9)
+    return 4;
+  print(42);
+  return 0;
+}

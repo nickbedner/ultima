@@ -1,10 +1,55 @@
 #include "compiler_arena.h"
+#include "compiler_worker.h"
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 #include <time.h>
 #define CHECK(test) do { if (!(test)) return __LINE__; } while (0)
+static int worker_idle(void) {
+  struct CompilerArenaStats stats = {0};
+  struct CompilerArena arena = {.stats = &stats};
+  struct CompilerArenaMark empty = compiler_arena_mark(&arena);
+  char* args[6] = {"ultima", "-c", NULL, NULL, NULL, NULL};
+  // Exercise the same completion helper used by both live transports. The
+  // fake paths need not be legal operating-system filenames.
+  args[2] = compiler_arena_alloc(&arena, 32, FALSE);
+  args[3] = "-o";
+  args[4] = compiler_arena_alloc(&arena, 200000, FALSE);
+  CHECK(args[2] && args[4]);
+  memset(args[2], 1, 32);
+  memset(args[4], 2, 200000);
+  size_t before = (size_t)stats.live_bytes;
+  compiler_worker_finish_request(&arena, empty, args, 2);
+  CHECK(before > 200000 && arena.spare_bytes == 65536);
+  CHECK(!arena.block && stats.live_bytes == arena.spare_bytes);
+  CHECK(args[0] && args[1] && !args[2] && !args[3] && !args[4]);
+  printf("worker request mappings: %zu -> %zu bytes\n", before, arena.spare_bytes);
+  for (unsigned i = 0; i < 2000; i++) {
+    args[2] = compiler_arena_alloc(&arena, 32, TRUE);
+    args[3] = "-o";
+    args[4] = compiler_arena_alloc(&arena, 32, TRUE);
+    CHECK(args[2] && args[4] && !args[2][0] && !args[4][31]);
+    memset(args[2], 3, 32);
+    compiler_worker_finish_request(&arena, empty, args, 2);
+    CHECK(arena.spare_bytes == 65536 && stats.live_bytes == 65536);
+  }
+  CHECK(stats.blocks == 2 && stats.reused_blocks == 2000);
+  // Trimming spares must not touch active allocations or invalidate marks.
+  char* keep = compiler_arena_alloc(&arena, 16, TRUE);
+  CHECK(keep); memset(keep, 5, 16);
+  struct CompilerArenaMark outer = compiler_arena_mark(&arena);
+  CHECK(compiler_arena_alloc(&arena, 200000, FALSE));
+  compiler_arena_rewind(&arena, outer);
+  compiler_arena_trim_spares(&arena, 0);
+  CHECK(!arena.spare && !arena.spare_bytes && keep[15] == 5);
+  CHECK(stats.live_bytes == 65536);
+  compiler_arena_rewind(&arena, empty);
+  compiler_arena_dispose(&arena);
+  CHECK(!stats.live_bytes && !arena.block && !arena.spare);
+  return 0;
+}
+
 static int recycle(void) {
   struct CompilerArenaStats stats = {0};
   struct CompilerArena arena = {.stats = &stats};
@@ -133,6 +178,7 @@ static int benchmark(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
+  if (argc > 1 && strcmp(argv[1], "worker_idle") == 0) return worker_idle();
   if (argc > 1 && strcmp(argv[1], "recycle") == 0) return recycle();
   if (argc > 1 && strcmp(argv[1], "zero_ranges") == 0) return zero_ranges();
   if (argc > 1 && strcmp(argv[1], "--benchmark") == 0) return benchmark(argc, argv);

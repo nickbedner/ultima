@@ -1,4 +1,5 @@
 #include "compiler_object_cache.h"
+#include <llvm-c/Core.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -13,7 +14,7 @@ static b8 prepare(struct ObjectCache* cache,struct CompilerArena* arena,b8 pgo,c
   FILE* f=fopen("root.ult","rb"); if(!f)return FALSE;
   object_cache_snapshot(cache,"root.ult",f,NULL,0); fclose(f);
   return object_cache_prepare(cache,"fixture-cwd","fixture-target",NULL,NULL,NULL,NULL,mode,clang,
-    (const void*)prepare,(const void*)object_cache_prepare);
+    (const void*)prepare,(const void*)LLVMContextCreate);
 }
 int main(int argc,char** argv) {
   if(argc!=2)return 2;

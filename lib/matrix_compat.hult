@@ -1,0 +1,316 @@
+// Explicit construction and conversion of source-defined matrices.
+// Conversions preserve the upper-left overlap and fill new entries from identity.
+// Row-vector multiplication is distinct from matrix-vector multiplication.
+include "matrix_types.hult";
+
+internal Matrix2 matrix2_diagonal(f32 value) @nodiscard {
+  return {{vec2(value, 0), vec2(0, value)}};
+}
+
+internal Matrix2 matrix2_from(Matrix2 source) @nodiscard {
+  return source;
+}
+
+internal Matrix2 matrix2_from(Matrix3 source) @nodiscard {
+  return {{
+    vec2(source[0][0], source[0][1]),
+    vec2(source[1][0], source[1][1])
+  }};
+}
+
+internal Matrix2 matrix2_from(Matrix4 source) @nodiscard {
+  return {{
+    vec2(source[0][0], source[0][1]),
+    vec2(source[1][0], source[1][1])
+  }};
+}
+
+internal Matrix2 matrix2_from(DMatrix2 source) @nodiscard {
+  return {{
+    vec2((f32)source[0][0], (f32)source[0][1]),
+    vec2((f32)source[1][0], (f32)source[1][1])
+  }};
+}
+
+internal Matrix2 matrix2_from(DMatrix3 source) @nodiscard {
+  return {{
+    vec2((f32)source[0][0], (f32)source[0][1]),
+    vec2((f32)source[1][0], (f32)source[1][1])
+  }};
+}
+
+internal Matrix2 matrix2_from(DMatrix4 source) @nodiscard {
+  return {{
+    vec2((f32)source[0][0], (f32)source[0][1]),
+    vec2((f32)source[1][0], (f32)source[1][1])
+  }};
+}
+
+internal vec2 row_multiply(vec2 row, Matrix2 matrix) @expression @nodiscard {
+  vec2(dot(row, matrix[0]), dot(row, matrix[1]));
+}
+
+internal Matrix3 matrix3_diagonal(f32 value) @nodiscard {
+  return {{vec3(value, 0, 0), vec3(0, value, 0), vec3(0, 0, value)}};
+}
+
+internal Matrix3 matrix3_from(Matrix2 source) @nodiscard {
+  return {{
+    vec3(source[0][0], source[0][1], 0),
+    vec3(source[1][0], source[1][1], 0),
+    vec3(0, 0, 1)
+  }};
+}
+
+internal Matrix3 matrix3_from(Matrix3 source) @nodiscard {
+  return source;
+}
+
+internal Matrix3 matrix3_from(Matrix4 source) @nodiscard {
+  return {{
+    vec3(source[0][0], source[0][1], source[0][2]),
+    vec3(source[1][0], source[1][1], source[1][2]),
+    vec3(source[2][0], source[2][1], source[2][2])
+  }};
+}
+
+internal Matrix3 matrix3_from(DMatrix2 source) @nodiscard {
+  return {{
+    vec3((f32)source[0][0], (f32)source[0][1], 0),
+    vec3((f32)source[1][0], (f32)source[1][1], 0),
+    vec3(0, 0, 1)
+  }};
+}
+
+internal Matrix3 matrix3_from(DMatrix3 source) @nodiscard {
+  return {{
+    vec3((f32)source[0][0], (f32)source[0][1], (f32)source[0][2]),
+    vec3((f32)source[1][0], (f32)source[1][1], (f32)source[1][2]),
+    vec3((f32)source[2][0], (f32)source[2][1], (f32)source[2][2])
+  }};
+}
+
+internal Matrix3 matrix3_from(DMatrix4 source) @nodiscard {
+  return {{
+    vec3((f32)source[0][0], (f32)source[0][1], (f32)source[0][2]),
+    vec3((f32)source[1][0], (f32)source[1][1], (f32)source[1][2]),
+    vec3((f32)source[2][0], (f32)source[2][1], (f32)source[2][2])
+  }};
+}
+
+internal vec3 row_multiply(vec3 row, Matrix3 matrix) @expression @nodiscard {
+  vec3(dot(row, matrix[0]), dot(row, matrix[1]), dot(row, matrix[2]));
+}
+
+internal Matrix4 matrix4_diagonal(f32 value) @nodiscard {
+  return {{vec4(value, 0, 0, 0), vec4(0, value, 0, 0), vec4(0, 0, value, 0), vec4(0, 0, 0, value)}};
+}
+
+internal Matrix4 matrix4_from(Matrix2 source) @nodiscard {
+  return {{
+    vec4(source[0][0], source[0][1], 0, 0),
+    vec4(source[1][0], source[1][1], 0, 0),
+    vec4(0, 0, 1, 0),
+    vec4(0, 0, 0, 1)
+  }};
+}
+
+internal Matrix4 matrix4_from(Matrix3 source) @nodiscard {
+  return {{
+    vec4(source[0][0], source[0][1], source[0][2], 0),
+    vec4(source[1][0], source[1][1], source[1][2], 0),
+    vec4(source[2][0], source[2][1], source[2][2], 0),
+    vec4(0, 0, 0, 1)
+  }};
+}
+
+internal Matrix4 matrix4_from(Matrix4 source) @nodiscard {
+  return source;
+}
+
+internal Matrix4 matrix4_from(DMatrix2 source) @nodiscard {
+  return {{
+    vec4((f32)source[0][0], (f32)source[0][1], 0, 0),
+    vec4((f32)source[1][0], (f32)source[1][1], 0, 0),
+    vec4(0, 0, 1, 0),
+    vec4(0, 0, 0, 1)
+  }};
+}
+
+internal Matrix4 matrix4_from(DMatrix3 source) @nodiscard {
+  return {{
+    vec4((f32)source[0][0], (f32)source[0][1], (f32)source[0][2], 0),
+    vec4((f32)source[1][0], (f32)source[1][1], (f32)source[1][2], 0),
+    vec4((f32)source[2][0], (f32)source[2][1], (f32)source[2][2], 0),
+    vec4(0, 0, 0, 1)
+  }};
+}
+
+internal Matrix4 matrix4_from(DMatrix4 source) @nodiscard {
+  return {{
+    vec4((f32)source[0][0], (f32)source[0][1], (f32)source[0][2], (f32)source[0][3]),
+    vec4((f32)source[1][0], (f32)source[1][1], (f32)source[1][2], (f32)source[1][3]),
+    vec4((f32)source[2][0], (f32)source[2][1], (f32)source[2][2], (f32)source[2][3]),
+    vec4((f32)source[3][0], (f32)source[3][1], (f32)source[3][2], (f32)source[3][3])
+  }};
+}
+
+internal vec4 row_multiply(vec4 row, Matrix4 matrix) @expression @nodiscard {
+  vec4(dot(row, matrix[0]), dot(row, matrix[1]), dot(row, matrix[2]), dot(row, matrix[3]));
+}
+
+internal DMatrix2 dmatrix2_diagonal(f64 value) @nodiscard {
+  return {{dvec2(value, 0), dvec2(0, value)}};
+}
+
+internal DMatrix2 dmatrix2_from(Matrix2 source) @nodiscard {
+  return {{
+    dvec2((f64)source[0][0], (f64)source[0][1]),
+    dvec2((f64)source[1][0], (f64)source[1][1])
+  }};
+}
+
+internal DMatrix2 dmatrix2_from(Matrix3 source) @nodiscard {
+  return {{
+    dvec2((f64)source[0][0], (f64)source[0][1]),
+    dvec2((f64)source[1][0], (f64)source[1][1])
+  }};
+}
+
+internal DMatrix2 dmatrix2_from(Matrix4 source) @nodiscard {
+  return {{
+    dvec2((f64)source[0][0], (f64)source[0][1]),
+    dvec2((f64)source[1][0], (f64)source[1][1])
+  }};
+}
+
+internal DMatrix2 dmatrix2_from(DMatrix2 source) @nodiscard {
+  return source;
+}
+
+internal DMatrix2 dmatrix2_from(DMatrix3 source) @nodiscard {
+  return {{
+    dvec2(source[0][0], source[0][1]),
+    dvec2(source[1][0], source[1][1])
+  }};
+}
+
+internal DMatrix2 dmatrix2_from(DMatrix4 source) @nodiscard {
+  return {{
+    dvec2(source[0][0], source[0][1]),
+    dvec2(source[1][0], source[1][1])
+  }};
+}
+
+internal dvec2 row_multiply(dvec2 row, DMatrix2 matrix) @expression @nodiscard {
+  dvec2(dot(row, matrix[0]), dot(row, matrix[1]));
+}
+
+internal DMatrix3 dmatrix3_diagonal(f64 value) @nodiscard {
+  return {{dvec3(value, 0, 0), dvec3(0, value, 0), dvec3(0, 0, value)}};
+}
+
+internal DMatrix3 dmatrix3_from(Matrix2 source) @nodiscard {
+  return {{
+    dvec3((f64)source[0][0], (f64)source[0][1], 0),
+    dvec3((f64)source[1][0], (f64)source[1][1], 0),
+    dvec3(0, 0, 1)
+  }};
+}
+
+internal DMatrix3 dmatrix3_from(Matrix3 source) @nodiscard {
+  return {{
+    dvec3((f64)source[0][0], (f64)source[0][1], (f64)source[0][2]),
+    dvec3((f64)source[1][0], (f64)source[1][1], (f64)source[1][2]),
+    dvec3((f64)source[2][0], (f64)source[2][1], (f64)source[2][2])
+  }};
+}
+
+internal DMatrix3 dmatrix3_from(Matrix4 source) @nodiscard {
+  return {{
+    dvec3((f64)source[0][0], (f64)source[0][1], (f64)source[0][2]),
+    dvec3((f64)source[1][0], (f64)source[1][1], (f64)source[1][2]),
+    dvec3((f64)source[2][0], (f64)source[2][1], (f64)source[2][2])
+  }};
+}
+
+internal DMatrix3 dmatrix3_from(DMatrix2 source) @nodiscard {
+  return {{
+    dvec3(source[0][0], source[0][1], 0),
+    dvec3(source[1][0], source[1][1], 0),
+    dvec3(0, 0, 1)
+  }};
+}
+
+internal DMatrix3 dmatrix3_from(DMatrix3 source) @nodiscard {
+  return source;
+}
+
+internal DMatrix3 dmatrix3_from(DMatrix4 source) @nodiscard {
+  return {{
+    dvec3(source[0][0], source[0][1], source[0][2]),
+    dvec3(source[1][0], source[1][1], source[1][2]),
+    dvec3(source[2][0], source[2][1], source[2][2])
+  }};
+}
+
+internal dvec3 row_multiply(dvec3 row, DMatrix3 matrix) @expression @nodiscard {
+  dvec3(dot(row, matrix[0]), dot(row, matrix[1]), dot(row, matrix[2]));
+}
+
+internal DMatrix4 dmatrix4_diagonal(f64 value) @nodiscard {
+  return {{dvec4(value, 0, 0, 0), dvec4(0, value, 0, 0), dvec4(0, 0, value, 0), dvec4(0, 0, 0, value)}};
+}
+
+internal DMatrix4 dmatrix4_from(Matrix2 source) @nodiscard {
+  return {{
+    dvec4((f64)source[0][0], (f64)source[0][1], 0, 0),
+    dvec4((f64)source[1][0], (f64)source[1][1], 0, 0),
+    dvec4(0, 0, 1, 0),
+    dvec4(0, 0, 0, 1)
+  }};
+}
+
+internal DMatrix4 dmatrix4_from(Matrix3 source) @nodiscard {
+  return {{
+    dvec4((f64)source[0][0], (f64)source[0][1], (f64)source[0][2], 0),
+    dvec4((f64)source[1][0], (f64)source[1][1], (f64)source[1][2], 0),
+    dvec4((f64)source[2][0], (f64)source[2][1], (f64)source[2][2], 0),
+    dvec4(0, 0, 0, 1)
+  }};
+}
+
+internal DMatrix4 dmatrix4_from(Matrix4 source) @nodiscard {
+  return {{
+    dvec4((f64)source[0][0], (f64)source[0][1], (f64)source[0][2], (f64)source[0][3]),
+    dvec4((f64)source[1][0], (f64)source[1][1], (f64)source[1][2], (f64)source[1][3]),
+    dvec4((f64)source[2][0], (f64)source[2][1], (f64)source[2][2], (f64)source[2][3]),
+    dvec4((f64)source[3][0], (f64)source[3][1], (f64)source[3][2], (f64)source[3][3])
+  }};
+}
+
+internal DMatrix4 dmatrix4_from(DMatrix2 source) @nodiscard {
+  return {{
+    dvec4(source[0][0], source[0][1], 0, 0),
+    dvec4(source[1][0], source[1][1], 0, 0),
+    dvec4(0, 0, 1, 0),
+    dvec4(0, 0, 0, 1)
+  }};
+}
+
+internal DMatrix4 dmatrix4_from(DMatrix3 source) @nodiscard {
+  return {{
+    dvec4(source[0][0], source[0][1], source[0][2], 0),
+    dvec4(source[1][0], source[1][1], source[1][2], 0),
+    dvec4(source[2][0], source[2][1], source[2][2], 0),
+    dvec4(0, 0, 0, 1)
+  }};
+}
+
+internal DMatrix4 dmatrix4_from(DMatrix4 source) @nodiscard {
+  return source;
+}
+
+internal dvec4 row_multiply(dvec4 row, DMatrix4 matrix) @expression @nodiscard {
+  dvec4(dot(row, matrix[0]), dot(row, matrix[1]), dot(row, matrix[2]), dot(row, matrix[3]));
+}

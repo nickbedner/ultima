@@ -1,3 +1,5 @@
+include "../lib/vector_aliases.hult";
+
 struct P alias P { vec3 p; i32 n; bool alive; }
 struct T alias T { vec3 p; f64 mass; }
 struct E alias E { T t; u32 n; }

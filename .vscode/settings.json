@@ -77,5 +77,9 @@
         "workflow": {
             "statusBarVisibility": "hidden"
         }
+    },
+    "cmake.configureSettings": {
+        "BUILD_TESTING": "ON",
+        "ULTIMA_MATH_MIGRATION_TESTS": "ON"
     }
 }

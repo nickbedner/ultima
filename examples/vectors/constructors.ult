@@ -1,3 +1,5 @@
+include "../../lib/vector_aliases.hult";
+
 global i32 calls = 0;
 f32 scalar_once() @noinline { calls = calls * 10 + 1; return 2.0; }
 vec2 pair_once() @noinline { calls = calls * 10 + 2; return vec2(3.0, 4.0); }

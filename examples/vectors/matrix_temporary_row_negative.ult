@@ -1,1 +1,2 @@
-i64 main() { i32 i=-1; print(mat3(1)[0][i]); return 0; }
+include "../../lib/math.hult";
+i64 main() { i32 i=-1; print(matrix3_identity()[0][i]); return 0; }

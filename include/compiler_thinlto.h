@@ -1,5 +1,8 @@
 #pragma once
-#include "compiler_arena.h"
+#include <stddef.h>
+#include "ultima_base.h"
+
+struct CompilerArena;
 
 // Serialize already-optimized LLVM bitcode with a ThinLTO module summary.
 // The configured Clang uses its minimal O0 summary-emission pipeline.

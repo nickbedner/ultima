@@ -1,1 +1,2 @@
-struct S { i32[2] nums; }; i64 main(){return 0;}
+struct S alias S { i32[2] nums; }
+i64 main() { S s = {{1,2,3}}; return 0; }

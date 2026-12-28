@@ -1,3 +1,5 @@
+include "../lib/vector_aliases.hult";
+
 struct Inner alias Inner { i32 id; vec3 position; }
 align(32) struct Outer alias Outer { u8 tag; Inner inner; i32[3] data; Inner[2] children; }
 Outer make(i32 id) { Outer o = {1,{id,vec3(1,2,3)},{7,8,9},{{10,vec3(4)},{20,vec3(5)}}}; return o; }

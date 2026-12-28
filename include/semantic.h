@@ -1,8 +1,9 @@
 #pragma once
 
-#include "ast.h"
 #include "compiler_arena.h"
-#include "ultima_base.h"
+
+struct Ast;
+struct StructDef;
 
 // Validate a whole program before creating an LLVM module.
 // Returns FALSE after printing the first semantic error to stderr.

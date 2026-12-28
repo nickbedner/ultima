@@ -1,23 +1,52 @@
+// Source-library counterpart of matrix_transpose.ult; legacy fixture retained during migration
+include "../../lib/math.hult";
+
+// Test-local factories for the original column-ordered inputs
+mat3 fixture_mat3_elements(f32 e0, f32 e1, f32 e2, f32 e3, f32 e4, f32 e5, f32 e6, f32 e7, f32 e8) {
+  return {{vec3(e0, e1, e2), vec3(e3, e4, e5), vec3(e6, e7, e8)}};
+}
+
+mat2 fixture_mat2_elements(f32 e0, f32 e1, f32 e2, f32 e3) {
+  return {{vec2(e0, e1), vec2(e2, e3)}};
+}
+
+dmat2 fixture_dmat2_elements(f64 e0, f64 e1, f64 e2, f64 e3) {
+  return {{dvec2(e0, e1), dvec2(e2, e3)}};
+}
+
+dmat3 fixture_dmat3_elements(f64 e0, f64 e1, f64 e2, f64 e3, f64 e4, f64 e5, f64 e6, f64 e7, f64 e8) {
+  return {{dvec3(e0, e1, e2), dvec3(e3, e4, e5), dvec3(e6, e7, e8)}};
+}
+
+mat4 fixture_mat4_elements(f32 e0, f32 e1, f32 e2, f32 e3, f32 e4, f32 e5, f32 e6, f32 e7, f32 e8, f32 e9, f32 e10, f32 e11, f32 e12, f32 e13, f32 e14, f32 e15) {
+  return {{vec4(e0, e1, e2, e3), vec4(e4, e5, e6, e7), vec4(e8, e9, e10, e11), vec4(e12, e13, e14, e15)}};
+}
+
+dmat4 fixture_dmat4_elements(f64 e0, f64 e1, f64 e2, f64 e3, f64 e4, f64 e5, f64 e6, f64 e7, f64 e8, f64 e9, f64 e10, f64 e11, f64 e12, f64 e13, f64 e14, f64 e15) {
+  return {{dvec4(e0, e1, e2, e3), dvec4(e4, e5, e6, e7), dvec4(e8, e9, e10, e11), dvec4(e12, e13, e14, e15)}};
+}
+
+
 global i32 calls = 0;
-mat3 make_matrix() { calls += 1; return mat3(1,2,3,4,5,6,7,8,9); }
+mat3 make_matrix() { calls += 1; return fixture_mat3_elements(1, 2, 3, 4, 5, 6, 7, 8, 9); }
 bool verify_transpose() {
-  mat3 a = mat3(1,2,3,4,5,6,7,8,9);
+  mat3 a = fixture_mat3_elements(1, 2, 3, 4, 5, 6, 7, 8, 9);
   mat3 b = transpose(a);
   if (!all(b[0] == vec3(1,4,7)) || !all(b[1] == vec3(2,5,8)) || !all(b[2] == vec3(3,6,9))) return false;
   mat3 c = transpose(transpose(a));
   if (!all(c[0] == a[0]) || !all(c[1] == a[1]) || !all(c[2] == a[2])) return false;
-  if (!all(transpose(mat2(1,2,3,4))[0] == vec2(1,3))) return false;
-  if (!all(transpose(dmat2(1,2,3,4))[1] == dvec2(2,4))) return false;
-  if (transpose(dmat3(1,2,3,4,5,6,7,8,9))[2][0] != 3.0) return false;
-  if (transpose(mat4(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16))[3][0] != 4.0) return false;
-  if (transpose(dmat4(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16))[0][3] != 13.0) return false;
+  if (!all(transpose(fixture_mat2_elements(1, 2, 3, 4))[0] == vec2(1,3))) return false;
+  if (!all(transpose(fixture_dmat2_elements(1, 2, 3, 4))[1] == dvec2(2,4))) return false;
+  if (transpose(fixture_dmat3_elements(1, 2, 3, 4, 5, 6, 7, 8, 9))[2][0] != 3.0) return false;
+  if (transpose(fixture_mat4_elements(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16))[3][0] != 4.0) return false;
+  if (transpose(fixture_dmat4_elements(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16))[0][3] != 13.0) return false;
   if (!all(transpose(a*2.0)[1] == vec3(4,10,16))) return false;
-  mat2 z = transpose(mat2(-0.0,1,2,3));
+  mat2 z = transpose(fixture_mat2_elements(-0.0, 1, 2, 3));
   if (1.0/z[0][0] >= 0.0) return false;
   return true;
 }
 const VERIFIED = verify_transpose();
-const mat3 T = transpose(mat3(1,2,3,4,5,6,7,8,9));
+const mat3 T = transpose(fixture_mat3_elements(1, 2, 3, 4, 5, 6, 7, 8, 9));
 i64 main() {
   if (!VERIFIED || !verify_transpose() || !all(T[0] == vec3(1,4,7))) return 1;
   mat3 m = transpose(make_matrix());

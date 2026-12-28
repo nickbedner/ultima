@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #ifdef _WIN32
 #include <windows.h>
+#include <fcntl.h>
+#include <io.h>
 #else
 #include <unistd.h>
 #include <time.h>
@@ -36,9 +38,87 @@ static inline void compiler_worker_mailbox_cleanup(const struct CompilerWorkerMa
   if(box->response)remove(box->response);
   if(box->response_temp)remove(box->response_temp);
 }
+// Windows may expose a renamed file while the publisher still owns a
+// delete-access handle. Open with compatible sharing, and bound retries for
+// short-lived sharing/lock conflicts (including delete-pending access denied).
+#ifdef _WIN32
+#define COMPILER_MAILBOX_RETRY_COUNT 100
+#define COMPILER_MAILBOX_RETRY_MS 5
+static inline b8 compiler_worker_retryable(DWORD error) {
+  return error==ERROR_SHARING_VIOLATION||error==ERROR_LOCK_VIOLATION||error==ERROR_ACCESS_DENIED;
+}
+#endif
+// 0: absent, 1: opened, -1: permanent error or retry budget exhausted.
+static inline int compiler_worker_open_published(const char* path,FILE** file) {
+  *file=NULL;
+#ifdef _WIN32
+  for(unsigned attempt=0;;attempt++) {
+    HANDLE handle=CreateFileA(path,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,
+                              NULL,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    if(handle!=INVALID_HANDLE_VALUE) {
+      int fd=_open_osfhandle((intptr_t)handle,_O_RDONLY|_O_BINARY|_O_NOINHERIT);
+      if(fd<0) {
+        fprintf(stderr,"Ultima mailbox descriptor conversion failed (errno=%d): %s\n",errno,path);
+        CloseHandle(handle);return -1;
+      }
+      *file=_fdopen(fd,"rb");
+      if(!*file) {
+        fprintf(stderr,"Ultima mailbox stream conversion failed (errno=%d): %s\n",errno,path);
+        _close(fd);return -1;
+      }
+      return 1;
+    }
+    DWORD error=GetLastError();
+    if(error==ERROR_FILE_NOT_FOUND||error==ERROR_PATH_NOT_FOUND)return 0;
+    if(!compiler_worker_retryable(error)||attempt==COMPILER_MAILBOX_RETRY_COUNT) {
+      fprintf(stderr,"Ultima mailbox open failed (Windows error=%lu): %s\n",(unsigned long)error,path);
+      return -1;
+    }
+    Sleep(COMPILER_MAILBOX_RETRY_MS);
+  }
+#else
+  *file=fopen(path,"rb");
+  if(*file)return 1;
+  if(errno==ENOENT)return 0;
+  fprintf(stderr,"Ultima mailbox open failed (errno=%d): %s\n",errno,path);
+  return -1;
+#endif
+}
+static inline b8 compiler_worker_remove_published(const char* path) {
+#ifdef _WIN32
+  for(unsigned attempt=0;;attempt++) {
+    if(DeleteFileA(path))return TRUE;
+    DWORD error=GetLastError();
+    if(!compiler_worker_retryable(error)||attempt==COMPILER_MAILBOX_RETRY_COUNT) {
+      fprintf(stderr,"Ultima mailbox removal failed (Windows error=%lu): %s\n",(unsigned long)error,path);
+      return FALSE;
+    }
+    Sleep(COMPILER_MAILBOX_RETRY_MS);
+  }
+#else
+  if(!remove(path))return TRUE;
+  fprintf(stderr,"Ultima mailbox removal failed (errno=%d): %s\n",errno,path);
+  return FALSE;
+#endif
+}
 static inline b8 compiler_worker_publish(FILE* f,b8 ok,const char* temp,const char* final) {
   if(fclose(f))ok=FALSE;
-  if(ok)ok=rename(temp,final)==0;
+  if(ok) {
+#ifdef _WIN32
+    // No replacement: an unconsumed message must never be overwritten.
+    for(unsigned attempt=0;;attempt++) {
+      if(MoveFileExA(temp,final,0))break;
+      DWORD error=GetLastError();
+      if(!compiler_worker_retryable(error)||attempt==COMPILER_MAILBOX_RETRY_COUNT) {
+        fprintf(stderr,"Ultima mailbox publish failed (Windows error=%lu): %s -> %s\n",(unsigned long)error,temp,final);
+        ok=FALSE;break;
+      }
+      Sleep(COMPILER_MAILBOX_RETRY_MS);
+    }
+#else
+    if(rename(temp,final)!=0){fprintf(stderr,"Ultima mailbox publish failed (errno=%d): %s -> %s\n",errno,temp,final);ok=FALSE;}
+#endif
+  }
   if(!ok)remove(temp);
   return ok;
 }
@@ -56,11 +136,14 @@ static inline b8 compiler_worker_ack(const struct CompilerWorkerMailbox* box,u32
 }
 // 0: not yet available, 1: matching completion, -1: malformed or I/O failure.
 static inline int compiler_worker_completion(const struct CompilerWorkerMailbox* box,u32 expected) {
-  FILE* f=fopen(box->response,"rb");if(!f)return errno==ENOENT?0:-1;
+  FILE* f=NULL;
+  int state=compiler_worker_open_published(box->response,&f);
+  if(state!=1)return state;
   char magic[8];u32 seq=0;
   b8 ok=fread(magic,1,8,f)==8&&!memcmp(magic,"ULTDONE1",8)&&compiler_worker_read_u32(f,&seq)&&seq==expected&&fgetc(f)==EOF&&!ferror(f);
   if(fclose(f))ok=FALSE;
-  if(remove(box->response))ok=FALSE;
+  if(!compiler_worker_remove_published(box->response))ok=FALSE;
+  if(!ok)fprintf(stderr,"Ultima mailbox invalid completion: expected %u, read %u\n",expected,seq);
   return ok?1:-1;
 }
 static inline int compiler_worker_live_run(int argc,char** argv,int (*compile)(int,char**)) {
@@ -69,7 +152,7 @@ static inline int compiler_worker_live_run(int argc,char** argv,int (*compile)(i
   if(errno||!parent||*end||argv[3][0]<'0'||argv[3][0]>'9'||parent>UINT32_MAX)return 2;
 #ifdef _WIN32
   HANDLE owner=OpenProcess(SYNCHRONIZE,FALSE,(DWORD)parent);
-  if(!owner)return 2;
+  if(!owner){fprintf(stderr,"Ultima mailbox parent open failed (Windows error=%lu)\n",(unsigned long)GetLastError());return 2;}
 #endif
   struct CompilerArena storage={0},request={0};struct CompilerWorkerMailbox box={0};
   int result=2;
@@ -102,9 +185,10 @@ static inline int compiler_worker_live_run(int argc,char** argv,int (*compile)(i
 #else
     if((unsigned long)getppid()!=parent)break;
 #endif
-    FILE* f=fopen(box.request,"rb");
-    if(!f) {
-      if(errno!=ENOENT)break;
+    FILE* f=NULL;
+    int state=compiler_worker_open_published(box.request,&f);
+    if(state!=1) {
+      if(state<0)break;
 #ifdef _WIN32
       compiler_worker_watch_wait(&watch,&owner,1);
 #elif defined(__linux__)
@@ -123,16 +207,16 @@ static inline int compiler_worker_live_run(int argc,char** argv,int (*compile)(i
     }
     if(ok)ok=fgetc(f)==EOF&&!ferror(f);
     if(fclose(f))ok=FALSE;
-    if(remove(box.request))ok=FALSE;
+    if(!compiler_worker_remove_published(box.request))ok=FALSE;
     if(!ok){fprintf(stderr,"Invalid Ultima live worker request\n");break;}
     if(!seq){result=0;break;}
     args[n]=source;args[n+1]="-o";args[n+2]=object;args[n+3]=NULL;
     printf("Ultima worker: request %u: %s\n",seq,source);fflush(stdout);
     result=compile(n+3,args);fflush(stdout);fflush(stderr);
-    compiler_arena_rewind(&request,mark);
+    compiler_worker_finish_request(&request, mark, args, n);
     if(result)break;
     result=2;
-    if(!compiler_worker_ack(&box,seq))break;
+    if(!compiler_worker_ack(&box,seq)){fprintf(stderr,"Ultima mailbox acknowledgement failed for request %u\n",seq);break;}
     expected++;
   }
 done:
