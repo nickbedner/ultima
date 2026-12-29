@@ -4,6 +4,26 @@ Ultima is a C-like systems programming language for game engines, graphics, simu
 
 Ultima supports explicit-width types, raw pointers, inline arrays, native SIMD, data-oriented storage and compile-time execution. You control memory allocation and resource lifetime
 
+## Download Ultima
+
+Get the prebuilt production compiler from [GitHub Releases](https://github.com/nickbedner/ultima/releases).
+Choose a compiler release tagged `v<version>` (not an editor `vscode-v` release),
+and download the archive for your platform:
+
+| Platform | Archive suffix |
+| --- | --- |
+| Windows x64 | `windows-x64.zip` |
+| Linux x64 | `linux-x64.tar.gz` |
+| macOS (Apple Silicon) | `macos-arm64.tar.gz` |
+
+Extract the entire `ultima/` directory and follow the
+[installation and first-program guide](docs/compiler-installation.md).
+The distribution includes `Ultima`, `UltimaBuild`, LLVM, Clang, the runtime
+and standard library. Native system libraries and SDK/linker tools are still
+required. The VS Code extension is optional and is not part of the compiler
+archive. Intel macOS is not in the initial release matrix. If no compiler
+release is listed yet, build from source using the same guide.
+
 ## 👋 Hello, world
 
 ```ult
@@ -257,6 +277,12 @@ for build instructions, architecture, verification and current limitations.
 - [Virtual memory](docs/virtual-memory.md), [threads](docs/threads.md), [atomics](docs/atomics.md)
 - [Build tooling](docs/parallel-build.md), [optimization](docs/optimization.md), [VS Code extension](editors/vscode/README.md)
 - [Examples](examples/), [tests](tests/)
+
+## Building the compiler from source
+
+See [compiler installation](docs/compiler-installation.md#build-and-stage)
+for source builds and [native compiler CI](docs/compiler-installation.md#native-compiler-ci)
+for building and validating release archives.
 
 ## License
 

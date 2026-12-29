@@ -31,6 +31,7 @@
 #include "compiler_object_cache.h"
 #include "compiler_pdb.h"
 #include "compiler_link.h"
+#include "compiler_toolchain.h"
 
 #ifndef ULTIMA_CLANG_PATH
 #define ULTIMA_CLANG_PATH "C:\\LLVM-dev\\bin\\clang.exe"
@@ -113,15 +114,22 @@ internal char* object_cache_cwd(struct CompilerArena* arena) {
   }
   return NULL;
 }
-internal b8 prepare_object_cache(struct ObjectCache* cache, const struct TargetOptions* options) {
+internal b8 prepare_object_cache(struct ObjectCache* cache, const struct TargetOptions* options,
+                                 const char* clang_path) {
   if (!cache->valid) return FALSE;
   struct CompilerArenaMark mark=compiler_arena_mark(cache->arena);
   char* cwd=object_cache_cwd(cache->arena);
-  b8 ok = native_cache_prepare(cache, options, cwd, ULTIMA_CLANG_PATH);
+  b8 ok = native_cache_prepare(cache, options, cwd, clang_path);
   if(!ok) { cache->valid=FALSE; compiler_arena_rewind(cache->arena,mark); }
   return ok;
 }
 internal int compile_main(int argc, char** argv, struct CompilerArena* driver, struct CompilerArena* backend) {
+#ifdef ULTIMA_PORTABLE_TOOLCHAIN
+  struct CompilerToolchain toolchain = {0};
+#else
+  struct CompilerToolchain toolchain = {NULL, ULTIMA_CLANG_PATH, ULTIMA_RUNTIME_PATH, ULTIMA_RUNTIME_OBJECT_PATH};
+#endif
+  if (!compiler_toolchain_resolve(driver,&toolchain)) return 1;
   b8 check_only = FALSE;
   b8 object_only = FALSE;
   b8 runtime_source = FALSE;
@@ -291,8 +299,8 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
     if(!pdb||!compiler_pdb_safe(pdb,TRUE)||!compiler_pdb_executable_safe(out_exe,TRUE)||
        dependency_same_file(pdb,out_exe)||dependency_same_file(pdb,input_file)||
        dependency_same_file(out_exe,input_file)||dependency_same_file(pdb,argv[0])||
-       dependency_same_file(out_exe,argv[0])||dependency_same_file(pdb,ULTIMA_CLANG_PATH)||
-       dependency_same_file(out_exe,ULTIMA_CLANG_PATH)) {
+       dependency_same_file(out_exe,argv[0])||dependency_same_file(pdb,toolchain.clang)||
+       dependency_same_file(out_exe,toolchain.clang)) {
       fprintf(stderr,"Unsafe debug executable or PDB output: %s\n",out_exe);return 1;
     }
     for(int i=0;i<link_count;i++)if(dependency_same_file(pdb,link_inputs[i])||dependency_same_file(out_exe,link_inputs[i])) {
@@ -302,15 +310,15 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
 #endif
   // Protect the shared build artifact (and its source) from accidental output
   // aliases, including existing hard links and symbolic links.
-  const char* runtime_object = ULTIMA_RUNTIME_OBJECT_PATH;
-  const char* runtime_path = (!runtime_source && *runtime_object) ? runtime_object : ULTIMA_RUNTIME_PATH;
+  const char* runtime_object = toolchain.runtime_object;
+  const char* runtime_path = (!runtime_source && *runtime_object) ? runtime_object : toolchain.runtime_source;
   if (!check_only) {
     const char* outputs[] = {out_exe, depfile, (object_only || pdb) ? NULL : "main.obj", pdb};
     for (size_t i = 0; i < sizeof(outputs)/sizeof(outputs[0]); i++) {
       if (target_options.pgo && outputs[i] &&
           ((target_options.profile && dependency_same_file(outputs[i],target_options.profile)) ||
            dependency_same_file(outputs[i],input_file) || dependency_same_file(outputs[i],argv[0]) ||
-           dependency_same_file(outputs[i],ULTIMA_CLANG_PATH))) {
+           dependency_same_file(outputs[i],toolchain.clang))) {
         fprintf(stderr,"PGO output aliases a protected input: %s\n",outputs[i]);return 1;
       }
       if(target_options.pgo && outputs[i]) {
@@ -319,7 +327,7 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
         }
       }
       if (outputs[i] && ((*runtime_object && dependency_same_file(outputs[i], runtime_object)) ||
-                         dependency_same_file(outputs[i], ULTIMA_RUNTIME_PATH))) {
+                         dependency_same_file(outputs[i], toolchain.runtime_source))) {
         fprintf(stderr, "Output must not overwrite the shared runtime: %s\n", outputs[i]);
         return 1;
       }
@@ -346,7 +354,7 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
   if (object_cache_directory) {
     double lookup_started=profile_begin();
     compile_profile.object_cache_status="bypass";
-    if (prepare_object_cache(&object_cache,&target_options)) {
+    if (prepare_object_cache(&object_cache,&target_options,toolchain.clang)) {
       compile_profile.object_cache_status="miss";
       // Refuse existing aliases of the cache bundle, including hard links.
       if ((target_options.profile && dependency_same_file(target_options.profile,object_cache.entry)) ||
@@ -577,7 +585,7 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
     }
   }
   started = profile_begin();
-  if (!native_emit(&native, driver, ULTIMA_CLANG_PATH, obj_path)) {
+  if (!native_emit(&native, driver, toolchain.clang, obj_path)) {
     if (debug_stage && (target_options.pgo || !target_options.lto)) {
       remove(obj_path); compiler_pdb_cleanup(debug_stage,NULL,NULL);
     }
@@ -623,7 +631,7 @@ internal int compile_main(int argc, char** argv, struct CompilerArena* driver, s
 
   // Link step to turn obj in exe
   started = profile_begin();
-  link_executable(ULTIMA_CLANG_PATH, obj_path, runtime_path, out_exe,
+  link_executable(toolchain.clang, obj_path, runtime_path, out_exe,
                   link_inputs, link_count, driver, target_options.debug, pdb, debug_stage,
                   target_options.pgo, target_options.pgo && !target_options.profile);
   profile_end(PROF_LINK, started);

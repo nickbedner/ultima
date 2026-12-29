@@ -1,0 +1,131 @@
+name: Ultima Compiler
+
+on:
+  push:
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Archive version (without v)
+        required: true
+        default: '0.1.0-dev'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and smoke-test (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            target: windows-x64
+          - os: ubuntu-24.04
+            target: linux-x64
+          - os: macos-26
+            target: macos-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Resolve compiler version
+        id: version
+        shell: pwsh
+        env:
+          MANUAL_VERSION: ${{ inputs.version }}
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+            $version = python tools/publish_compiler_release.py version --tag $env:GITHUB_REF_NAME
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            $version = $env:MANUAL_VERSION
+          }
+          if ($version -cnotmatch '\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?\z') { throw 'Invalid compiler version' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Configure Windows SDK and native linker
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Install Linux packaging prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build patchelf binutils libzstd-dev zlib1g-dev libxml2-dev libffi-dev libncurses-dev
+      - name: Verify host tools
+        run: |
+          cmake --version
+          ninja --version
+          python --version
+      - name: Run packaging unit regressions
+        shell: pwsh
+        run: |
+          $tests = @('test_portable_toolchain.py', 'test_compiler_installation.py', 'test_compiler_dependencies.py', 'test_compiler_package.py', 'test_compiler_release_build.py', 'test_compiler_release_publish.py')
+          foreach ($test in $tests) {
+            python -m unittest discover -s tests -p $test
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Build, stage, bundle and smoke-test the compiler
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_TARGET: ${{ matrix.target }}
+        run: |
+          python tools/build_compiler_release.py --target $env:RELEASE_TARGET --version $env:RELEASE_VERSION --work (Join-Path $env:RUNNER_TEMP 'ultima-compiler')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Record verified archive checksum
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_TARGET: ${{ matrix.target }}
+        run: |
+          python tools/publish_compiler_release.py record --dist (Join-Path $env:RUNNER_TEMP 'ultima-compiler/dist') --version $env:RELEASE_VERSION --target $env:RELEASE_TARGET
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload verified compiler archive
+        uses: actions/upload-artifact@v6
+        with:
+          name: ultima-${{ matrix.target }}
+          path: ${{ runner.temp }}/ultima-compiler/dist/ultima-*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+  release:
+    name: Publish compiler release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    concurrency:
+      group: ultima-compiler-release-${{ github.ref_name }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v5.0.0
+        with:
+          pattern: ultima-*
+          path: compiler-artifacts
+          merge-multiple: false
+      - name: Verify and publish the complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/publish_compiler_release.py publish --repo "$GITHUB_REPOSITORY" \
+            --tag "$GITHUB_REF_NAME" --commit "$(git rev-parse HEAD)" \
+            --artifacts compiler-artifacts --output compiler-release

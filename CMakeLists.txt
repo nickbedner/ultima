@@ -5,6 +5,8 @@ include(CTest)
 set(CMAKE_C_STANDARD 23)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
+option(ULTIMA_PORTABLE_TOOLCHAIN "Resolve installed compiler and runtime paths relative to the executable" OFF)
+
 # Explicit source membership: adding an unrelated C file must not silently
 # change the compiler executable. The runtime and build driver are separate.
 set(ultima_lexer_sources
@@ -61,6 +63,7 @@ set(ultima_compiler_headers
         include/compiler_arena.h
         include/compiler_debug.h
         include/compiler_driver.h
+        include/compiler_toolchain.h
         include/compiler_native.h
         src/backend/compiler_native_internal.h
         include/compiler_dependencies.h
@@ -122,12 +125,18 @@ add_dependencies(Ultima ultima_runtime)
 add_executable(UltimaBuild src/driver/driver_build.c src/common/compiler_arena.c src/driver/compiler_object_cache.c src/driver/compiler_pdb.c)
 target_link_libraries(UltimaBuild PRIVATE ${CMAKE_DL_LIBS})
 target_include_directories(UltimaBuild PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+if(NOT ULTIMA_PORTABLE_TOOLCHAIN)
 target_compile_definitions(UltimaBuild PRIVATE
         ULTIMA_COMPILER_PATH="$<TARGET_FILE:Ultima>"
         ULTIMA_CLANG_PATH="${CMAKE_C_COMPILER}"
         ULTIMA_RUNTIME_PATH="${ultima_runtime_source}"
         ULTIMA_RUNTIME_OBJECT_PATH="${ultima_runtime_object}")
+endif()
 add_dependencies(UltimaBuild Ultima)
+if(ULTIMA_PORTABLE_TOOLCHAIN)
+        target_compile_definitions(Ultima PRIVATE ULTIMA_PORTABLE_TOOLCHAIN=1)
+        target_compile_definitions(UltimaBuild PRIVATE ULTIMA_PORTABLE_TOOLCHAIN=1)
+endif()
 
 
 # Invalidate token caches automatically if the lexer or token definitions change.
@@ -142,10 +151,12 @@ string(SHA256 ultima_lexer_version "${ultima_lexer_source_hash}${ultima_lexer_he
 set_property(SOURCE src/frontend/token.c APPEND PROPERTY COMPILE_DEFINITIONS
         "$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,Ultima>:ULTIMA_LEXER_VERSION=\"${ultima_lexer_version}\">")
 
+if(NOT ULTIMA_PORTABLE_TOOLCHAIN)
 target_compile_definitions(Ultima PRIVATE
         ULTIMA_RUNTIME_PATH="${ultima_runtime_source}"
         ULTIMA_RUNTIME_OBJECT_PATH="${ultima_runtime_object}"
         ULTIMA_CLANG_PATH="${CMAKE_C_COMPILER}")
+endif()
 
 # ---------------------------------------
 # LLVM configuration
@@ -156,6 +167,26 @@ if(NOT DEFINED LLVM_DIR)
 endif()
 
 find_package(LLVM REQUIRED CONFIG)
+
+# Unix LLVM distributions may export the C API through the monolithic LLVM
+# shared library rather than a separate LLVM-C target. Retain the existing
+# target name internally so the dependency manifest and link rules agree.
+if(ULTIMA_PORTABLE_TOOLCHAIN)
+        if(UNIX AND NOT TARGET LLVM-C AND TARGET LLVM)
+                get_target_property(ultima_llvm_kind LLVM TYPE)
+                if(ultima_llvm_kind STREQUAL "SHARED_LIBRARY")
+                        add_library(LLVM-C ALIAS LLVM)
+                endif()
+        endif()
+        if(NOT TARGET LLVM-C)
+                message(FATAL_ERROR "Portable toolchain requires a shared LLVM C API target (LLVM-C or Unix LLVM)")
+        endif()
+        get_target_property(ultima_llvm_kind LLVM-C TYPE)
+        if(NOT ultima_llvm_kind STREQUAL "SHARED_LIBRARY")
+                message(FATAL_ERROR "Portable toolchain requires a shared LLVM library, not a static archive")
+        endif()
+        unset(ultima_llvm_kind)
+endif()
 
 target_include_directories(Ultima PRIVATE
         ${LLVM_INCLUDE_DIRS}
@@ -169,6 +200,11 @@ endif()
 
 message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION}")
 message(STATUS "Using LLVMConfig.cmake in: ${LLVM_DIR}")
+
+if(ULTIMA_PORTABLE_TOOLCHAIN)
+        include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/UltimaInstall.cmake")
+        include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/UltimaDistribution.cmake")
+endif()
 
 # ---------------------------------------
 # Windows: copy LLVM-C.dll next to Ultima.exe

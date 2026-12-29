@@ -10,6 +10,7 @@
 #include "compiler_file_identity.h"
 #include "compiler_object_cache.h"
 #include "compiler_pdb.h"
+#include "compiler_toolchain.h"
 #include "compiler_worker_live.h"
 #include "compiler_worker_ipc.h"
 #include <stdio.h>
@@ -509,8 +510,14 @@ static int usage(void) {
   return 2;
 }
 static int build(int argc,char** argv,struct CompilerArena* arena,struct DaemonPool* pool) {
-  const char* compiler=ULTIMA_COMPILER_PATH; const char* output=NULL;
-  const char* runtime=ULTIMA_RUNTIME_OBJECT_PATH;
+#ifdef ULTIMA_PORTABLE_TOOLCHAIN
+  struct CompilerToolchain toolchain = {0};
+#else
+  struct CompilerToolchain toolchain = {ULTIMA_COMPILER_PATH, ULTIMA_CLANG_PATH, ULTIMA_RUNTIME_PATH, ULTIMA_RUNTIME_OBJECT_PATH};
+#endif
+  if (!compiler_toolchain_resolve(arena,&toolchain)) return 1;
+  const char* compiler=toolchain.compiler; const char* output=NULL;
+  const char* runtime=toolchain.runtime_object;
   const char* link_cache_dir=NULL;const char* link_stamp=NULL; b8 named_library=FALSE,link_dependencies=FALSE;
   b8 pgo=FALSE;const char* profile=NULL;u8 profile_digest[32];
   b8 lto=FALSE,thin_lto=FALSE,debug=FALSE;const char* opt_arg=NULL;const char* thin_cache=NULL;
@@ -537,7 +544,7 @@ static int build(int argc,char** argv,struct CompilerArena* arena,struct DaemonP
       protected_paths[protected_count++]=profile;
     }
     else if(!strcmp(a,"--thinlto-cache")&&!thin_cache&&i+1<argc&&path_argument(argv[i+1])) thin_cache=argv[++i];
-    else if(!strcmp(a,"--runtime-source")&&!runtime_set) {runtime_set=TRUE;runtime=ULTIMA_RUNTIME_PATH;}
+    else if(!strcmp(a,"--runtime-source")&&!runtime_set) {runtime_set=TRUE;runtime=toolchain.runtime_source;}
     else if(!strcmp(a,"--link")&&i+1<argc&&path_argument(argv[i+1])) {links[link_count++]=argv[++i];protected_paths[protected_count++]=argv[i];}
     else if(!strcmp(a,"--link-cache")&&!link_cache_dir&&i+1<argc&&path_argument(argv[i+1])) link_cache_dir=argv[++i];
     else if(!strcmp(a,"--link-cache-dependencies")&&!link_dependencies) link_dependencies=TRUE;
@@ -579,14 +586,14 @@ static int build(int argc,char** argv,struct CompilerArena* arena,struct DaemonP
       fprintf(stderr,"--lto requires -O2 or -O3\n");return 2;
     }
   }
-  if(!*runtime) runtime=ULTIMA_RUNTIME_PATH;
+  if(!*runtime) runtime=toolchain.runtime_source;
   const char* pdb=NULL;
 #ifdef _WIN32
   if(debug) {
     pdb=compiler_pdb_path(arena,output);
     if(!pdb||!compiler_pdb_safe(pdb,TRUE)||compiler_same_file(output,pdb)||compiler_same_file(pdb,argv[0])||
-       compiler_same_file(pdb,compiler)||compiler_same_file(pdb,ULTIMA_CLANG_PATH)||compiler_same_file(pdb,ULTIMA_RUNTIME_PATH)||
-       compiler_same_file(pdb,runtime)||(*ULTIMA_RUNTIME_OBJECT_PATH&&compiler_same_file(pdb,ULTIMA_RUNTIME_OBJECT_PATH))||
+       compiler_same_file(pdb,compiler)||compiler_same_file(pdb,toolchain.clang)||compiler_same_file(pdb,toolchain.runtime_source)||
+       compiler_same_file(pdb,runtime)||(*toolchain.runtime_object&&compiler_same_file(pdb,toolchain.runtime_object))||
        (link_stamp&&compiler_same_file(pdb,link_stamp))) {
       fprintf(stderr,"Unsafe PDB output: %s\n",pdb?pdb:output);return 1;
     }
@@ -594,7 +601,7 @@ static int build(int argc,char** argv,struct CompilerArena* arena,struct DaemonP
     for(size_t i=0;i<protected_count;i++)if(compiler_same_file(pdb,protected_paths[i])) {fprintf(stderr,"PDB aliases link input: %s\n",pdb);return 1;}
   }
 #endif
-  if(!output_safe(output)||compiler_same_file(output,argv[0])||compiler_same_file(output,compiler)||compiler_same_file(output,ULTIMA_CLANG_PATH)||compiler_same_file(output,ULTIMA_RUNTIME_PATH)||compiler_same_file(output,runtime)||(*ULTIMA_RUNTIME_OBJECT_PATH&&compiler_same_file(output,ULTIMA_RUNTIME_OBJECT_PATH))) {
+  if(!output_safe(output)||compiler_same_file(output,argv[0])||compiler_same_file(output,compiler)||compiler_same_file(output,toolchain.clang)||compiler_same_file(output,toolchain.runtime_source)||compiler_same_file(output,runtime)||(*toolchain.runtime_object&&compiler_same_file(output,toolchain.runtime_object))) {
     fprintf(stderr,"Unsafe executable output: %s\n",output);return 1;
   }
   if(link_stamp&&compiler_same_file(output,link_stamp)) {fprintf(stderr,"Output aliases link cache stamp: %s\n",output);return 1;}
@@ -666,7 +673,7 @@ static int build(int argc,char** argv,struct CompilerArena* arena,struct DaemonP
     const char** link=allocate(arena,unit_count+link_count+34,sizeof(*link));
     if(!link) failed=TRUE;
     else {
-      link[count++]=ULTIMA_CLANG_PATH;
+      link[count++]=toolchain.clang;
       if(pgo)link[count++]="--no-default-config";
       if(pgo&&!profile)link[count++]="-fprofile-generate";
       for(size_t i=0;i<unit_count;i++)link[count++]=units[i].object;
@@ -735,7 +742,7 @@ static int build(int argc,char** argv,struct CompilerArena* arena,struct DaemonP
 #ifdef _WIN32
         .coff_dependencies=depfile!=NULL,
 #endif
-        .driver=ULTIMA_CLANG_PATH,.runtime=runtime,.lto_level=lto?opt_arg:NULL,.thin_lto=thin_lto,.thin_jobs=workers,.debug=debug,.objects=link+1+(pgo?1:0)+(pgo&&!profile?1:0),.object_count=unit_count,
+        .driver=toolchain.clang,.runtime=runtime,.lto_level=lto?opt_arg:NULL,.thin_lto=thin_lto,.thin_jobs=workers,.debug=debug,.objects=link+1+(pgo?1:0)+(pgo&&!profile?1:0),.object_count=unit_count,
         .pgo=pgo,.profile=profile,.profile_digest=profile?profile_digest:NULL,
         .inputs=links,.input_count=link_count};
       if(link_cache_dir) {
