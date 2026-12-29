@@ -19,7 +19,7 @@ class ReleaseBuildTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix='ultima release build ')
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        self.root = Path(temp.name).resolve()
         self.prefix = self.root / 'sdk'
         self.target = release.package_compiler.native_target()
         self.work = self.root / 'new release'
@@ -70,7 +70,7 @@ class ReleaseBuildTests(unittest.TestCase):
                 Path(args[args.index('--output') + 1]).write_bytes(self.fixture_license())
                 return
             self.fake_run(calls)(*args, **kw)
-        with patch.object(release, 'provision', return_value=self.prefix), \
+        with patch.object(release, 'provision', return_value=self.prefix / '..' / self.prefix.name), \
                 patch.object(release, 'run', side_effect=run), patch.dict(os.environ, {'SDKROOT': 'native-sdk'}):
             result = release.build_release(self.target, self.version, self.work, licenses=[extra])
         self.assertTrue(result.is_file())
@@ -216,11 +216,38 @@ class ReleaseBuildTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         lines = (self.work / 'ultima-distribution-Release.txt').read_text().splitlines()
         self.assertEqual(Path(lines[3]), self.library)
-        # A static-only SDK must not be accepted as a distributable dylib.
+        # A monolithic static target alone does not establish a usable component SDK.
         self.config.write_text(self.config.read_text().replace('SHARED IMPORTED', 'STATIC IMPORTED'))
         result = subprocess.run(command, capture_output=True, text=True, timeout=60)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('shared LLVM', result.stdout + result.stderr)
+
+    @unittest.skipUnless(os.name != 'nt' and all(shutil.which(t) for t in ('cmake', 'ninja', 'clang', 'clang++')),
+                         'requires Unix CMake, Ninja and Clang C++ driver')
+    def test_unix_static_llvm_cmake_components(self):
+        archive = self.prefix / 'lib/libLLVMCore.a'
+        archive.write_bytes(b'fixture')
+        self.config.write_text('set(LLVM_PACKAGE_VERSION 23.1.4)\n'
+                               'add_library(LLVMCore STATIC IMPORTED)\n'
+                               'set_target_properties(LLVMCore PROPERTIES IMPORTED_LOCATION "' + archive.as_posix() + '")\n'
+                               'function(llvm_map_components_to_libnames result)\n'
+                               '  set(${result} LLVMCore PARENT_SCOPE)\nendfunction()\n')
+        command = ['cmake', '-S', str(ROOT), '-B', str(self.work), '-G', 'Ninja',
+                   '-DCMAKE_C_COMPILER=' + shutil.which('clang'), '-DCMAKE_CXX_COMPILER=' + shutil.which('clang++'),
+                   '-DCMAKE_BUILD_TYPE=Release', '-DBUILD_TESTING=OFF', '-DULTIMA_PORTABLE_TOOLCHAIN=ON',
+                   '-DLLVM_DIR=' + self.config.parent.as_posix()]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        lines = (self.work / 'ultima-distribution-Release.txt').read_text().splitlines()
+        self.assertEqual(lines[3], 'static:' + archive.as_posix())
+        ninja = (self.work / 'build.ninja').read_text()
+        self.assertIn('CXX_EXECUTABLE_LINKER__Ultima_Release', ninja)
+        self.assertIn('libLLVMCore.a', ninja)
+        self.config.write_text(self.config.read_text().replace('set(${result} LLVMCore PARENT_SCOPE)',
+                                                                'set(${result} MissingLLVMComponent PARENT_SCOPE)'))
+        result = subprocess.run(command, capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Missing LLVM SDK component', result.stdout + result.stderr)
 
 
 if __name__ == '__main__':

@@ -130,14 +130,25 @@ def mac_relocate(path, packaged, library):
         run(tool('codesign'), '--force', '--sign', '-', path)
 
 
+def llvm_metadata_path(value):
+    static = value.startswith('static:')
+    path = Path(value[7:] if static else value)
+    if static and (WINDOWS or path.suffix != '.a'):
+        raise ValueError('Invalid static LLVM metadata')
+    if not path.is_absolute() or not path.is_file():
+        raise ValueError(f'Invalid LLVM library metadata: {path}')
+    return path, static
+
+
 def metadata(build, config):
     lines = (build / f'ultima-distribution-{config}.txt').read_text(encoding='utf-8').splitlines()
     if len(lines) != 6:
         raise ValueError('Invalid portable build metadata')
-    paths = [Path(x) for x in lines[:5]]
-    if any(not p.is_absolute() or not p.is_file() for p in paths[:4]) or not paths[4].is_absolute() or not paths[4].is_dir():
+    llvm, static = llvm_metadata_path(lines[3])
+    compiler, builder, clang, tools_dir = map(Path, (*lines[:3], lines[4]))
+    if any(not p.is_absolute() or not p.is_file() for p in (compiler, builder, clang)) or not tools_dir.is_absolute() or not tools_dir.is_dir():
         raise ValueError('Build Ultima and UltimaBuild before bundling; LLVM tools must exist')
-    return (*paths, lines[5])
+    return compiler, builder, clang, llvm, tools_dir, lines[5], static
 
 
 def bundle(build, config, stage, output, licenses, extra_roots=()):
@@ -148,7 +159,7 @@ def bundle(build, config, stage, output, licenses, extra_roots=()):
         raise ValueError('Output must be a new directory outside the install stage')
     if not re.fullmatch(r"[A-Za-z0-9_-]+", config):
         raise ValueError("Invalid build configuration")
-    compiler, builder, clang, llvm, tools_dir, llvm_version = metadata(build, config)
+    compiler, builder, clang, llvm, tools_dir, llvm_version, static = metadata(build, config)
     # Use matching native Clang and LLD from the build toolchain, not PATH.
     linker_name = ('lld-link.exe' if WINDOWS else 'ld64.lld' if MAC else 'ld.lld')
     linker = clang.parent / linker_name
@@ -185,11 +196,12 @@ def bundle(build, config, stage, output, licenses, extra_roots=()):
     objdump = tools_dir / 'llvm-objdump.exe' if WINDOWS else None
     if objdump and not objdump.is_file():
         objdump = None  # CMake can use native dumpbin instead.
-    dependencies = scan([compiler, builder, clang, linker], [llvm], directories, objdump)
-    selected = {llvm, *[p for p in dependencies if not system_library(p)]}
+    llvm_libraries = [] if static else [llvm]
+    dependencies = scan([compiler, builder, clang, linker], llvm_libraries, directories, objdump)
+    selected = {*llvm_libraries, *[p for p in dependencies if not system_library(p)]}
     # Windows development builds place a copy of LLVM-C.dll beside Ultima.
     # Accept that copy only if its bytes agree with the selected LLVM target.
-    for candidate in list(selected):
+    for candidate in ([] if static else list(selected)):
         if (candidate.resolve() != llvm.resolve() and candidate.name.casefold() == llvm.name.casefold()
                 and candidate.parent.resolve() in {compiler.parent.resolve(), builder.parent.resolve()}):
             with candidate.open('rb') as a, llvm.open('rb') as b:
@@ -233,6 +245,12 @@ def bundle(build, config, stage, output, licenses, extra_roots=()):
             raise ValueError('Clang did not select the bundled resource directory')
         run(staged_clang, '--version')
         run(executables[-1], '--version')
+        if static:
+            # Only the verified native dependency bundler writes this marker.
+            # The archive gate also executes the extracted compiler.
+            marker = dest / 'share/doc/ultima/llvm-static.txt'
+            with marker.open('xb') as stream:
+                stream.write(b'Ultima links LLVM native components statically.\n')
         notice_dir = dest / 'share/licenses/llvm'
         notice_dir.mkdir(parents=True)
         for index, license_path in enumerate(licenses):

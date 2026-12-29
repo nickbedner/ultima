@@ -82,9 +82,15 @@ def require_bundle(files):
     if not any(re.fullmatch(r'lib/clang/[^/]+/include/stddef\.h', n) and v[0] for n,v in files.items()):
         raise ValueError('Missing Clang resource headers')
     lib_dir = 'bin/' if os.name == 'nt' else 'lib/'
-    if not any(n.startswith(lib_dir) and '/' not in n[len(lib_dir):]
-               and re.match(r'(?i)(?:lib)?llvm(?:[-.0-9_]|$)', n[len(lib_dir):]) and v[0]
-               for n,v in files.items()):
+    marker = 'share/doc/ultima/llvm-static.txt'
+    static = marker in files
+    if static:
+        contents = b'Ultima links LLVM native components statically.\n'
+        if os.name == 'nt' or files[marker][:2] != (len(contents), hashlib.sha256(contents).hexdigest()):
+            raise ValueError('Invalid static LLVM linkage marker')
+    elif not any(n.startswith(lib_dir) and '/' not in n[len(lib_dir):]
+                 and re.match(r'(?i)(?:lib)?llvm(?:[-.0-9_]|$)', n[len(lib_dir):]) and v[0]
+                 for n,v in files.items()):
         raise ValueError('Missing LLVM shared library')
     if not any(n.startswith('share/licenses/llvm/') and v[0] for n,v in files.items()):
         raise ValueError('Missing LLVM redistribution notices')

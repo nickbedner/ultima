@@ -43,6 +43,10 @@ class DependencyTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform.startswith('linux') and all(shutil.which(t) for t in
         ('cmake', 'clang', 'ld.lld', 'readelf', 'objdump')), 'requires native Linux Clang/LLD tools')
     def test_native_bundle_and_relocate(self):
+        self.check_native_bundle(False)
+        self.check_native_bundle(True)
+
+    def check_native_bundle(self, static):
         # Real Clang/LLD and native shared objects. The compiler stand-ins do
         # not require LLVM development headers; production smoke tests are separate.
         clang = Path(shutil.which('clang')).absolute()
@@ -77,6 +81,12 @@ file(WRITE "${ultima_runtime_object}" "fixture runtime")
 include("${ULTIMA_SOURCE}/cmake/UltimaInstall.cmake")
 include("${ULTIMA_SOURCE}/cmake/UltimaDistribution.cmake")
 ''')
+            if static:
+                cmake = source / 'CMakeLists.txt'
+                cmake.write_text(cmake.read_text().replace('add_library(LLVM-C SHARED llvm.c)',
+                    'add_library(LLVMCore STATIC llvm.c)\nset(ultima_llvm_static TRUE)').replace('LLVM-C', 'LLVMCore')
+                    .replace('set_target_properties(LLVMCore PROPERTIES BUILD_RPATH_USE_ORIGIN TRUE SOVERSION 1)',
+                             'set_target_properties(LLVMCore PROPERTIES ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/native-libs")'))
             bundler.run('cmake', '-S', source, '-B', build, '-DCMAKE_BUILD_TYPE=Release',
                         '-DCMAKE_C_COMPILER=' + str(clang), '-DULTIMA_SOURCE=' + str(ROOT),
                         '-DFIXTURE_CLANG_DIR=' + str(clang.parent), '-DFIXTURE_LLVM_VERSION=' + major)
@@ -99,7 +109,9 @@ include("${ULTIMA_SOURCE}/cmake/UltimaDistribution.cmake")
             bundler.bundle(build, 'Release', stage, output, [notice])
             self.assertFalse((stage / 'bin/clang').exists())
             self.assertEqual((output / 'share/licenses/llvm/1-fixture-license.txt').read_bytes(), notice.read_bytes())
-            self.assertTrue((output / 'lib/libLLVM-C.so.1').is_file())
+            self.assertEqual((output / 'lib/libLLVM-C.so.1').is_file(), not static)
+            self.assertFalse(list((output / 'lib').glob('libLLVM*.a')))
+            self.assertEqual((output / 'share/doc/ultima/llvm-static.txt').is_file(), static)
             self.assertTrue((output / 'lib/libultima_fixture_dependency.so').is_file())
             moved = work / 'different installation'; output.rename(moved)
             shutil.rmtree(build)

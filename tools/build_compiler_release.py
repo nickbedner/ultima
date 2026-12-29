@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 import package_compiler
+import bundle_compiler_dependencies as dependencies
 
 ROOT = Path(__file__).resolve().parents[1]
 LLVM_VERSION = '23.1.4'
@@ -156,7 +157,7 @@ def build_release(target, version, work, llvm_root=None, licenses=()):
         raise ValueError(f'Work directory must not exist: {work}')
     work = work.absolute()
     work.mkdir(parents=True)
-    prefix = Path(llvm_root).resolve() if llvm_root else provision(target, work)
+    prefix = (Path(llvm_root) if llvm_root else provision(target, work)).resolve()
     config, clang = require_sdk(prefix)
     explicit = [p.resolve() for p in licenses]
     if any(not p.is_file() or not p.stat().st_size for p in explicit):
@@ -183,7 +184,11 @@ def build_release(target, version, work, llvm_root=None, licenses=()):
         env['SDKROOT'] = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
     run('cmake', '--version', env=env)
     run(clang, '--version', env=env)
-    run('cmake', '-S', ROOT, '-B', build, '-G', 'Ninja',
+    cxx_args = []
+    if os.name != 'nt':
+        # Static LLVM components require the SDK's matching C++ linker driver.
+        cxx_args = ['-DCMAKE_CXX_COMPILER=' + (clang.parent / 'clang++').as_posix()]
+    run('cmake', '-S', ROOT, '-B', build, '-G', 'Ninja', *cxx_args,
         '-DCMAKE_BUILD_TYPE=Release', '-DBUILD_TESTING=OFF',
         '-DULTIMA_PORTABLE_TOOLCHAIN=ON', '-DCMAKE_C_COMPILER=' + clang.as_posix(),
         '-DLLVM_DIR=' + config.parent.as_posix(),
@@ -192,10 +197,13 @@ def build_release(target, version, work, llvm_root=None, licenses=()):
     run('cmake', '--install', build, '--config', 'Release', '--prefix', stage,
         '--component', 'UltimaToolchain', env=env)
     # Confirm the metadata points at the selected SDK, not a globally installed
-    # LLVM package of a different version. The bundler checks matching majors.
+    # LLVM package of a different version, in either linkage mode.
     metadata = (build / 'ultima-distribution-Release.txt').read_text(encoding='utf-8').splitlines()
-    if len(metadata) != 6 or not Path(metadata[3]).resolve().is_relative_to(prefix):
-        raise ValueError('Configured LLVM shared library escaped the selected SDK')
+    if len(metadata) != 6:
+        raise ValueError('Invalid configured LLVM metadata')
+    llvm, _ = dependencies.llvm_metadata_path(metadata[3])
+    if not llvm.resolve().is_relative_to(prefix):
+        raise ValueError(f'Configured LLVM library escaped the selected SDK: {llvm} (SDK: {prefix})')
     if llvm_root is None and metadata[5] != LLVM_VERSION:
         raise ValueError(f'Expected pinned LLVM {LLVM_VERSION}, got {metadata[5]}')
     notice_args = [arg for p in notices for arg in ('--license', p)]

@@ -44,6 +44,18 @@ class PackageTests(unittest.TestCase):
                      'clang'+pack.SUFFIX, pack.LINKER]:
             self.file('bin/'+name, mode=0o755)
 
+    @unittest.skipIf(os.name == 'nt', 'static LLVM distribution is Unix-only')
+    def test_static_llvm_bundle_layout(self):
+        self.fixture()
+        (self.bundle / 'lib/libLLVM-C.so').unlink()
+        with self.assertRaisesRegex(ValueError, 'Missing LLVM shared library'):
+            pack.require_bundle(pack.inventory(self.bundle))
+        marker = self.file('share/doc/ultima/llvm-static.txt', b'wrong')
+        with self.assertRaisesRegex(ValueError, 'Invalid static LLVM'):
+            pack.require_bundle(pack.inventory(self.bundle))
+        marker.write_bytes(b'Ultima links LLVM native components statically.\n')
+        pack.require_bundle(pack.inventory(self.bundle))
+
     def test_both_formats_roundtrip(self):
         self.fixture()
         self.file('lib/space name.hult', b'a\0b\xff')

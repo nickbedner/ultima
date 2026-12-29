@@ -23,7 +23,14 @@ if(IS_DIRECTORY "${LLVM_TOOLS_BINARY_DIR}")
 endif()
 # Internal build metadata, never installed. Preserve the exact configuration's
 # compiler and DLL/shared-library locations without searching the host PATH.
+if(ultima_llvm_static)
+  # The archive is provenance metadata, not a runtime dependency to ship.
+  set(ultima_distribution_llvm "static:$<TARGET_FILE:LLVMCore>")
+else()
+  set(ultima_distribution_llvm "$<TARGET_FILE:LLVM-C>")
+endif()
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ultima-distribution-$<CONFIG>.txt"
-  CONTENT "$<TARGET_FILE:Ultima>\n$<TARGET_FILE:UltimaBuild>\n${ULTIMA_DISTRIBUTION_CLANG}\n$<TARGET_FILE:LLVM-C>\n${ultima_distribution_tools}\n${LLVM_PACKAGE_VERSION}\n")
+  CONTENT "$<TARGET_FILE:Ultima>\n$<TARGET_FILE:UltimaBuild>\n${ULTIMA_DISTRIBUTION_CLANG}\n${ultima_distribution_llvm}\n${ultima_distribution_tools}\n${LLVM_PACKAGE_VERSION}\n")
 unset(ultima_distribution_clang)
 unset(ultima_distribution_tools)
+unset(ultima_distribution_llvm)

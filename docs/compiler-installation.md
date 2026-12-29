@@ -129,7 +129,7 @@ network access during normal local compilation.
 ## Build and stage
 
 Use a C23-capable Clang, CMake and an LLVM development installation exporting
-`LLVM-C`. Configure a separate portable build, for example:
+`LLVM-C`, a Unix shared `LLVM` target, or Unix static native component libraries. Configure a separate portable build, for example:
 
 ```sh
 cmake -S . -B build-portable -DCMAKE_C_COMPILER=clang -DLLVM_DIR=/path/to/llvm/lib/cmake/llvm -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DULTIMA_PORTABLE_TOOLCHAIN=ON
@@ -179,7 +179,7 @@ LLVM dependency bundle, use Python 3.11 or newer and CMake 3.21 or newer:
 python tools/bundle_compiler_dependencies.py --build build-portable --config Release --stage stage/ultima --output stage/ultima-bundled --license /path/to/LLVM-LICENSE.txt
 ```
 
-The bundler uses the exact LLVM shared library from the selected CMake build,
+For shared builds, the bundler uses the exact LLVM shared library from the selected CMake build,
 Clang and the native LLD driver, and the complete Clang resource directory.
 Clang and LLD must have the same LLVM major version. Override the Clang path
 at configure time with `-DULTIMA_DISTRIBUTION_CLANG=/path/to/clang` if needed.
@@ -259,7 +259,11 @@ pinned LLVM 23.1.4 development archives (with SHA-256 verification) rather
 than toolchain-only installers or an unrelated runner LLVM. Intel macOS is
 not yet included in this matrix. Runner system libraries and SDKs are still
 required. On Unix the portable build accepts the shared `LLVM` CMake target
-when `LLVM-C` is not exported; a static-only package is rejected.
+when `LLVM-C` is not exported. Unix SDKs with static native component libraries
+are also supported for production distribution (`BUILD_TESTING=OFF`); a matching
+Clang C++ linker driver is required. Static LLVM archives are linked into Ultima,
+not copied into the release. The dependency scan and extracted compiler smoke
+tests still run. Shared LLVM remains required for the bootstrap regression build.
 
 The workflow runs packaging regression tests, configures a Release build,
 installs the toolchain component, bundles native dependencies, and runs the
