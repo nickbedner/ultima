@@ -106,6 +106,12 @@ function(ultima_target_sources target)
     set(dir "${CMAKE_CURRENT_BINARY_DIR}/ultima-objects/$<CONFIG>")
     set(object "${dir}/${key}.obj")
     set(depfile "${object}.d")
+    # Makefiles import depfiles relative to the current binary directory.
+    # Emit the rule's target in that form, avoiding absolute build-path aliases.
+    set(object_argument "${object}")
+    if(CMAKE_GENERATOR MATCHES "Makefiles$")
+      set(object_argument "ultima-objects/$<CONFIG>/${key}.obj")
+    endif()
     set(stamp "${dir}/${key}.flags")
     file(GENERATE OUTPUT "${stamp}" CONTENT "${compiler}\n${flags}\n${debug}\n${extra_dependencies}\n")
     # Failed compiler calls can leave partial objects. Remove those explicitly.
@@ -114,6 +120,7 @@ function(ultima_target_sources target)
       COMMAND "${CMAKE_COMMAND}"
         "-DULTIMA_EXECUTABLE=${compiler}" "-DULTIMA_SOURCE=${full}"
         "-DULTIMA_OBJECT=${object}" "-DULTIMA_DEPFILE=${depfile}"
+        "-DULTIMA_OBJECT_ARGUMENT=${object_argument}"
         "-DULTIMA_OPT=${flags}" "-DULTIMA_DEBUG=${debug}"
         -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/UltimaCompile.cmake"
       DEPENDS "${full}" "${compiler_dependency}" "${stamp}" ${extra_dependencies}

@@ -103,23 +103,59 @@ set(ULTIMA_COMPILER "{self.compiler.as_posix()}")
         self.compile(); self.assertEqual(len(self.calls()),5)
         self.assertEqual(len(list((self.build/'ultima-objects'/'Debug').glob('*.obj'))),2)
 
-    def test_makefiles_header_rebuild(self):
+    def makefiles_diagnostics(self, output):
+        lines = [output, self.call('cmake', '--version'),
+                 self.call('make', '--version'), 'Compiler calls: ' + repr(self.calls())]
+        for p in sorted(self.build.rglob('*')):
+            if p.is_file() and (p.name in ('compiler_depend.make', 'DependInfo.cmake')
+                                or p.name.endswith('.obj.d')):
+                lines.append(str(p.relative_to(self.build)) + ':\n' + p.read_text(errors='replace'))
+            if p.is_file() and (p.suffix in ('.obj', '.a') or p.name == 'game'):
+                lines.append(str(p.relative_to(self.build)) + ' mtime_ns=' + str(p.stat().st_mtime_ns))
+        lines.append('Header mtime_ns=' + str((self.src / 'value.hult').stat().st_mtime_ns))
+        return '\n'.join(lines)
+
+    def check_makefiles_rebuild(self, nested=False):
         if not shutil.which('make'):
             self.skipTest('make unavailable')
+        if nested:
+            self.write('sub/CMakeLists.txt', """ultima_add_library(game_code SOURCES ../a/math.ult)
+ultima_target_sources(game_code SOURCES ../b/math.ult)
+ultima_add_runtime(rt SOURCE ../runtime.c)
+target_link_libraries(game_code PUBLIC rt)
+""")
+            self.project("""add_subdirectory(sub)
+add_executable(game main.c)
+target_link_libraries(game PRIVATE game_code)
+""")
         self.configure('Unix Makefiles','-DCMAKE_BUILD_TYPE=Release')
         self.compile(); self.run_game(6)
         self.compile(); self.assertEqual(len(self.calls()),2)
-        # Some Make/filesystem combinations compare dependency mtimes in whole seconds.
-        # Ensure this is a genuine later edit, without future-dating the file.
-        previous = max(p.stat().st_mtime_ns for p in self.build.rglob('*.obj'))
+        depfiles = sorted(self.build.rglob('*.obj.d'))
+        self.assertEqual(len(depfiles), 2)
+        for depfile in depfiles:
+            text = depfile.read_text()
+            self.assertTrue(text.startswith('ultima-objects/Release/'), text)
+        # Old Make implementations may compare whole-second timestamps. Wait
+        # until after both compilation and the previous archive/executable link.
+        previous = max([time.time_ns(), *(p.stat().st_mtime_ns for p in self.build.rglob('*') if p.is_file())])
         deadline = time.monotonic() + 5
         while time.time_ns() // 1_000_000_000 <= previous // 1_000_000_000:
             self.assertLess(time.monotonic(), deadline, 'Clock did not advance')
             time.sleep(0.05)
         self.write('value.hult','#define VALUE 6\n')
-        self.compile(); self.run_game(11)
-        self.assertEqual(self.calls()[-1],'a/math.ult -O3')
-        self.assertEqual(len(self.calls()),3)
+        output = self.compile('--verbose')
+        result = subprocess.run([str(self.build / 'game')], timeout=10).returncode
+        if result != 11 or len(self.calls()) != 3 or self.calls()[-1] != 'a/math.ult -O3':
+            self.fail('Expected only a/math.ult to rebuild and game to return 11; got '
+                      + str(result) + '\n' + self.makefiles_diagnostics(output))
+        self.compile(); self.assertEqual(len(self.calls()),3)
+
+    def test_makefiles_header_rebuild(self):
+        self.check_makefiles_rebuild()
+
+    def test_makefiles_subdirectory_header_rebuild(self):
+        self.check_makefiles_rebuild(nested=True)
 
     def test_multi_config_objects_are_independent(self):
         self.configure('Ninja Multi-Config')
