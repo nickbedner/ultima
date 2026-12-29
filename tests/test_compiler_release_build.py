@@ -35,6 +35,78 @@ class ReleaseBuildTests(unittest.TestCase):
             (self.prefix / 'bin/llvm-objdump.exe').write_bytes(b'fixture')
         (self.prefix / 'LICENSE.TXT').write_text('Apache License with LLVM Exceptions\n')
 
+    @staticmethod
+    def fixture_license():
+        # Synthetic transport fixture, not an actual redistribution license.
+        return (b'The LLVM Project is under the Apache License v2.0 with LLVM Exceptions\n'
+                b'END OF TERMS AND CONDITIONS\nLLVM Exceptions to the Apache 2.0 License\n'
+                b'Legacy LLVM License\nUniversity of Illinois/NCSA\n' + b'x' * 8100)
+
+    def test_upstream_licenses_use_exact_source_revision(self):
+        self.work.mkdir()
+        requests = []
+        def download(*args, **kwargs):
+            requests.append(args)
+            Path(args[args.index('--output') + 1]).write_bytes(self.fixture_license())
+        with patch.object(release, 'run', side_effect=download):
+            notices = release.upstream_licenses(self.work)
+        self.assertEqual(len(notices), len(release.LLVM_LICENSE_COMPONENTS))
+        for component, path, args in zip(release.LLVM_LICENSE_COMPONENTS, notices, requests):
+            self.assertEqual(path.name, component + '-LICENSE.TXT')
+            self.assertEqual(args[-1], 'https://raw.githubusercontent.com/llvm/llvm-project/'
+                             + release.LLVM_SOURCE_COMMIT + '/' + component + '/LICENSE.TXT')
+            self.assertEqual(path.read_bytes(), self.fixture_license())
+            self.assertIn('=https', args)
+
+    def test_automatic_sdk_without_main_license_keeps_notices(self):
+        (self.prefix / 'LICENSE.TXT').unlink()
+        notice = self.prefix / 'lib/clang/23/share/NOTICE.txt'
+        notice.parent.mkdir(parents=True)
+        notice.write_text('Additional SDK notice')
+        extra = self.root / 'extra-NOTICE.txt'; extra.write_text('Additional explicit notice')
+        calls = []
+        def run(*args, **kw):
+            if args[0] == 'curl':
+                Path(args[args.index('--output') + 1]).write_bytes(self.fixture_license())
+                return
+            self.fake_run(calls)(*args, **kw)
+        with patch.object(release, 'provision', return_value=self.prefix), \
+                patch.object(release, 'run', side_effect=run), patch.dict(os.environ, {'SDKROOT': 'native-sdk'}):
+            result = release.build_release(self.target, self.version, self.work, licenses=[extra])
+        self.assertTrue(result.is_file())
+        command = calls[5][0]
+        licenses = [command[i+1] for i, arg in enumerate(command) if arg == '--license']
+        self.assertIn(str(notice.resolve()), licenses)
+        self.assertIn(str(extra.resolve()), licenses)
+        self.assertEqual(len(licenses), len(release.LLVM_LICENSE_COMPONENTS) + 2)
+
+    def test_bad_license_download_blocks_build(self):
+        (self.prefix / 'LICENSE.TXT').unlink()
+        for fail in (False, True):
+            def run(*args, **kw):
+                self.assertEqual(args[0], 'curl', 'Must not configure after notice failure')
+                if fail:
+                    raise subprocess.CalledProcessError(1, args)
+                Path(args[args.index('--output') + 1]).write_bytes(b'<html>Not found</html>')
+            with patch.object(release, 'provision', return_value=self.prefix), \
+                    patch.object(release, 'run', side_effect=run):
+                with self.assertRaises((ValueError, subprocess.CalledProcessError)):
+                    release.build_release(self.target, self.version, self.work)
+            self.assertFalse((self.work / 'build').exists())
+            self.assertFalse((self.work / 'dist').exists())
+            shutil.rmtree(self.work)
+
+    def test_local_sdk_explicit_notice_stays_offline(self):
+        (self.prefix / 'LICENSE.TXT').unlink()
+        notice = self.root / 'local-LICENSE.txt'; notice.write_text('Local SDK notice')
+        calls = []
+        with patch.object(release, 'run', side_effect=self.fake_run(calls)), \
+                patch.object(release, 'upstream_licenses', side_effect=AssertionError('unexpected download')), \
+                patch.dict(os.environ, {'SDKROOT': 'native-sdk'}):
+            result = release.build_release(self.target, self.version, self.work, self.prefix, [notice])
+        self.assertTrue(result.is_file())
+        self.assertIn(str(notice.resolve()), calls[5][0])
+
     def test_pins_and_digest(self):
         self.assertEqual(set(release.LLVM_ARCHIVES), {'windows-x64', 'linux-x64', 'macos-arm64'})
         for name, digest in release.LLVM_ARCHIVES.values():

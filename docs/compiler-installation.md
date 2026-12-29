@@ -278,9 +278,14 @@ python tools/build_compiler_release.py --version 0.1.0-dev --work /path/to/new-w
 
 Omit `--llvm-root` to use the pinned archive on a supported native host; this
 requires `curl`, `tar` and space for the development SDK and staged packages.
+The automatic download also retrieves LLVM, Clang, LLD and runtime component
+licenses from the release's exact upstream source commit, because binary
+SDKs may not contain the main license. The build retains notices supplied in
+the SDK and refuses a missing or malformed required license download.
 The work directory must not already exist. `--license` may be repeated for
-explicit redistribution notices when using an existing SDK; otherwise the
-pipeline collects notices from that SDK. Review third-party redistribution
+additional redistribution notices. When using an existing `--llvm-root`,
+no upstream license download is attempted; supply matching notices explicitly
+if that SDK lacks its own license. Review all third-party redistribution
 requirements before public release. The resulting tested archive is under
 `dist/` inside the work directory. A successful run is not proof of support
 on all OS versions or hardware configurations.

@@ -12,6 +12,11 @@ import package_compiler
 
 ROOT = Path(__file__).resolve().parents[1]
 LLVM_VERSION = '23.1.4'
+# Source commit identified by the official llvmorg-23.1.4 release tag.
+# Use the commit rather than a moving branch or a host installation.
+LLVM_SOURCE_COMMIT = '7a941dfb2877a0b8cf30323fefa85ad019e0b0f5'
+LLVM_LICENSE_COMPONENTS = ('llvm', 'clang', 'lld', 'compiler-rt',
+                           'libcxx', 'libcxxabi', 'libunwind')
 # Official LLVM release development archives (not the Windows installer).
 # https://github.com/llvm/llvm-project/releases/expanded_assets/llvmorg-23.1.4
 LLVM_ARCHIVES = {
@@ -75,19 +80,55 @@ def provision(target, work):
     return find_llvm(extracted)
 
 
-def license_files(prefix):
-    # Keep the upstream license and any notices supplied with its distribution.
-    # Do not synthesize a license or silently fall back to a host LLVM install.
+def sdk_notices(prefix):
+    # Retain upstream notices even when the main project license is absent.
+    # Include Clang's resource tree, where runtime notices may be installed.
     candidates = list(prefix.iterdir())
-    share = prefix / 'share'
-    if share.is_dir():
-        candidates.extend(share.rglob('*'))
-    notices = sorted({p for p in candidates if p.is_file() and p.stat().st_size
-                      and p.name.lower().startswith(('license', 'licence', 'copying', 'notice'))})
+    for directory in ('share', 'licenses', 'lib/clang', 'lib64/clang'):
+        base = prefix / directory
+        if base.is_dir():
+            candidates.extend(base.rglob('*'))
+    return sorted({p for p in candidates
+                   if p.name.lower().startswith(('license', 'licence', 'copying', 'notice'))
+                   and p.is_file() and p.stat().st_size
+                   and p.resolve().is_relative_to(prefix.resolve())})
+
+
+def license_files(prefix):
+    # An existing local SDK may be a different LLVM version. Never substitute
+    # the pinned release's license for that SDK without the caller's approval.
+    notices = sdk_notices(prefix)
     if not any('Apache License' in p.read_text(encoding='utf-8', errors='replace')
                and 'LLVM' in p.read_text(encoding='utf-8', errors='replace')
                for p in notices):
         raise ValueError(f'No LLVM redistribution license found in {prefix}; supply an explicit --license')
+    return notices
+
+
+def upstream_licenses(work):
+    # Some official binary SDKs omit the main license. Retrieve the unmodified
+    # component licenses from the exact upstream source revision instead.
+    directory = work / 'llvm-source-licenses'
+    directory.mkdir()
+    notices = []
+    for component in LLVM_LICENSE_COMPONENTS:
+        path = directory / (component + '-LICENSE.TXT')
+        url = (f'https://raw.githubusercontent.com/llvm/llvm-project/'
+               f'{LLVM_SOURCE_COMMIT}/{component}/LICENSE.TXT')
+        run('curl', '--fail', '--location', '--retry', '3', '--proto', '=https',
+            '--proto-redir', '=https', '--connect-timeout', '30', '--max-time', '120',
+            '--max-filesize', '1048576', '--output', path, url)
+        data = path.read_bytes()
+        # Reject error pages, incomplete responses and obviously wrong files.
+        # These checks are not an independently pinned content hash.
+        if not 8000 <= len(data) <= 1048576 or any(marker not in data for marker in (
+                b'The LLVM Project is under the Apache License v2.0 with LLVM Exceptions',
+                b'END OF TERMS AND CONDITIONS', b'LLVM Exceptions to the Apache 2.0 License',
+                b'Legacy LLVM License', b'University of Illinois/NCSA')):
+            raise ValueError(f'Invalid or incomplete upstream LLVM license: {component}')
+        data.decode('utf-8')
+        print(f'LLVM notice {component}: SHA-256 {hashlib.sha256(data).hexdigest()}', flush=True)
+        notices.append(path)
     return notices
 
 
@@ -117,7 +158,16 @@ def build_release(target, version, work, llvm_root=None, licenses=()):
     work.mkdir(parents=True)
     prefix = Path(llvm_root).resolve() if llvm_root else provision(target, work)
     config, clang = require_sdk(prefix)
-    notices = [p.resolve() for p in licenses] if licenses else license_files(prefix)
+    explicit = [p.resolve() for p in licenses]
+    if any(not p.is_file() or not p.stat().st_size for p in explicit):
+        raise ValueError('Missing or empty redistribution notice')
+    if llvm_root is None:
+        # The automatically downloaded SDK is version-matched to this source
+        # commit. Keep its own notices, plus the official component licenses.
+        notices = upstream_licenses(work) + sdk_notices(prefix) + explicit
+    else:
+        notices = explicit + sdk_notices(prefix) if explicit else license_files(prefix)
+    notices = list(dict.fromkeys(p.resolve() for p in notices))
     if any(not p.is_file() or not p.stat().st_size for p in notices):
         raise ValueError('Missing or empty redistribution notice')
     build, stage, bundle, dist = (work / name for name in ('build', 'stage', 'bundle', 'dist'))
