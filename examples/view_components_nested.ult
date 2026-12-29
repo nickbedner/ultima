@@ -1,8 +1,8 @@
 include "../lib/vector_aliases.hult";
 
-struct Motion alias Motion { vec3 position; dvec2 uv; i32 code; }
-struct Transform alias Transform { Motion local; struct Motion previous; bool dirty; }
-struct Entity alias Entity { Transform transform; u32 flags; ivec4 ids; }
+struct Motion alias Motion { vec3 position; dvec2 uv; i32 code; };
+struct Transform alias Transform { Motion local; struct Motion previous; bool dirty; };
+struct Entity alias Entity { Transform transform; u32 flags; ivec4 ids; };
 global i32 calls=0;
 i32 next(){calls+=1;return 1;}
 void step(f32[4] x,f32[4] y){simd f32[4] p=vector_load_unaligned(x,4);vector_store_unaligned(y,p+1.0);}

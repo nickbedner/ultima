@@ -1,8 +1,8 @@
 include "../lib/vector_aliases.hult";
 
-struct P alias P { vec3 position; i32 n; }
-struct E alias E { P p; u32 flags; }
-struct System alias System { view aosoa_components(4) E[] entities; }
+struct P alias P { vec3 position; i32 n; };
+struct E alias E { P p; u32 flags; };
+struct System alias System { view aosoa_components(4) E[] entities; };
 i32 fixed_sum() {
   P init = {vec3(1,2,3), 7};
   soa P[5] a = init;

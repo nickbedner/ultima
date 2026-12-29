@@ -1,4 +1,4 @@
-struct item alias item { u32 counter; }
+struct item alias item { u32 counter; };
 u32 read(u32* p) { return atomic_load(p, memory_order.ACQUIRE); }
 i64 main() {
   item x = {0};

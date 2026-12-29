@@ -211,7 +211,7 @@ i64 main() {
   return 0;
 }
 ''',
-            'aggregate_shapes': '''struct item alias item { u32 field; }
+            'aggregate_shapes': '''struct item alias item { u32 field; };
 u32 read_item(item* aggregate_ptr, u32* supported_ptr) { return *supported_ptr; }
 i64 main() {
   item value = {42};
@@ -263,8 +263,8 @@ i64 main() {
     elif case in ('composite_layout', 'recursive_composite', 'union_composite', 'wide_composite', 'partial_composite'):
         import re
         programs = {
-            'composite_layout': """struct debug_inner_tag alias debug_inner { u8 field_tag; u64 field_id; }
-struct debug_outer_tag alias debug_outer { u8 field_flag; debug_inner field_inner; u16 field_end; }
+            'composite_layout': """struct debug_inner_tag alias debug_inner { u8 field_tag; u64 field_id; };
+struct debug_outer_tag alias debug_outer { u8 field_flag; debug_inner field_inner; u16 field_end; };
 debug_outer create(debug_inner input_value) {
   debug_outer result_value = {1, input_value, 2};
   return result_value;
@@ -278,8 +278,8 @@ i64 main() {
   return 0;
 }
 """,
-            'recursive_composite': """struct debug_node alias debug_node { u32 field_value; struct debug_edge* field_edge; debug_node* field_next; }
-struct debug_edge alias debug_edge { struct debug_node* field_owner; }
+            'recursive_composite': """struct debug_node alias debug_node { u32 field_value; struct debug_edge* field_edge; debug_node* field_next; };
+struct debug_edge alias debug_edge { struct debug_node* field_owner; };
 i64 main() {
   debug_node node_value = {42, null, null};
   debug_edge edge_value = {&node_value};
@@ -291,9 +291,9 @@ i64 main() {
   return 0;
 }
 """,
-            'union_composite': """struct debug_pair alias debug_pair { u8 field_small; u64 field_large; }
-union debug_payload alias debug_payload { u8 field_first; u64 field_wide; debug_pair[2] field_array; }
-struct debug_envelope alias debug_envelope { u8 field_kind; debug_payload field_payload; u8 field_tail; }
+            'union_composite': """struct debug_pair alias debug_pair { u8 field_small; u64 field_large; };
+union debug_payload alias debug_payload { u8 field_first; u64 field_wide; debug_pair[2] field_array; };
+struct debug_envelope alias debug_envelope { u8 field_kind; debug_payload field_payload; u8 field_tail; };
 i64 main() {
   debug_envelope envelope_value = {1, {0}, 2};
   envelope_value.field_payload.field_array[1].field_large = 42;
@@ -301,7 +301,7 @@ i64 main() {
   return 0;
 }
 """,
-            'partial_composite': """struct debug_partial alias debug_partial { u32 field_before; simd u32[4] hidden_vector; u32 field_after; }
+            'partial_composite': """struct debug_partial alias debug_partial { u32 field_before; simd u32[4] hidden_vector; u32 field_after; };
 i64 main() {
   debug_partial partial_value = {1, {0, 0, 0, 0}, 42};
   print(partial_value.field_after);
@@ -312,7 +312,7 @@ i64 main() {
         if case == 'wide_composite':
             fields = ' '.join(f'u32 member_{i};' for i in range(80))
             values = ', '.join(str(i) for i in range(80))
-            programs[case] = (f'struct debug_wide alias debug_wide {{ {fields} }}\n'
+            programs[case] = (f'struct debug_wide alias debug_wide {{ {fields} }};\n'
                               f'i64 main() {{ debug_wide wide_value = {{ {values} }}; print(wide_value.member_42); return 0; }}\n')
         names = {
             'composite_layout': ('debug_inner_tag', 'debug_outer_tag', 'field_inner', 'object_value', 'object_array', 'input_value', 'borrowed_objects'),
@@ -404,7 +404,7 @@ i64 main() {
 }
 """,
             'enum_shapes': """enum debug_state : u32 { IDLE, MOVING = 42 }
-struct debug_record alias debug_record { u8 tag; debug_state state_field; debug_state* state_pointer; }
+struct debug_record alias debug_record { u8 tag; debug_state state_field; debug_state* state_pointer; };
 debug_state identity(debug_state argument_state) { return argument_state; }
 i64 main() {
   debug_state local_state = identity(debug_state.MOVING);
@@ -429,7 +429,7 @@ i64 main() {
 }
 """,
             'callback_cycle': """callback u32 debug_visit(struct debug_owner*);
-struct debug_owner alias debug_owner { u32 number; debug_visit visit_field; }
+struct debug_owner alias debug_owner { u32 number; debug_visit visit_field; };
 u32 read_owner(debug_owner* owner) { return owner->number; }
 i64 main() {
   debug_owner owner_value = {42, read_owner};
@@ -508,7 +508,7 @@ i64 main() {
   return 0;
 }
 """,
-            'simd_shapes': """struct debug_packet alias debug_packet { u8 tag; simd u32[4] vector_field; mask[4] mask_field; u32 tail; }
+            'simd_shapes': """struct debug_packet alias debug_packet { u8 tag; simd u32[4] vector_field; mask[4] mask_field; u32 tail; };
 i64 main() {
   debug_packet packet_value = {1, {42, 2, 3, 4}, {true, false, true, false}, 7};
   simd u32[4]* vector_pointer = &packet_value.vector_field;
@@ -609,8 +609,8 @@ i64 main() {
   return 0;
 }
 """,
-            'storage_shapes': """struct debug_pair alias debug_pair { u32 first; u32 second; }
-union debug_value alias debug_value { u32 integer; f32 real; }
+            'storage_shapes': """struct debug_pair alias debug_pair { u32 first; u32 second; };
+union debug_value alias debug_value { u32 integer; f32 real; };
 enum debug_state : u8 { READY = 1, BUSY = 2 }
 callback u32 debug_fn(u32 input);
 u32 identity(u32 input) { return input; }

@@ -1,0 +1,9 @@
+include "root.ult";
+struct Node alias Node { i32 value; };
+union Value alias Value { i32 number; f32 decimal; };
+alias u32 Size;
+typedef u32 EntityID;
+enum Kind : u8 { FIRST }
+callback i32 Operation(i32);
+i32 calculate(i32 x);
+i32 calculate(i64 x) { return 0; }

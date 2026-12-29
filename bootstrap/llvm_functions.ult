@@ -1,0 +1,248 @@
+include "unit.ult";
+include "llvm_types.ult";
+include "llvm_globals.ult";
+
+// One slot per declaration occurrence; only canonical function slots own
+// handles. The unit, LLVM context and caller-owned slots must outlive this
+// registry. Discard the registry before closing either owner.
+struct BootLLVMFunction alias BootLLVMFunction {
+  BootLLVMValue value;
+  BootLLVMType signature;
+  bool definition;
+  bool private_linkage;
+  bool finished;
+};
+struct BootLLVMFunctions alias BootLLVMFunctions {
+  BootUnitState* unit;
+  BootLLVMRecordState* records;
+  BootLLVMFunction* slots;
+  usize count;
+  BootLLVMValue* global_slots;
+};
+const i32 BOOT_LLVM_FUNCTION_OK = 0;
+const i32 BOOT_LLVM_FUNCTION_STATE = 1;
+const i32 BOOT_LLVM_FUNCTION_SPACE = 2;
+const i32 BOOT_LLVM_FUNCTION_TYPE = 3;
+const i32 BOOT_LLVM_FUNCTION_NAME = 4;
+const i32 BOOT_LLVM_FUNCTION_COLLISION = 5;
+const i32 BOOT_LLVM_FUNCTION_UNSUPPORTED = 6;
+struct BootLLVMFunctionError alias BootLLVMFunctionError {
+  i32 status;
+  usize occurrence;
+};
+
+void boot_llvm_functions_init(BootLLVMFunctions* state) {
+  BootLLVMFunctions empty = {null,null,null,0,null};
+  *state = empty;
+}
+
+// Private overload spelling uses the canonical occurrence ID. It cannot
+// collide with a source identifier. It is deterministic within this unit,
+// not an externally supported mangling ABI.
+internal bool boot_llvm_function_name(BootName name, bool overloaded, usize occurrence, u8* scratch, usize capacity) {
+  if (name.bytes == null || name.length == 0 || scratch == null || capacity == 0 || name.length >= capacity) return false;
+  usize used = 0;
+  if (overloaded) {
+    if (capacity <= 10) return false;
+    u8[10] prefix = {36,111,118,101,114,108,111,97,100,36};
+    for (usize i = 0; i < 10; i++) { scratch[used] = prefix[i]; used++; }
+  }
+  if (name.length >= capacity - used) return false;
+  for (usize i = 0; i < name.length; i++) {
+    if (name.bytes[i] == 0 || name.bytes[i] == 36) return false;
+    scratch[used] = name.bytes[i]; used++;
+  }
+  if (overloaded) {
+    if (capacity - used <= 2 || occurrence == 0) return false;
+    scratch[used] = 36; used++;
+    usize first = used;
+    while (occurrence != 0) {
+      if (used >= capacity - 1) return false;
+      scratch[used] = (u8)(occurrence % 10) + (u8)48; used++;
+      occurrence = occurrence / 10;
+    }
+    for (usize i = 0; i < (used - first) / 2; i++) {
+      u8 saved = scratch[first + i];
+      scratch[first + i] = scratch[used - 1 - i];
+      scratch[used - 1 - i] = saved;
+    }
+  }
+  scratch[used] = 0;
+  return true;
+}
+
+// Naked functions require a special lowering/ABI path; do not silently
+// register them as ordinary definitions. Optimization attributes can be
+// handled when bodies are lowered.
+internal bool boot_llvm_function_supported(BootUnitState* unit, BootSignature* sig) {
+  BootFile* file = unit->graph.files + (sig->file - 1);
+  BootAstNode* fn = boot_ast_get(&file->ast,sig->node);
+  if (fn == null) return false;
+  usize child = fn->first_child;
+  while (child != 0) {
+    BootAstNode* node = boot_ast_get(&file->ast,child);
+    if (node == null) return false;
+    if (node->kind == BOOT_AST_ATTRIBUTE) {
+      BootTokenStream stream = {&file->tokens,node->anchor + 1};
+      u32 kind = boot_fn_attribute_kind(&stream,boot_stream_peek(&stream,0));
+      if (kind == BOOT_FN_ATTR_NAKED || kind == BOOT_FN_ATTR_CPU) return false;
+    }
+    child = node->next_sibling;
+  }
+  return true;
+}
+
+internal i32 boot_llvm_register_one(BootUnitState* unit, BootLLVMRecordState* records, BootLLVMFunction* slots, usize member_id, BootLLVMType* params, usize param_capacity, u8* name, usize name_capacity) {
+  BootOverloadEntry* member = unit->overloads.entries + (member_id - 1);
+  usize occurrence = member->occurrence;
+  BootSignature* sig = boot_sig_get(&unit->signatures,occurrence);
+  if (sig == null || sig->callback_type != 0 || occurrence > unit->declarations.count || boot_overload_canonical(&unit->overloads,occurrence) != occurrence || slots[occurrence - 1].value != null) return BOOT_LLVM_FUNCTION_STATE;
+  usize symbol = unit->declarations.entries[occurrence - 1].symbol;
+  BootSymbol* entry = boot_symbol_get(&unit->declarations.table,symbol);
+  if (entry == null || symbol > unit->overloads.symbol_count) return BOOT_LLVM_FUNCTION_STATE;
+  usize head = unit->overloads.heads[symbol - 1];
+  if (head == 0 || head > unit->overloads.count) return BOOT_LLVM_FUNCTION_STATE;
+  bool overloaded = unit->overloads.entries[head - 1].next != 0;
+  if (!boot_llvm_function_supported(unit,sig)) return BOOT_LLVM_FUNCTION_UNSUPPORTED;
+  if ((member->private_linkage || overloaded) && !sig->definition) return BOOT_LLVM_FUNCTION_UNSUPPORTED;
+  if (sig->count > param_capacity) return BOOT_LLVM_FUNCTION_SPACE;
+  if (!boot_llvm_function_name(entry->name,overloaded,occurrence,name,name_capacity)) return BOOT_LLVM_FUNCTION_NAME;
+  BootLLVMModule module = records->backend->module;
+  // LLVMAddFunction otherwise silently uniquifies a conflicting name.
+  if (LLVMGetNamedFunction(module,name) != null || LLVMGetNamedGlobal(module,name) != null) return BOOT_LLVM_FUNCTION_COLLISION;
+  BootLLVMType signature = boot_llvm_layout_signature(records,&unit->signatures,occurrence,params,param_capacity);
+  if (signature == null) return BOOT_LLVM_FUNCTION_TYPE;
+  BootLLVMValue value = LLVMAddFunction(module,name,signature);
+  if (value == null) return BOOT_LLVM_FUNCTION_STATE;
+  BootLLVMFunction fresh = {value,signature,sig->definition,member->private_linkage || overloaded,false};
+  slots[occurrence - 1] = fresh;
+  return BOOT_LLVM_FUNCTION_OK;
+}
+
+// Register all canonical functions before lowering any body. On failure,
+// delete only declarations created by this attempt and clear all slots.
+// LLVM-owned type cache entries can survive rollback, and are reusable.
+// Scratch arrays must be distinct from record scratch/cache and slots.
+bool boot_llvm_functions_build(BootLLVMFunctions* state, BootUnitState* unit, BootLLVMRecordState* records, BootLLVMFunction* slots, usize capacity, BootLLVMType* params, usize param_capacity, u8* name, usize name_capacity, BootLLVMFunctionError* error) {
+  if (error == null) return false;
+  error->status = BOOT_LLVM_FUNCTION_STATE;
+  error->occurrence = 0;
+  if (state == null || state->unit != null || unit == null || unit->owner == null || unit->active_function != null || records == null || records->resolved != &unit->resolution || records->layouts != &unit->layouts || !boot_llvm_ready(records->backend) || records->backend->target_data == null || records->scratch_used != 0 || slots == null || name == null || name_capacity == 0 || (param_capacity != 0 && params == null)) return false;
+  if (unit->overloads.entries == null || unit->overloads.canonical == null || unit->overloads.heads == null || unit->declarations.entries == null || unit->signatures.entries == null || unit->signatures.count != unit->declarations.count || unit->overloads.occurrence_count != unit->declarations.count || unit->overloads.count > unit->declarations.count) return false;
+  if (capacity < unit->declarations.count) {
+    error->status = BOOT_LLVM_FUNCTION_SPACE;
+    return false;
+  }
+  BootLLVMFunction empty = {null,null,false,false,false};
+  for (usize i = 0; i < unit->declarations.count; i++) slots[i] = empty;
+  for (usize i = 1; i <= unit->overloads.count; i++) {
+    i32 status = boot_llvm_register_one(unit,records,slots,i,params,param_capacity,name,name_capacity);
+    if (status != BOOT_LLVM_FUNCTION_OK) {
+      error->status = status;
+      error->occurrence = unit->overloads.entries[i - 1].occurrence;
+      for (usize j = 0; j < unit->declarations.count; j++) {
+        if (slots[j].value != null) LLVMDeleteFunction(slots[j].value);
+        slots[j] = empty;
+      }
+      return false;
+    }
+  }
+  BootLLVMFunctions fresh = {unit,records,slots,unit->declarations.count,null};
+  *state = fresh;
+  error->status = BOOT_LLVM_FUNCTION_OK;
+  return true;
+}
+
+// Prototypes and definitions resolve to the same LLVM handle. Callback type
+// declarations have no function symbol; indirect calls use their signature.
+BootLLVMFunction* boot_llvm_function_get(BootLLVMFunctions* state, usize occurrence) {
+  if (state == null || state->unit == null || state->unit->owner == null || state->slots == null || occurrence == 0 || occurrence > state->count || !boot_llvm_ready(state->records->backend)) return null;
+  usize canonical = boot_overload_canonical(&state->unit->overloads,occurrence);
+  if (canonical == 0 || canonical > state->count || state->slots[canonical - 1].value == null) return null;
+  return state->slots + (canonical - 1);
+}
+
+// Call only after a complete body has been emitted. Declarations stay
+// external until then because LLVM rejects bodyless internal functions.
+// A later module verifier still checks actual instructions/terminators.
+bool boot_llvm_function_finish(BootLLVMFunctions* state, usize occurrence) {
+  BootLLVMFunction* entry = boot_llvm_function_get(state,occurrence);
+  if (entry == null || !entry->definition || entry->finished || LLVMCountBasicBlocks(entry->value) == 0) return false;
+  if (entry->private_linkage) LLVMSetLinkage(entry->value,BOOT_LLVM_INTERNAL_LINKAGE);
+  entry->finished = true;
+  return true;
+}
+
+// Caller-owned slots are indexed by global symbol ID, not occurrence.
+// Register before emitting any body. On failure no new global is retained.
+// The scratch arena is borrowed only for the duration of this call.
+bool boot_llvm_globals_build(BootLLVMFunctions* state, BootLLVMValue* slots, usize capacity, u8* name, usize name_capacity, BootLLVMFunctionError* error) {
+  if (error == null) return false;
+  error->status = BOOT_LLVM_FUNCTION_STATE;
+  error->occurrence = 0;
+  if (state == null || state->unit == null || state->unit->owner == null || state->global_slots != null || slots == null || name == null || name_capacity == 0 || !boot_llvm_ready(state->records->backend)) return false;
+  BootUnitState* unit = state->unit;
+  BootArena* arena = unit->owner;
+  if (unit->active_function != null || arena->used != unit->end || unit->globals.count != unit->declarations.table.symbol_count) return false;
+  for (usize i = 0; i < state->count; i++) if (state->slots[i].finished) return false;
+  usize count = unit->globals.count;
+  if (capacity < count) { error->status = BOOT_LLVM_FUNCTION_SPACE; return false; }
+  for (usize i = 0; i < count; i++) slots[i] = null;
+  BootLLVMModule module = state->records->backend->module;
+  usize mark = arena->used;
+  usize types_mark = unit->resolution.types.count;
+  i32 status = BOOT_LLVM_FUNCTION_OK;
+  for (usize i = 0; i < count; i++) {
+    BootSymbol* symbol = boot_symbol_get(&unit->declarations.table,i + 1);
+    if (symbol->space != BOOT_NAME_VALUE || symbol->kind == BOOT_AST_FUNCTION || symbol->kind == BOOT_AST_CONST_DECL) continue;
+    error->occurrence = i + 1; // global symbol identity for this API
+    BootGlobalValue* info = unit->globals.entries + i;
+    if (symbol->kind != BOOT_AST_VAR_DECL || info->constant || info->state != BOOT_GLOBAL_READY || !boot_llvm_global_storage(unit,symbol)) { status = BOOT_LLVM_FUNCTION_UNSUPPORTED; break; }
+    if (!boot_llvm_function_name(symbol->name,false,0,name,name_capacity)) { status = BOOT_LLVM_FUNCTION_NAME; break; }
+    if (LLVMGetNamedFunction(module,name) != null || LLVMGetNamedGlobal(module,name) != null) { status = BOOT_LLVM_FUNCTION_COLLISION; break; }
+    BootLLVMType type_value = boot_llvm_layout_type(state->records,info->type_id);
+    BootLLVMValue initializer = boot_llvm_global_initializer(state->records,unit,symbol,info);
+    bool rewound = boot_arena_rewind(arena,mark);
+    boot_expr_type_rewind(&unit->resolution.types,types_mark);
+    if (!rewound || type_value == null || initializer == null || LLVMTypeOf(initializer) != type_value) { status = BOOT_LLVM_FUNCTION_TYPE; break; }
+    BootLLVMValue value = LLVMAddGlobal(module,type_value,name);
+    if (value == null) { status = BOOT_LLVM_FUNCTION_STATE; break; }
+    slots[i] = value;
+    LLVMSetLinkage(value,BOOT_LLVM_INTERNAL_LINKAGE);
+    LLVMSetInitializer(value,initializer);
+    u32 natural = LLVMABIAlignmentOfType(state->records->backend->target_data,type_value);
+    if (info->explicit_align > (usize)natural) LLVMSetAlignment(value,(u32)info->explicit_align);
+  }
+  if (status != BOOT_LLVM_FUNCTION_OK) {
+    for (usize i = 0; i < count; i++) {
+      if (slots[i] != null) LLVMDeleteGlobal(slots[i]);
+      slots[i] = null;
+    }
+    error->status = status;
+    return false;
+  }
+  state->global_slots = slots;
+  error->status = BOOT_LLVM_FUNCTION_OK;
+  error->occurrence = 0;
+  return true;
+}
+
+BootLLVMValue boot_llvm_global_get(BootLLVMFunctions* state, usize symbol) {
+  if (state == null || state->unit == null || state->unit->owner == null || state->global_slots == null || symbol == 0 || symbol > state->unit->globals.count || !boot_llvm_ready(state->records->backend)) return null;
+  return state->global_slots[symbol - 1];
+}
+
+// Declaration-only modules verify successfully in LLVM. The driver must
+// also require every source definition to have been lowered before output.
+bool boot_llvm_functions_complete(BootLLVMFunctions* state) {
+  if (state == null || state->unit == null || state->unit->owner == null || !boot_llvm_ready(state->records->backend)) return false;
+  for (usize i = 0; i < state->unit->globals.count; i++) {
+    BootSymbol* symbol = boot_symbol_get(&state->unit->declarations.table,i + 1);
+    if (symbol->space == BOOT_NAME_VALUE && symbol->kind != BOOT_AST_FUNCTION && symbol->kind != BOOT_AST_CONST_DECL && boot_llvm_global_get(state,i + 1) == null) return false;
+  }
+  for (usize i = 0; i < state->count; i++) {
+    BootLLVMFunction* entry = state->slots + i;
+    if (entry->value != null && entry->definition && !entry->finished) return false;
+  }
+  return true;
+}

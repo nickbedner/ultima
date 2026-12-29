@@ -1,0 +1,2 @@
+const i32 VALUE = 4;
+i32 work() { i32 VALUE = 0; const A = VALUE; return A; }

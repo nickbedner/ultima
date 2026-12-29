@@ -1,0 +1,4 @@
+struct OffsetRecord alias OffsetRecord { u32 value; };
+u64 bad() { return offset(OffsetRecord,missing); }
+
+i64 main() { return 0; }

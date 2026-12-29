@@ -6,8 +6,8 @@ f32 dot(vec3 a, vec3 b) @expression { a.x*b.x+a.y*b.y+a.z*b.z; }
 i32 choose(i32 n) { return n+1; }
 i32 choose(i64 n) { return 9; }
 i32 choose(i32 a, i32 b) { return a+b; }
-struct A alias A { i32 n; }
-struct B alias B { i32 n; }
+struct A alias A { i32 n; };
+struct B alias B { i32 n; };
 i32 val(A a) { return a.n; }
 i32 val(B b) { return b.n+1; }
 i32 widening(i64 a) { return 4; }

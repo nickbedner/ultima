@@ -67,7 +67,7 @@ integer bitwise and shift updates, and postfix `++`/`--` statements. Arbitrary a
 ## Temporary aggregate access
 
 ```ult
-struct Samples alias Samples { vec3 origin; i32[4] values; }
+struct Samples alias Samples { vec3 origin; i32[4] values; };
 Samples make() { Samples s = {vec3(1,2,3), {1,2,3,4}}; return s; }
 f32 y = make().origin.y;
 i32 value = make().values[2];
@@ -93,7 +93,7 @@ struct Chunk alias Chunk {
   u16[4096] blocks;
   u8[4096] lighting;
   u32 flags;
-}
+};
 Chunk chunk = {0, 0, 0};
 chunk.blocks[3] = 7;
 chunk.lighting[3]++;
@@ -175,7 +175,7 @@ struct vec3 alias vec3 {
   f32 total() @expression @nodiscard {
     x + y + z;
   }
-}
+};
 
 i64 main() {
   vec3 v = vec3.ONE;
@@ -185,7 +185,7 @@ i64 main() {
 ```
 
 Fields in a comma-separated declaration have the same complete type, including
-pointer depth. The semicolon after a struct definition is optional.
+pointer depth. A struct definition must end with a semicolon (`};`).
 `f32` and `f64` are aliases of the existing `r32` and `r64` types.
 
 A struct constant is an immutable, nominally typed aggregate value of the
@@ -218,7 +218,7 @@ struct Player alias Player {
   void move(f32 x, f32 y, f32 z) {
     position += vec3(x, y, z);
   }
-}
+};
 ```
 
 `player.move(vec3(1))` and `player.move(1.0, 2.0, 3.0)` select different
@@ -249,7 +249,7 @@ planned AoSoA. Ordinary struct and array layouts remain unchanged.
 struct Grid alias Grid {
   i32[2][3] cells;
   vec3[2][2] points;
-}
+};
 
 Grid g = {{{1,2,3},{4,5,6}}, vec3(0)};
 g.cells[1][2] += 5;
@@ -267,7 +267,7 @@ struct Player alias Player {
   f32 x, y;
   f32 speed;
   i32 health;
-}
+};
 
 Player player = {
   .health = 100,

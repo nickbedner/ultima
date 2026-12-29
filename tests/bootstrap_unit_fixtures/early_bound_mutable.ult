@@ -1,0 +1,2 @@
+global i32 N = 4;
+alias u32[N] Buffer;

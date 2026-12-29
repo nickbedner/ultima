@@ -1,0 +1,9 @@
+include "shared.hult";
+global i32 total = 0;
+i64 main() {
+  Item item = {3};
+  for (i32 i = 0; i < 2; i++) total += twice(item.value);
+  print("bootstrap compiled");
+  print(total);
+  return 0;
+}

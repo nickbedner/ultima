@@ -1,0 +1,2 @@
+const N = 0;
+global u32[N] values = 0;

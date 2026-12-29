@@ -1,7 +1,7 @@
 struct block alias block {
   u8 tag;
   simd f32[4] value;
-}
+};
 const N = size(simd f32[4]);
 const A = alignment(simd f32[4]);
 const O = offset(block, value);

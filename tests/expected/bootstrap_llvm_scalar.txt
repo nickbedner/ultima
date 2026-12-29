@@ -1,0 +1,1 @@
+bootstrap llvm scalar ok

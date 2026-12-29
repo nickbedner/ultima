@@ -22,7 +22,7 @@ mat4 fixture_mat4_columns(vec4 c0, vec4 c1, vec4 c2, vec4 c3) {
 global i32 calls = 0;
 mat2 make_a() { calls = calls * 10 + 1; return fixture_mat2_elements(1, 2, 3, 4); }
 mat2 make_b() { calls = calls * 10 + 2; return fixture_mat2_elements(5, 6, 7, 8); }
-struct Holder alias Holder { mat2 m; }
+struct Holder alias Holder { mat2 m; };
 i32 index_once() { calls = calls * 10 + 3; return 0; }
 mat2 mutate(mat2* p) { *p = matrix2_diagonal(99); return fixture_mat2_elements(5, 6, 7, 8); }
 bool verify_composition() {

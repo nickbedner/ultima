@@ -1,0 +1,5 @@
+u32 narrow_query() {
+  u8 value = 1;
+  return size(value);
+}
+i64 main() { return 0; }

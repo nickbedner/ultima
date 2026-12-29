@@ -1,5 +1,5 @@
 include "../../lib/thread.hult";
-struct node alias node { u32 value; node* next; }
+struct node alias node { u32 value; node* next; };
 global node* head = null;
 i32 worker(void* data) {
   node* n = (node*)data;

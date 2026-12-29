@@ -1,0 +1,2 @@
+struct P alias P { align(16) i32 x; };
+struct H alias H { view soa P[] value; };

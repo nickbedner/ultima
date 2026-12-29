@@ -1,0 +1,2 @@
+struct A alias A { B value; };
+struct B alias B { A[2] values; };

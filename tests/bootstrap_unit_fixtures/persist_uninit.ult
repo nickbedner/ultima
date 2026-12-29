@@ -1,0 +1,1 @@
+void work() { thread_local i32[2] data = uninitialized; }

@@ -1,0 +1,6 @@
+alias u32 Word;
+struct Node alias Node { Node* next; };
+union Choice alias Choice { u32 value; f32 decimal; };
+typedef Word EntityID;
+enum Mode : Word { OFF, ON }
+callback i32 Action(i32);

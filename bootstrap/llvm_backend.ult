@@ -1,0 +1,93 @@
+include "llvm_c.hult";
+
+// One noncopyable-by-contract owner. Initialize before first open; borrowed
+// types, values and blocks expire when their module/context is disposed.
+struct BootLLVMBackend alias BootLLVMBackend {
+  BootLLVMContext context;
+  BootLLVMModule module;
+  BootLLVMBuilder builder;
+  BootLLVMTargetData target_data;
+};
+
+void boot_llvm_init(BootLLVMBackend* backend) {
+  backend->context = null;
+  backend->module = null;
+  backend->builder = null;
+  backend->target_data = null;
+}
+
+bool boot_llvm_ready(BootLLVMBackend* backend) {
+  return backend != null && backend->context != null && backend->module != null && backend->builder != null;
+}
+
+// Dispose in reverse ownership order. Safe on a zeroed or partially opened
+// owner, and idempotent. Never copy the owner or dispose borrowed handles.
+void boot_llvm_close(BootLLVMBackend* backend) {
+  if (backend == null) return;
+  if (backend->builder != null) LLVMDisposeBuilder(backend->builder);
+  if (backend->module != null) LLVMDisposeModule(backend->module);
+  if (backend->target_data != null) LLVMDisposeTargetData(backend->target_data);
+  if (backend->context != null) LLVMContextDispose(backend->context);
+  boot_llvm_init(backend);
+}
+
+bool boot_llvm_open(BootLLVMBackend* backend, u8* name) {
+  if (backend == null || name == null || name[0] == 0) return false;
+  if (backend->context != null || backend->module != null || backend->builder != null || backend->target_data != null) return false;
+  backend->context = LLVMContextCreate();
+  if (backend->context == null) return false;
+  backend->module = LLVMModuleCreateWithNameInContext(name,backend->context);
+  if (backend->module == null) {
+    boot_llvm_close(backend);
+    return false;
+  }
+  backend->builder = LLVMCreateBuilderInContext(backend->context);
+  if (backend->builder == null) {
+    boot_llvm_close(backend);
+    return false;
+  }
+  return true;
+}
+
+// LLVM owns this allocation mechanism. The caller owns the returned message
+// and must release it with LLVMDisposeMessage, never an Ultima arena or free.
+void boot_llvm_message_close(u8** message) {
+  if (message == null || *message == null) return;
+  LLVMDisposeMessage(*message);
+  *message = null;
+}
+
+// Non-aborting verification. Optional output must point to a null slot;
+// failed verification transfers its diagnostic to that slot when supplied.
+// A successful verification never leaves a message behind.
+bool boot_llvm_verify(BootLLVMBackend* backend, u8** diagnostic) {
+  if (!boot_llvm_ready(backend)) return false;
+  if (diagnostic != null && *diagnostic != null) return false;
+  u8* message = null;
+  i32 result = LLVMVerifyModule(backend->module,BOOT_LLVM_RETURN_STATUS,&message);
+  if (result != 0 && diagnostic != null) {
+    *diagnostic = message;
+    return false;
+  }
+  boot_llvm_message_close(&message);
+  return result == 0;
+}
+
+// Only serialize a verified module. Result is LLVM-owned text transferred to
+// the caller, who releases it with boot_llvm_message_close. No target layout
+// or machine code is implied by this textual IR operation.
+u8* boot_llvm_verified_ir(BootLLVMBackend* backend, u8** diagnostic) {
+  if (!boot_llvm_verify(backend,diagnostic)) return null;
+  return LLVMPrintModuleToString(backend->module);
+}
+
+// Configure once before layout-sensitive lowering. LLVM may abort on a
+// malformed layout string; do not pass arbitrary source or user input here.
+bool boot_llvm_set_layout(BootLLVMBackend* backend, u8* layout) {
+  if (!boot_llvm_ready(backend) || backend->target_data != null || layout == null || layout[0] == 0) return false;
+  BootLLVMTargetData data = LLVMCreateTargetData(layout);
+  if (data == null) return false;
+  LLVMSetModuleDataLayout(backend->module,data);
+  backend->target_data = data;
+  return true;
+}

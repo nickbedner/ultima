@@ -1,0 +1,13 @@
+include "base.hult";
+const DOUBLE = BASE * 2;
+const u8 BYTE = 255;
+const FLAG = BYTE == 255;
+const i64 WIDE = (i64)DOUBLE;
+const BITS = (u8)255 + (u8)1;
+global i32 counter = DOUBLE;
+global bool enabled = FLAG;
+const DEFER = 1.5;
+const ALSO_DEFER = DEFER;
+global f32 floating = 1.0;
+global i32[4] arr = 0;
+i32 use_globals() { counter += BASE; return counter + DOUBLE; }

@@ -1,0 +1,383 @@
+include "collect.ult";
+include "semantic_types.ult";
+include "constant_scalar.ult";
+
+const i32 BOOT_RESOLVE_OK = 0;
+const i32 BOOT_RESOLVE_STATE = 1;
+const i32 BOOT_RESOLVE_SPACE = 2;
+const i32 BOOT_RESOLVE_UNKNOWN = 3;
+const i32 BOOT_RESOLVE_CYCLE = 4;
+const i32 BOOT_RESOLVE_DEPTH = 5;
+const i32 BOOT_RESOLVE_BASE = 6;
+const i32 BOOT_RESOLVE_DEFERRED = 7;
+const i32 BOOT_RESOLVE_TAG = 8;
+const usize BOOT_RESOLVE_MAX_DEPTH = 256;
+
+struct BootTypeBinding alias BootTypeBinding {
+  usize type_id;
+  usize underlying;
+  u8 state;
+};
+
+struct BootTypeResolution alias BootTypeResolution {
+  BootTypes types;
+  BootTypeBinding* bindings;
+  usize count;
+};
+
+struct BootResolveError alias BootResolveError {
+  i32 status;
+  usize file;
+  usize node;
+  usize token;
+};
+
+struct BootResolveWalk alias BootResolveWalk {
+  BootFiles* graph;
+  BootDeclarations* declarations;
+  BootTypeResolution* result;
+  BootResolveError* error;
+};
+
+usize boot_resolve_fail(BootResolveWalk* walk, i32 status, usize file, usize node, usize token) {
+  if (walk->error->status == BOOT_RESOLVE_OK) {
+    walk->error->status = status;
+    walk->error->file = file;
+    walk->error->node = node;
+    walk->error->token = token;
+  }
+  return 0;
+}
+
+usize boot_resolve_symbol(BootResolveWalk* walk, usize symbol, usize depth);
+
+// Bounds in file-scope declarations are resolved before global values and
+// physical layouts exist. Use the shared scalar operations, but restrict name
+// lookup to earlier declarations. Never guess a function-local binding.
+usize boot_resolve_bound_owner(BootResolveWalk* walk, usize file_id, usize id) {
+  BootAst* ast = &walk->graph->files[file_id - 1].ast;
+  for (usize depth = 0; id != 0 && depth < BOOT_RESOLVE_MAX_DEPTH; depth++) {
+    BootAstNode* n = boot_ast_get(ast, id);
+    if (n == null || n->kind == BOOT_AST_BLOCK || n->kind == BOOT_AST_METHOD || n->kind == BOOT_AST_OPERATOR) return 0;
+    for (usize i = 0; i < walk->declarations->count; i++) {
+      BootDeclEntry* entry = walk->declarations->entries + i;
+      if (entry->file == file_id && entry->node == id) {
+        // A local declaration never appears in the file-scope index.
+        return i + 1;
+      }
+    }
+    id = n->parent;
+  }
+  return 0;
+}
+
+bool boot_resolve_early_constant(BootResolveWalk* walk, usize file_id, usize owner, usize id, usize depth, usize* budget, bool execute, BootConstant* out) {
+  BootTypes* types = &walk->result->types;
+  BootFile* file = walk->graph->files + (file_id - 1);
+  BootAst* ast = &file->ast;
+  BootAstNode* n = boot_ast_get(ast, id);
+  if (n == null || n->anchor >= file->tokens.count) { boot_resolve_fail(walk, BOOT_RESOLVE_STATE, file_id, id, 0); return false; }
+  if (depth >= 128 || *budget == 0) { boot_resolve_fail(walk, BOOT_RESOLVE_DEPTH, file_id, id, n->anchor); return false; }
+  *budget = *budget - 1;
+  u32 token = file->tokens.tokens[n->anchor].kind;
+  BootExprTypeError error = {0,0};
+  BootConstant result = uninitialized;
+  bool ok = false;
+  if (n->kind == BOOT_AST_GROUP) return boot_resolve_early_constant(walk, file_id, owner, n->first_child, depth + 1, budget, execute, out);
+  if (n->kind == BOOT_AST_IDENT) {
+    usize symbol = boot_collect_lookup(walk->declarations, &file->tokens, n->anchor, BOOT_NAME_VALUE);
+    BootSymbol* source = boot_symbol_get(&walk->declarations->table, symbol);
+    if (source == null || source->kind != BOOT_AST_CONST_DECL) { boot_resolve_fail(walk, BOOT_RESOLVE_BASE, file_id, id, n->anchor); return false; }
+    usize occurrence = walk->declarations->groups[symbol - 1].first;
+    // Strictly decreasing occurrence IDs also prevent constant cycles.
+    if (occurrence == 0 || occurrence >= owner) { boot_resolve_fail(walk, BOOT_RESOLVE_BASE, file_id, id, n->anchor); return false; }
+    BootAst* source_ast = &walk->graph->files[source->file - 1].ast;
+    BootAstNode* decl = boot_ast_get(source_ast, source->node);
+    BootAstNode* first = boot_ast_get(source_ast, decl->first_child);
+    BootAstNode* init = boot_ast_get(source_ast, decl->last_child);
+    BootAstNode* parent = boot_ast_get(source_ast, decl->parent);
+    if (first == null || init == null || first == init) { boot_resolve_fail(walk, BOOT_RESOLVE_STATE, source->file, source->node, decl->anchor); return false; }
+    if (parent != null && (parent->kind == BOOT_AST_DECL_PREFIX || parent->kind == BOOT_AST_STORAGE)) { boot_resolve_fail(walk, BOOT_RESOLVE_DEFERRED, source->file, source->node, decl->anchor); return false; }
+    // A named constant is evaluated at its declaration, even when read on a
+    // short-circuited path. Its initializer must itself be valid.
+    if (!boot_resolve_early_constant(walk, source->file, occurrence, decl->last_child, depth + 1, budget, true, &result)) return false;
+    usize dest = result.value.type_id;
+    if (first->kind != BOOT_AST_IDENT) {
+      dest = 0;
+      if (first->kind == BOOT_AST_TYPE) dest = boot_sem_primitive(types, source_ast->buffer->tokens[first->anchor].kind);
+      // Alias-dependent types and destination-context arithmetic require the
+      // full dependency scheduler; do not speculate about their values.
+      if (dest == 0 || (dest != result.value.type_id && result.value.literal == BOOT_VALUE_TYPED && init->kind != BOOT_AST_IDENT)) { boot_resolve_fail(walk, BOOT_RESOLVE_DEFERRED, source->file, source->node, decl->anchor); return false; }
+    }
+    u32 width = boot_sem_integer_bits(types, dest);
+    if (width == 0 && dest != boot_sem_primitive(types, BOOT_TOK_BOOL)) { boot_resolve_fail(walk, BOOT_RESOLVE_DEFERRED, source->file, source->node, decl->anchor); return false; }
+    if (boot_expr_conversion(types, result.value, dest) != BOOT_EXPR_TYPE_OK) { boot_resolve_fail(walk, BOOT_RESOLVE_BASE, source->file, decl->last_child, init->anchor); return false; }
+    if (width != 0) result.bits = boot_const_convert(types, result, width);
+    BootExprValue named = {dest,BOOT_VALUE_TYPED,0,false};
+    result.value = named;
+    *out = result;
+    return true;
+  }
+  if (n->kind == BOOT_AST_LITERAL) ok = boot_const_literal(types, ast, id, &result, &error);
+  else if (n->kind == BOOT_AST_UNARY || n->kind == BOOT_AST_BINARY) {
+    if (n->kind == BOOT_AST_UNARY && token != BOOT_TOK_AT && token != BOOT_TOK_MINUS && token != BOOT_TOK_BANG && token != BOOT_TOK_TILDE) { boot_resolve_fail(walk, BOOT_RESOLVE_DEFERRED, file_id, id, n->anchor); return false; }
+    BootConstant a = uninitialized;
+    if (!boot_resolve_early_constant(walk, file_id, owner, n->first_child, depth + 1, budget, execute, &a)) return false;
+    if (n->kind == BOOT_AST_UNARY) ok = boot_const_unary(types, token, a, id, &result, &error);
+    else {
+      usize bool_id = boot_sem_primitive(types, BOOT_TOK_BOOL);
+      bool skip = a.value.type_id == bool_id && ((token == BOOT_TOK_AND_AND && a.bits == 0) || (token == BOOT_TOK_OR_OR && a.bits != 0));
+      BootConstant b = uninitialized;
+      if (!boot_resolve_early_constant(walk, file_id, owner, n->last_child, depth + 1, budget, execute && !skip, &b)) return false;
+      ok = boot_const_binary(types, token, a, b, id, n->last_child, execute, &result, &error);
+    }
+  } else { boot_resolve_fail(walk, BOOT_RESOLVE_DEFERRED, file_id, id, n->anchor); return false; }
+  if (!ok) {
+    i32 status = BOOT_RESOLVE_BASE;
+    if (error.status == BOOT_EXPR_TYPE_DEFERRED) status = BOOT_RESOLVE_DEFERRED;
+    else if (error.status == BOOT_EXPR_TYPE_STATE) status = BOOT_RESOLVE_STATE;
+    else if (error.status == BOOT_EXPR_TYPE_DEPTH) status = BOOT_RESOLVE_DEPTH;
+    BootAstNode* failed = boot_ast_get(ast, error.node);
+    usize anchor = n->anchor;
+    if (failed != null) anchor = failed->anchor;
+    boot_resolve_fail(walk, status, file_id, error.node, anchor);
+    return false;
+  }
+  *out = result;
+  return true;
+}
+
+// Resolve syntax nodes, preserving nominal identity and composing dimensions
+// inside-out. File-scope scalar expressions use the early evaluator.
+usize boot_resolve_node(BootResolveWalk* walk, usize file_id, usize node_id, usize depth) {
+  if (file_id == 0 || file_id > walk->graph->file_count) return boot_resolve_fail(walk, BOOT_RESOLVE_STATE, file_id, node_id, 0);
+  BootFile* file = walk->graph->files + (file_id - 1);
+  BootAstNode* node = boot_ast_get(&file->ast, node_id);
+  if (node == null) return boot_resolve_fail(walk, BOOT_RESOLVE_STATE, file_id, node_id, 0);
+  if (depth >= BOOT_RESOLVE_MAX_DEPTH) return boot_resolve_fail(walk, BOOT_RESOLVE_DEPTH, file_id, node_id, node->first);
+  BootTypes* types = &walk->result->types;
+  if (node->kind == BOOT_AST_TYPE) {
+    u32 token = file->tokens.tokens[node->anchor].kind;
+    usize id = boot_sem_primitive(types, token);
+    if (id != 0) return id;
+    usize anchor = node->anchor;
+    u32 space = BOOT_NAME_TYPE;
+    if (token == BOOT_TOK_STRUCT || token == BOOT_TOK_UNION) {
+      BootAstNode* name = boot_ast_get(&file->ast, node->first_child);
+      if (name == null) return boot_resolve_fail(walk, BOOT_RESOLVE_STATE, file_id, node_id, anchor);
+      anchor = name->anchor;
+      space = BOOT_NAME_TAG;
+    } else if (token != BOOT_TOK_IDENT) return boot_resolve_fail(walk, BOOT_RESOLVE_BASE, file_id, node_id, anchor);
+    usize symbol = boot_collect_lookup(walk->declarations, &file->tokens, anchor, space);
+    if (symbol == 0) return boot_resolve_fail(walk, BOOT_RESOLVE_UNKNOWN, file_id, node_id, anchor);
+    BootSymbol* entry = boot_symbol_get(&walk->declarations->table, symbol);
+    if ((token == BOOT_TOK_STRUCT && entry->kind != BOOT_AST_STRUCT_DEF) || (token == BOOT_TOK_UNION && entry->kind != BOOT_AST_UNION_DEF)) return boot_resolve_fail(walk, BOOT_RESOLVE_TAG, file_id, node_id, anchor);
+    if (walk->result->bindings[symbol - 1].state == 1) return boot_resolve_fail(walk, BOOT_RESOLVE_CYCLE, file_id, node_id, anchor);
+    return boot_resolve_symbol(walk, symbol, depth + 1);
+  }
+  if (node->kind >= BOOT_AST_VIEW && node->kind <= BOOT_AST_VIEW_COMPONENTS) {
+    u32 kind = BOOT_SEM_VIEW + (node->kind - BOOT_AST_VIEW);
+    usize element_node = node->first_child;
+    usize width = 0;
+    if (kind == BOOT_SEM_VIEW_AOSOA || kind == BOOT_SEM_VIEW_COMPONENTS) {
+      BootAstNode* block = boot_ast_get(&file->ast, element_node);
+      if (block == null || block->kind != BOOT_AST_LITERAL) return boot_resolve_fail(walk, BOOT_RESOLVE_STATE, file_id, node_id, node->anchor);
+      BootTokenStream stream = {&file->tokens,block->anchor};
+      u64 amount = 0;
+      if (!boot_type_extent_value(&stream, &amount) || amount > 64 || amount == 0 || (amount & (amount - 1)) != 0) return boot_resolve_fail(walk, BOOT_RESOLVE_BASE, file_id, node_id, block->anchor);
+      width = (usize)amount;
+      element_node = block->next_sibling;
+    }
+    BootAstNode* syntax = boot_ast_get(&file->ast, element_node);
+    if (syntax == null || syntax->next_sibling != 0) return boot_resolve_fail(walk, BOOT_RESOLVE_STATE, file_id, node_id, node->anchor);
+    usize element = boot_resolve_node(walk, file_id, element_node, depth + 1);
+    if (element == 0) return 0;
+    if (!boot_sem_valid_view(types, kind, element, width)) return boot_resolve_fail(walk, BOOT_RESOLVE_BASE, file_id, node_id, node->anchor);
+    usize id = boot_sem_view(types, kind, element, width);
+    if (id == 0) return boot_resolve_fail(walk, BOOT_RESOLVE_SPACE, file_id, node_id, node->anchor);
+    return id;
+  }
+  if (node->kind == BOOT_AST_TYPE_SIMD || node->kind == BOOT_AST_TYPE_MASK) {
+    bool vector = node->kind == BOOT_AST_TYPE_SIMD;
+    usize lane_node = node->first_child;
+    usize scalar = 0;
+    if (vector) {
+      scalar = boot_resolve_node(walk, file_id, lane_node, depth + 1);
+      if (scalar == 0) return 0;
+      lane_node = boot_ast_get(&file->ast, lane_node)->next_sibling;
+    }
+    BootAstNode* lane = boot_ast_get(&file->ast, lane_node);
+    if (lane == null || lane->kind != BOOT_AST_LITERAL || lane->next_sibling != 0) return boot_resolve_fail(walk, BOOT_RESOLVE_STATE, file_id, node_id, node->anchor);
+    BootTokenStream stream = {&file->tokens,lane->anchor};
+    u64 count = 0;
+    if (!boot_type_extent_value(&stream, &count) || count > 64 || !boot_sem_valid_lanes((usize)count)) return boot_resolve_fail(walk, BOOT_RESOLVE_BASE, file_id, node_id, lane->anchor);
+    usize result = 0;
+    if (vector) {
+      if (!boot_sem_valid_simd(types, scalar, (usize)count)) return boot_resolve_fail(walk, BOOT_RESOLVE_BASE, file_id, node_id, node->anchor);
+      result = boot_sem_simd(types, scalar, (usize)count);
+    } else result = boot_sem_mask(types, (usize)count);
+    if (result == 0) return boot_resolve_fail(walk, BOOT_RESOLVE_SPACE, file_id, node_id, node->anchor);
+    return result;
+  }
+  if (node->kind != BOOT_AST_TYPE_POINTER && node->kind != BOOT_AST_TYPE_ARRAY) return boot_resolve_fail(walk, BOOT_RESOLVE_DEFERRED, file_id, node_id, node->first);
+  usize element = boot_resolve_node(walk, file_id, node->first_child, depth + 1);
+  if (element == 0) return 0;
+  if (node->kind == BOOT_AST_TYPE_POINTER) {
+    usize pointer = boot_sem_pointer(types, element);
+    if (pointer == 0) return boot_resolve_fail(walk, BOOT_RESOLVE_SPACE, file_id, node_id, node->anchor);
+    return pointer;
+  }
+  usize[3] extents = 0;
+  usize count = 0;
+  usize dim = boot_ast_get(&file->ast, node->first_child)->next_sibling;
+  while (dim != 0) {
+    BootAstNode* dimension = boot_ast_get(&file->ast, dim);
+    BootAstNode* bound = boot_ast_get(&file->ast, dimension->first_child);
+    if (count == 3 || dimension->kind != BOOT_AST_TYPE_DIMENSION) return boot_resolve_fail(walk, BOOT_RESOLVE_STATE, file_id, dim, dimension->first);
+    if (bound == null) return boot_resolve_fail(walk, BOOT_RESOLVE_DEFERRED, file_id, dim, dimension->first);
+    u64 extent = 0;
+    if (bound->kind == BOOT_AST_LITERAL && file->tokens.tokens[bound->anchor].kind == BOOT_TOK_INT) {
+      BootTokenStream stream = {&file->tokens,bound->anchor};
+      if (!boot_type_extent_value(&stream, &extent) || extent > (u64)(~((usize)0)) || (types->pointer_bits == 32 && extent > 4294967295)) return boot_resolve_fail(walk, BOOT_RESOLVE_BASE, file_id, dim, bound->anchor);
+    } else {
+      usize owner = boot_resolve_bound_owner(walk, file_id, node_id);
+      if (owner == 0) return boot_resolve_fail(walk, BOOT_RESOLVE_DEFERRED, file_id, dim, dimension->first);
+      usize budget = 4096;
+      BootConstant value = uninitialized;
+      if (!boot_resolve_early_constant(walk, file_id, owner, dimension->first_child, 0, &budget, true, &value)) return 0;
+      if (!boot_const_array_extent(types, value)) return boot_resolve_fail(walk, BOOT_RESOLVE_BASE, file_id, dim, bound->anchor);
+      extent = value.bits;
+    }
+    extents[count] = (usize)extent;
+    count++;
+    dim = dimension->next_sibling;
+  }
+  if (count == 0) return boot_resolve_fail(walk, BOOT_RESOLVE_STATE, file_id, node_id, node->first);
+  if (element == boot_sem_primitive(types, BOOT_TOK_VOID)) return boot_resolve_fail(walk, BOOT_RESOLVE_BASE, file_id, node_id, node->first);
+  while (count != 0) {
+    count--;
+    element = boot_sem_array(types, element, extents[count]);
+    if (element == 0) return boot_resolve_fail(walk, BOOT_RESOLVE_SPACE, file_id, node_id, node->first);
+  }
+  return element;
+}
+
+// Resolve a declaration once. A record's fields are not traversed here:
+// self-referential pointers are legal; by-value layout cycles are a later pass.
+usize boot_resolve_symbol(BootResolveWalk* walk, usize symbol, usize depth) {
+  BootSymbol* entry = boot_symbol_get(&walk->declarations->table, symbol);
+  if (entry == null || symbol > walk->result->count || entry->file == 0 || entry->file > walk->graph->file_count) return boot_resolve_fail(walk, BOOT_RESOLVE_STATE, 0, 0, 0);
+  BootTypeBinding* binding = walk->result->bindings + (symbol - 1);
+  BootFile* file = walk->graph->files + (entry->file - 1);
+  BootAstNode* node = boot_ast_get(&file->ast, entry->node);
+  if (node == null) return boot_resolve_fail(walk, BOOT_RESOLVE_STATE, entry->file, entry->node, 0);
+  if (binding->state == 2) return binding->type_id;
+  if (binding->state == 1) return boot_resolve_fail(walk, BOOT_RESOLVE_CYCLE, entry->file, entry->node, node->anchor);
+  if (depth >= BOOT_RESOLVE_MAX_DEPTH) return boot_resolve_fail(walk, BOOT_RESOLVE_DEPTH, entry->file, entry->node, node->anchor);
+  binding->state = 1;
+  u32 kind = node->kind;
+  u32 nominal = 0;
+  usize underlying = 0;
+  usize id = 0;
+  if (kind == BOOT_AST_STRUCT_DEF) nominal = BOOT_SEM_STRUCT;
+  else if (kind == BOOT_AST_UNION_DEF) nominal = BOOT_SEM_UNION;
+  else if (kind == BOOT_AST_CALLBACK_DEF) nominal = BOOT_SEM_CALLBACK;
+  else if (kind == BOOT_AST_ALIAS_DEF || kind == BOOT_AST_DISTINCT_DEF || kind == BOOT_AST_ENUM_DEF) {
+    usize base = node->first_child;
+    if (kind == BOOT_AST_ENUM_DEF) base = boot_ast_get(&file->ast, base)->next_sibling;
+    underlying = boot_resolve_node(walk, entry->file, base, depth + 1);
+    if (underlying == 0) return 0;
+    if (kind == BOOT_AST_ALIAS_DEF) id = underlying;
+    else {
+      if (boot_sem_integer_bits(&walk->result->types, underlying) == 0) return boot_resolve_fail(walk, BOOT_RESOLVE_BASE, entry->file, entry->node, node->anchor);
+      if (kind == BOOT_AST_DISTINCT_DEF) nominal = BOOT_SEM_DISTINCT;
+      else nominal = BOOT_SEM_ENUM;
+    }
+  } else return boot_resolve_fail(walk, BOOT_RESOLVE_STATE, entry->file, entry->node, node->anchor);
+  if (nominal != 0) id = boot_sem_nominal(&walk->result->types, nominal, entry->file, entry->node);
+  if (id == 0) return boot_resolve_fail(walk, BOOT_RESOLVE_SPACE, entry->file, entry->node, node->anchor);
+  binding->type_id = id;
+  binding->underlying = underlying;
+  binding->state = 2;
+  return id;
+}
+
+// Build a fresh resolution from a complete declaration index. Do not publish
+// partial bindings or type keys on failure. Source/index lifetimes are borrowed.
+bool boot_resolve_build(BootArena* arena, BootFiles* graph, BootDeclarations* declarations, usize capacity, usize buckets, u32 pointer_bits, BootTypeResolution* out, BootResolveError* error) {
+  if (error == null) return false;
+  BootResolveError clean = {BOOT_RESOLVE_OK,0,0,0};
+  *error = clean;
+  if (arena == null || graph == null || declarations == null || out == null || out->bindings != null || out->types.entries != null || out->types.buckets != null || graph->files == null || declarations->table.symbols == null || declarations->table.symbol_count > declarations->table.symbol_capacity || (pointer_bits != 32 && pointer_bits != 64)) {
+    error->status = BOOT_RESOLVE_STATE;
+    return false;
+  }
+  if (declarations->deferred != 0 || graph->deferred != 0) {
+    error->status = BOOT_RESOLVE_DEFERRED;
+    return false;
+  }
+  usize count = declarations->table.symbol_count;
+  usize slots = count;
+  if (slots == 0) slots = 1;
+  if (slots > (~((usize)0)) / (usize)size(BootTypeBinding)) {
+    error->status = BOOT_RESOLVE_SPACE;
+    return false;
+  }
+  usize mark = boot_arena_mark(arena);
+  BootTypeResolution result = {{null,null,0,0,0,0},null,count};
+  if (!boot_sem_types_init(&result.types, arena, capacity, buckets, pointer_bits)) {
+    error->status = BOOT_RESOLVE_SPACE;
+    return false;
+  }
+  result.bindings = (BootTypeBinding*)boot_arena_push(arena, slots * (usize)size(BootTypeBinding), (usize)alignment(BootTypeBinding));
+  if (result.bindings == null) {
+    error->status = BOOT_RESOLVE_SPACE;
+    boot_arena_rewind(arena, mark);
+    return false;
+  }
+  BootTypeBinding empty = {0,0,0};
+  for (usize i = 0; i < count; i++) result.bindings[i] = empty;
+  BootResolveWalk walk = {graph,declarations,&result,error};
+  for (usize i = 0; i < count; i++) {
+    BootSymbol* symbol = declarations->table.symbols + i;
+    if (symbol->space == BOOT_NAME_TYPE || symbol->space == BOOT_NAME_TAG) {
+      if (boot_resolve_symbol(&walk, i + 1, 0) == 0) {
+        boot_arena_rewind(arena, mark);
+        return false;
+      }
+    }
+  }
+  *out = result;
+  return true;
+}
+
+usize boot_resolved_type(BootTypeResolution* result, usize symbol) {
+  if (result == null || result->bindings == null || symbol == 0 || symbol > result->count) return 0;
+  return result->bindings[symbol - 1].type_id;
+}
+
+// Resolve additional syntax against a successfully built, immutable index.
+// Newly interned keys can be rolled back in reverse insertion order because
+// each bucket is a stack. Existing IDs and name bindings remain unchanged.
+usize boot_resolve_type_node(BootFiles* graph, BootDeclarations* declarations, BootTypeResolution* result, usize file, usize node, BootResolveError* error) {
+  if (error == null) return 0;
+  BootResolveError clean = {BOOT_RESOLVE_OK,0,0,0};
+  *error = clean;
+  if (graph == null || declarations == null || result == null || result->bindings == null || result->types.entries == null || result->count != declarations->table.symbol_count || graph->deferred != 0 || declarations->deferred != 0) {
+    error->status = BOOT_RESOLVE_STATE;
+    return 0;
+  }
+  usize mark = result->types.count;
+  BootResolveWalk walk = {graph,declarations,result,error};
+  usize id = boot_resolve_node(&walk, file, node, 0);
+  if (id == 0) {
+    BootTypes* types = &result->types;
+    while (types->count > mark) {
+      BootSemanticType* last = types->entries + (types->count - 1);
+      usize bucket = (usize)(boot_type_key_hash(last->key) % (u64)types->bucket_count);
+      types->buckets[bucket] = last->next;
+      types->count--;
+    }
+  }
+  return id;
+}

@@ -1,7 +1,7 @@
 // Source math aliases and explicit SIMD names have the same type and ABI.
 include "../../lib/vector_aliases.hult";
 vec3 add(vec3 a, simd f32[3] b) @noinline { return a+b; }
-struct Holder alias Holder { vec3 position; }
+struct Holder alias Holder { vec3 position; };
 const vec3 A={1.0,2.0,3.0};
 const vec3 B=add(A,A);
 i64 main() {

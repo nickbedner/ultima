@@ -1,0 +1,2 @@
+alias bool Boolean;
+alias simd Boolean[4] Bad;

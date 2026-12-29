@@ -1,0 +1,178 @@
+// Minimal direct LLVM C ABI for the bootstrap backend. Opaque handles are
+// pointer aliases, not Ultima-owned allocations. Names/paths are NUL-terminated.
+// C unsigned, LLVMBool and unsigned long long are u32, i32 and u64 respectively.
+// Keep this surface small; add API calls as lowering needs them.
+alias void* BootLLVMContext;
+alias void* BootLLVMModule;
+alias void* BootLLVMBuilder;
+alias void* BootLLVMType;
+alias void* BootLLVMValue;
+alias void* BootLLVMBlock;
+
+const i32 BOOT_LLVM_RETURN_STATUS = 2; // LLVMReturnStatusAction
+
+extern BootLLVMContext LLVMContextCreate();
+extern void LLVMContextDispose(BootLLVMContext context);
+extern BootLLVMModule LLVMModuleCreateWithNameInContext(u8* name, BootLLVMContext context);
+extern void LLVMDisposeModule(BootLLVMModule module);
+extern BootLLVMBuilder LLVMCreateBuilderInContext(BootLLVMContext context);
+extern void LLVMDisposeBuilder(BootLLVMBuilder builder);
+
+extern BootLLVMType LLVMVoidTypeInContext(BootLLVMContext context);
+extern BootLLVMType LLVMIntTypeInContext(BootLLVMContext context, u32 bits);
+extern BootLLVMType LLVMFloatTypeInContext(BootLLVMContext context);
+extern BootLLVMType LLVMDoubleTypeInContext(BootLLVMContext context);
+extern BootLLVMType LLVMPointerTypeInContext(BootLLVMContext context, u32 address_space);
+extern BootLLVMType LLVMArrayType2(BootLLVMType element, u64 count);
+extern BootLLVMType LLVMVectorType(BootLLVMType element, u32 count);
+extern BootLLVMType LLVMFunctionType(BootLLVMType result, BootLLVMType* params, u32 count, i32 variadic);
+extern BootLLVMValue LLVMAddFunction(BootLLVMModule module, u8* name, BootLLVMType signature);
+extern BootLLVMValue LLVMGetNamedFunction(BootLLVMModule module, u8* name);
+extern BootLLVMValue LLVMGetParam(BootLLVMValue function, u32 index);
+extern BootLLVMType LLVMTypeOf(BootLLVMValue value);
+extern BootLLVMBlock LLVMAppendBasicBlockInContext(BootLLVMContext context, BootLLVMValue function, u8* name);
+extern void LLVMPositionBuilderAtEnd(BootLLVMBuilder builder, BootLLVMBlock block);
+extern BootLLVMBlock LLVMGetInsertBlock(BootLLVMBuilder builder);
+extern void LLVMClearInsertionPosition(BootLLVMBuilder builder);
+extern BootLLVMValue LLVMConstInt(BootLLVMType type, u64 value, i32 sign_extend);
+extern BootLLVMValue LLVMBuildAdd(BootLLVMBuilder builder, BootLLVMValue left, BootLLVMValue right, u8* name);
+extern BootLLVMValue LLVMBuildRet(BootLLVMBuilder builder, BootLLVMValue value);
+extern BootLLVMValue LLVMBuildRetVoid(BootLLVMBuilder builder);
+
+extern i32 LLVMVerifyModule(BootLLVMModule module, i32 action, u8** message);
+extern u8* LLVMPrintModuleToString(BootLLVMModule module);
+extern void LLVMDisposeMessage(u8* message);
+
+// Target data and identified struct construction. Data-layout strings must
+// come from a trusted LLVM target or a known valid test model.
+alias void* BootLLVMTargetData;
+extern BootLLVMTargetData LLVMCreateTargetData(u8* layout);
+extern void LLVMDisposeTargetData(BootLLVMTargetData data);
+extern void LLVMSetModuleDataLayout(BootLLVMModule module, BootLLVMTargetData data);
+extern u32 LLVMPointerSize(BootLLVMTargetData data);
+extern u64 LLVMABISizeOfType(BootLLVMTargetData data, BootLLVMType type);
+extern u32 LLVMABIAlignmentOfType(BootLLVMTargetData data, BootLLVMType type);
+extern u64 LLVMOffsetOfElement(BootLLVMTargetData data, BootLLVMType type, u32 index);
+extern BootLLVMType LLVMStructCreateNamed(BootLLVMContext context, u8* name);
+extern void LLVMStructSetBody(BootLLVMType record, BootLLVMType* fields, u32 count, i32 packed);
+
+// Function registry. LLVMInternalLinkage is 8 in the LLVM C ABI.
+const i32 BOOT_LLVM_INTERNAL_LINKAGE = 8;
+extern BootLLVMValue LLVMGetNamedGlobal(BootLLVMModule module, u8* name);
+extern void LLVMDeleteFunction(BootLLVMValue function);
+extern void LLVMSetLinkage(BootLLVMValue value, i32 linkage);
+extern i32 LLVMGetLinkage(BootLLVMValue value);
+extern u32 LLVMCountBasicBlocks(BootLLVMValue function);
+
+// Scalar instruction lowering and single-block transaction cleanup.
+extern BootLLVMValue LLVMBuildSub(BootLLVMBuilder builder, BootLLVMValue left, BootLLVMValue right, u8* name);
+extern BootLLVMValue LLVMBuildMul(BootLLVMBuilder builder, BootLLVMValue left, BootLLVMValue right, u8* name);
+extern BootLLVMValue LLVMBuildSExt(BootLLVMBuilder builder, BootLLVMValue value, BootLLVMType dest, u8* name);
+extern BootLLVMValue LLVMBuildZExt(BootLLVMBuilder builder, BootLLVMValue value, BootLLVMType dest, u8* name);
+extern void LLVMDeleteBasicBlock(BootLLVMBlock block);
+extern i32 LLVMVerifyFunction(BootLLVMValue function, i32 action);
+
+// Scalar stack storage (opaque pointer load uses an explicit value type).
+extern BootLLVMValue LLVMBuildAlloca(BootLLVMBuilder builder, BootLLVMType type_value, u8* name);
+extern BootLLVMValue LLVMBuildLoad2(BootLLVMBuilder builder, BootLLVMType type_value, BootLLVMValue address, u8* name);
+extern BootLLVMValue LLVMBuildStore(BootLLVMBuilder builder, BootLLVMValue value, BootLLVMValue address);
+
+// Integer predicates (LLVMIntPredicate C ABI).
+const i32 BOOT_LLVM_INT_EQ = 32;
+const i32 BOOT_LLVM_INT_NE = 33;
+const i32 BOOT_LLVM_INT_UGT = 34;
+const i32 BOOT_LLVM_INT_UGE = 35;
+const i32 BOOT_LLVM_INT_ULT = 36;
+const i32 BOOT_LLVM_INT_ULE = 37;
+const i32 BOOT_LLVM_INT_SGT = 38;
+const i32 BOOT_LLVM_INT_SGE = 39;
+const i32 BOOT_LLVM_INT_SLT = 40;
+const i32 BOOT_LLVM_INT_SLE = 41;
+extern BootLLVMValue LLVMBuildICmp(BootLLVMBuilder builder, i32 predicate, BootLLVMValue left, BootLLVMValue right, u8* name);
+extern BootLLVMValue LLVMBuildAnd(BootLLVMBuilder builder, BootLLVMValue left, BootLLVMValue right, u8* name);
+extern BootLLVMValue LLVMBuildOr(BootLLVMBuilder builder, BootLLVMValue left, BootLLVMValue right, u8* name);
+extern BootLLVMValue LLVMBuildXor(BootLLVMBuilder builder, BootLLVMValue left, BootLLVMValue right, u8* name);
+extern BootLLVMValue LLVMBuildNot(BootLLVMBuilder builder, BootLLVMValue value, u8* name);
+extern BootLLVMValue LLVMBuildNeg(BootLLVMBuilder builder, BootLLVMValue value, u8* name);
+extern BootLLVMValue LLVMBuildShl(BootLLVMBuilder builder, BootLLVMValue left, BootLLVMValue right, u8* name);
+extern BootLLVMValue LLVMBuildAShr(BootLLVMBuilder builder, BootLLVMValue left, BootLLVMValue right, u8* name);
+extern BootLLVMValue LLVMBuildLShr(BootLLVMBuilder builder, BootLLVMValue left, BootLLVMValue right, u8* name);
+
+// Multi-block control flow and whole-body rollback. Use references are
+// borrowed LLVM handles and are only inspected for nullness here.
+alias void* BootLLVMUse;
+extern BootLLVMValue LLVMBuildBr(BootLLVMBuilder builder, BootLLVMBlock dest);
+extern BootLLVMValue LLVMBuildCondBr(BootLLVMBuilder builder, BootLLVMValue condition, BootLLVMBlock yes_block, BootLLVMBlock no_block);
+extern BootLLVMBlock LLVMGetFirstBasicBlock(BootLLVMValue function);
+extern BootLLVMBlock LLVMGetNextBasicBlock(BootLLVMBlock block);
+extern BootLLVMValue LLVMGetFirstInstruction(BootLLVMBlock block);
+extern BootLLVMValue LLVMGetNextInstruction(BootLLVMValue instruction);
+extern BootLLVMUse LLVMGetFirstUse(BootLLVMValue value);
+extern BootLLVMValue LLVMGetUndef(BootLLVMType type_value);
+extern void LLVMReplaceAllUsesWith(BootLLVMValue old_value, BootLLVMValue new_value);
+extern void LLVMInstructionEraseFromParent(BootLLVMValue instruction);
+
+// Entry-block stack storage and regression inspection.
+extern void LLVMPositionBuilderBefore(BootLLVMBuilder builder, BootLLVMValue instruction);
+extern BootLLVMValue LLVMIsAAllocaInst(BootLLVMValue value);
+
+// Short-circuit expressions and guarded scalar arithmetic.
+extern BootLLVMValue LLVMBuildPhi(BootLLVMBuilder builder, BootLLVMType type_value, u8* name);
+extern void LLVMAddIncoming(BootLLVMValue phi, BootLLVMValue* values, BootLLVMBlock* blocks, u32 count);
+extern BootLLVMValue LLVMBuildSDiv(BootLLVMBuilder builder, BootLLVMValue left, BootLLVMValue right, u8* name);
+extern BootLLVMValue LLVMBuildUDiv(BootLLVMBuilder builder, BootLLVMValue left, BootLLVMValue right, u8* name);
+extern BootLLVMValue LLVMBuildSRem(BootLLVMBuilder builder, BootLLVMValue left, BootLLVMValue right, u8* name);
+extern BootLLVMValue LLVMBuildURem(BootLLVMBuilder builder, BootLLVMValue left, BootLLVMValue right, u8* name);
+extern BootLLVMValue LLVMBuildTrunc(BootLLVMBuilder builder, BootLLVMValue value, BootLLVMType dest, u8* name);
+extern BootLLVMValue LLVMBuildSelect(BootLLVMBuilder builder, BootLLVMValue condition, BootLLVMValue yes_value, BootLLVMValue no_value, u8* name);
+extern BootLLVMValue LLVMBuildCall2(BootLLVMBuilder builder, BootLLVMType signature, BootLLVMValue callee, BootLLVMValue* args, u32 count, u8* name);
+extern BootLLVMValue LLVMBuildUnreachable(BootLLVMBuilder builder);
+extern BootLLVMType LLVMGlobalGetValueType(BootLLVMValue value);
+
+// Opaque pointer values and explicit address conversions.
+extern BootLLVMValue LLVMConstNull(BootLLVMType type_value);
+extern BootLLVMValue LLVMBuildPtrToInt(BootLLVMBuilder builder, BootLLVMValue value, BootLLVMType dest, u8* name);
+extern BootLLVMValue LLVMBuildIntToPtr(BootLLVMBuilder builder, BootLLVMValue value, BootLLVMType dest, u8* name);
+
+// Raw pointer offsets, with explicit element type and no inbounds promise.
+extern BootLLVMValue LLVMBuildGEP2(BootLLVMBuilder builder, BootLLVMType element, BootLLVMValue base, BootLLVMValue* indices, u32 count, u8* name);
+
+// Overlap-safe fixed storage copies. Alignment 1 makes no stronger promise.
+extern BootLLVMValue LLVMBuildMemMove(BootLLVMBuilder builder, BootLLVMValue dest, u32 dest_align, BootLLVMValue source, u32 source_align, BootLLVMValue bytes);
+
+// Static storage. Constants and their operands are LLVM context-owned.
+extern BootLLVMValue LLVMAddGlobal(BootLLVMModule module, BootLLVMType type_value, u8* name);
+extern void LLVMDeleteGlobal(BootLLVMValue value);
+extern void LLVMSetInitializer(BootLLVMValue global_value, BootLLVMValue initializer);
+extern BootLLVMValue LLVMGetInitializer(BootLLVMValue global_value);
+extern void LLVMSetAlignment(BootLLVMValue value, u32 bytes);
+extern u32 LLVMGetAlignment(BootLLVMValue value);
+extern BootLLVMValue LLVMConstArray2(BootLLVMType element, BootLLVMValue* values, u64 count);
+extern BootLLVMValue LLVMConstNamedStruct(BootLLVMType record, BootLLVMValue* values, u32 count);
+extern u32 LLVMCountStructElementTypes(BootLLVMType record);
+extern BootLLVMType LLVMStructGetTypeAtIndex(BootLLVMType record, u32 index);
+extern i32 LLVMIsNull(BootLLVMValue value);
+
+// Module-owned literal bytes and rollback of newly appended globals.
+const i32 BOOT_LLVM_PRIVATE_LINKAGE = 9;
+extern BootLLVMValue LLVMConstStringInContext(BootLLVMContext context, u8* bytes, u32 length, i32 no_terminator);
+extern void LLVMSetGlobalConstant(BootLLVMValue value, i32 constant_value);
+extern BootLLVMValue LLVMGetFirstGlobal(BootLLVMModule module);
+extern BootLLVMValue LLVMGetLastGlobal(BootLLVMModule module);
+extern BootLLVMValue LLVMGetNextGlobal(BootLLVMValue value);
+
+// Native target and object emission. LLVM owns the machine and output buffer.
+alias void* BootLLVMTarget;
+alias void* BootLLVMTargetMachine;
+alias void* BootLLVMMemoryBuffer;
+extern u8* LLVMGetDefaultTargetTriple();
+extern i32 LLVMGetTargetFromTriple(u8* triple, BootLLVMTarget* target, u8** diagnostic);
+extern BootLLVMTargetMachine LLVMCreateTargetMachine(BootLLVMTarget target, u8* triple, u8* cpu, u8* features, i32 level, i32 reloc, i32 model);
+extern void LLVMDisposeTargetMachine(BootLLVMTargetMachine machine);
+extern BootLLVMTargetData LLVMCreateTargetDataLayout(BootLLVMTargetMachine machine);
+extern void LLVMSetTarget(BootLLVMModule module, u8* triple);
+extern i32 LLVMByteOrder(BootLLVMTargetData data);
+extern i32 LLVMTargetMachineEmitToMemoryBuffer(BootLLVMTargetMachine machine, BootLLVMModule module, i32 file_type, u8** diagnostic, BootLLVMMemoryBuffer* buffer);
+extern u8* LLVMGetBufferStart(BootLLVMMemoryBuffer buffer);
+extern usize LLVMGetBufferSize(BootLLVMMemoryBuffer buffer);
+extern void LLVMDisposeMemoryBuffer(BootLLVMMemoryBuffer buffer);

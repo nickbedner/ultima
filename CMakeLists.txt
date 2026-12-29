@@ -217,6 +217,7 @@ if(BUILD_TESTING)
         include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/TestOptimization.cmake")
         include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/TestCompilerUtilities.cmake")
         include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/TestBuildAndDebug.cmake")
+        include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/TestBootstrap.cmake")
         include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/TestTargets.cmake")
         # Compile databases are supported by Ninja and Makefile generators.
         if(Python3_Interpreter_FOUND AND CMAKE_EXPORT_COMPILE_COMMANDS

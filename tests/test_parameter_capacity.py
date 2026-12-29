@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory(prefix='ultima-params-') as directory:
         n = 96
         text = f'''struct Record alias Record {{ u32 value;
           u32 sum({params(n)}) @expression {{ value + a0 + a{n-1}; }}
-        }}
+        }};
         i64 main() {{ Record r = {{42}}; Record* p = &r; print(r.sum({args(n)})); print(p->sum({args(n)})); return 0; }}'''
         invoke(text, '137\n137')
     elif case == 'callbacks':
@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory(prefix='ultima-params-') as directory:
         invoke(definition(96, 'shuffle') + f'i64 main() {{ print(shuffle({args(96)})); return 0; }}', '143')
     elif case == 'mixed':
         n = 40
-        text = f'''struct Pair alias Pair {{ u32 x, y; }}
+        text = f'''struct Pair alias Pair {{ u32 x, y; }};
           u32 mixed({params(n)}, Pair p, u32* ptr, u32[2] a, f32 v) {{ return a39 + p.x + p.y + *ptr + a[1] + (u32)v; }}
           i64 main() {{ Pair p = {{1, 2}}; u32 x = 3; u32[2] a = {{0, 4}};
             print(mixed({args(n)}, p, &x, a, 5.0)); return 0; }}'''

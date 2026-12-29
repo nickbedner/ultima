@@ -97,7 +97,7 @@ with tempfile.TemporaryDirectory(prefix='ultima persistent ') as directory:
         for i, source in enumerate(sources[1:], 1):
             # Repeated names in independent units exercise state isolation.
             text = (f'static int helper(void) {{ return {i}; }}\nint part_{i}(void) {{ return helper(); }}\n'
-                    if kind == 'worker' else f'struct local_type alias local_type {{ u32 value; }}\n'
+                    if kind == 'worker' else f'struct local_type alias local_type {{ u32 value; }};\n'
                     f'enum local_enum : u32 {{ VALUE = {i} }}\n'
                     f'internal u32 helper() {{ local_type v = {{(u32)local_enum.VALUE}}; return v.value; }}\n'
                     f'u32 part_{i}() {{ return helper(); }}\n')

@@ -1,0 +1,1 @@
+i32 work() { for (i32 i = 0; i < 1; i++) {} return i; }

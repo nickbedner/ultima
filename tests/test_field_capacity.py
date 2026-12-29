@@ -14,7 +14,7 @@ def fields(count):
 
 
 def structure(count, name='Wide', extras=''):
-    return f'struct {name} alias {name} {{ u32 {fields(count)}; {extras} }}\n'
+    return f'struct {name} alias {name} {{ u32 {fields(count)}; {extras} }};\n'
 
 
 def literal(count, start=0):
@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory(prefix='ultima-fields-') as directory:
             invoke(text, '42\n511\n2044\n2048', level=level)
     elif case == 'nested':
         # Both layouts are wide; the parent scratch buffer survives recursive layout creation.
-        text = f'struct Outer alias Outer {{ Wide child; u32 {fields(100)}; }}\n' + structure(128)
+        text = f'struct Outer alias Outer {{ Wide child; u32 {fields(100)}; }};\n' + structure(128)
         init = '{' + literal(128) + ',' + ','.join(map(str, range(100))) + '}'
         text += f'global Outer data = {init};\nOuter copy(Outer value) {{ return value; }}\n'
         text += 'i64 main() { Outer a = copy(data); a.child.field127 = 42; print(a.child.field127); print(a.field99); print(offset(Outer,field99)); print(size(Outer)); return 0; }'
@@ -65,11 +65,11 @@ with tempfile.TemporaryDirectory(prefix='ultima-fields-') as directory:
           i64 main() {{ Wide a = make(); print(LAST); print(a.field299); print(stored.field298); return 0; }}'''
         invoke(text, '42\n42\n298')
     elif case == 'constants':
-        text = 'struct Config alias Config { u32 value; ' + ''.join(f'const C{i} = {{{i}}};' for i in range(1024)) + '}\n'
+        text = 'struct Config alias Config { u32 value; ' + ''.join(f'const C{i} = {{{i}}};' for i in range(1024)) + '};\n'
         text += 'const Config W = Config.C1023; i64 main() { Config a = Config.C511; print(a.value); print(W.value); return 0; }'
         invoke(text, '511\n1023')
     elif case == 'union':
-        text = 'union U alias U { u8 first; u32 ' + fields(300) + '; u64 last; u8[17] bytes; }\n'
+        text = 'union U alias U { u8 first; u32 ' + fields(300) + '; u64 last; u8[17] bytes; };\n'
         text += 'i64 main() { U u = {0}; u.field299 = 42; print(u.field0); print(offset(U,field299)); print(size(U)); print(alignment(U)); u.bytes[16] = 19; print(u.bytes[16]); return 0; }'
         invoke(text, '42\n0\n24\n8\n19')
     elif case == 'prefix':
@@ -90,7 +90,7 @@ with tempfile.TemporaryDirectory(prefix='ultima-fields-') as directory:
         invoke(structure(n, extras='u32 field65535;') + 'i64 main() { return 0; }', error='Duplicate struct field name')
     elif case == 'large_constants':
         n = 66000
-        text = 'struct Config alias Config { u32 value; ' + ''.join(f'const C{i} = {{{i}}};' for i in range(n)) + '}\n'
+        text = 'struct Config alias Config { u32 value; ' + ''.join(f'const C{i} = {{{i}}};' for i in range(n)) + '};\n'
         text += 'const Config W = Config.C65999; @comptime if (W.value == 65999) { const OK = 42; } else { const OK = missing; }\ni64 main() { return 0; }'
         invoke(text)
     elif case == 'invalid':
@@ -99,8 +99,8 @@ with tempfile.TemporaryDirectory(prefix='ultima-fields-') as directory:
         invoke(text + f'i64 main() {{ Wide a = {literal(101)}; return 0; }}', error='struct initializer field count mismatch')
         invoke(text + f'i64 main() {{ Wide a = {literal(100)}; print(a.field100); return 0; }}', error='unknown struct field')
         extras = ''.join(f'const C{i} = {{{i}}};' for i in range(100))
-        invoke('struct Config alias Config { u32 value; ' + extras + 'const C99 = {1}; } i64 main() { return 0; }', error='duplicate struct member')
-        invoke('struct Config alias Config { u32 value; ' + extras + 'const value = {1}; } i64 main() { return 0; }', error='duplicate struct member')
+        invoke('struct Config alias Config { u32 value; ' + extras + 'const C99 = {1}; }; i64 main() { return 0; }', error='duplicate struct member')
+        invoke('struct Config alias Config { u32 value; ' + extras + 'const value = {1}; }; i64 main() { return 0; }', error='duplicate struct member')
         invoke('i64 main() { simd u32[4] v = ' + literal(100) + '; return 0; }', error='initializer')
     else:
         raise AssertionError(case)

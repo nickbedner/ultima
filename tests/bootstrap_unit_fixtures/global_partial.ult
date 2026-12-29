@@ -1,0 +1,2 @@
+const VALUE = 1.25;
+i32 f() { return 2; }

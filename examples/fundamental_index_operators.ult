@@ -2,18 +2,18 @@ alias simd f32[2] V2;
 struct Matrix2 alias Matrix2 {
   V2[2] columns;
   V2 operator [](usize index) { return columns[index]; }
-}
+};
 struct Pair alias Pair {
   i32 x, y;
   i32 operator [](i32 index) @expression { x+index; }
   i32 operator [](u64 index) @expression { y+(i32)index; }
-}
+};
 struct Table alias Table {
   Pair[2] entries;
   Pair operator [](usize index) { Pair copy=entries[index]; copy.x+=1; return copy; }
-}
-struct Matrices alias Matrices { Matrix2 value; Matrix2 operator [](usize i){return value;} }
-struct Holder alias Holder { Matrix2 matrix; Table table; }
+};
+struct Matrices alias Matrices { Matrix2 value; Matrix2 operator [](usize i){return value;} };
+struct Holder alias Holder { Matrix2 matrix; Table table; };
 alias Matrix2 M;
 M make() { M m={{V2(1,2),V2(3,4)}}; return m; }
 i32 verify() {

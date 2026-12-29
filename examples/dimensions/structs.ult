@@ -1,4 +1,4 @@
-struct Pair alias Pair { i32 x, y; }
+struct Pair alias Pair { i32 x, y; };
 const N = 3;
 global Pair[N] items = {{1,2},{3,4},{5,6}};
 i64 main() {

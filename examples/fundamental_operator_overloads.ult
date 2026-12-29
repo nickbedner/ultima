@@ -14,19 +14,19 @@ struct Matrix alias Matrix {
                columns[0]*rhs.columns[1].x+columns[1]*rhs.columns[1].y}};
     return r;
   }
-}
+};
 struct Key alias Key {
   i32 value;
   i32 operator +(i32 rhs) @expression { value+rhs; }
   i32 operator +(i64 rhs) @expression { value+100+(i32)rhs; }
   bool operator ==(Key rhs) @expression { value==rhs.value; }
   bool operator ==(i32 rhs) @expression { value==rhs; }
-}
+};
 struct Other alias Other {
   i32 value;
   i32 operator +(i64 rhs) @expression { value+200+(i32)rhs; }
   i32 operator +(i32 rhs) @expression { value+300+rhs; }
-}
+};
 alias Matrix MatAlias;
 Matrix make() { Matrix m={{V2(1,2),V2(3,4)}}; return m; }
 i32 verify() {

@@ -1,0 +1,85 @@
+include "../bootstrap/llvm_backend.ult";
+
+bool boot_test_text_contains(u8* text, u8* needle) {
+  if (text == null || needle == null) return false;
+  for (usize i = 0; text[i] != 0; i++) {
+    usize j = 0;
+    while (needle[j] != 0 && text[i+j] != 0 && text[i+j] == needle[j]) j++;
+    if (needle[j] == 0) return true;
+  }
+  return false;
+}
+
+i32 boot_test_llvm(BootLLVMBackend* backend) {
+  // Explicit NUL-terminated buffers, not language string object assumptions.
+  u8[10] name = {98,111,111,116,115,116,114,97,112,0};
+  u8[4] fn_name = {97,100,100,0};
+  u8[6] entry_name = {101,110,116,114,121,0};
+  u8[4] sum_name = {115,117,109,0};
+  u8[13] expected = {97,100,100,32,105,51,50,32,37,48,44,32,0};
+  u8[8] ret_text = {114,101,116,32,105,51,50,0};
+  if (boot_llvm_ready(backend) || boot_llvm_verify(backend,null)) return 1;
+  if (boot_llvm_open(backend,null)) return 2;
+  if (!boot_llvm_open(backend,name) || !boot_llvm_ready(backend)) return 3;
+  if (boot_llvm_open(backend,name)) return 4;
+  BootLLVMType word = LLVMIntTypeInContext(backend->context,32);
+  if (word == null) return 5;
+  void*[1] params = {word};
+  BootLLVMType signature = LLVMFunctionType(word,&params[0],1,0);
+  if (signature == null) return 6;
+  BootLLVMValue function = LLVMAddFunction(backend->module,fn_name,signature);
+  if (function == null || LLVMGetNamedFunction(backend->module,fn_name) != function) return 7;
+  BootLLVMBlock entry = LLVMAppendBasicBlockInContext(backend->context,function,entry_name);
+  if (entry == null) return 8;
+  LLVMPositionBuilderAtEnd(backend->builder,entry);
+  if (LLVMGetInsertBlock(backend->builder) != entry) return 9;
+  // Intentionally incomplete block: verifier must return rather than abort.
+  u8* diagnostic = null;
+  u8* ir = boot_llvm_verified_ir(backend,&diagnostic);
+  if (ir != null || diagnostic == null) {
+    boot_llvm_message_close(&ir);
+    boot_llvm_message_close(&diagnostic);
+    return 10;
+  }
+  // Refuse to overwrite an outstanding owned diagnostic.
+  if (boot_llvm_verify(backend,&diagnostic)) {
+    boot_llvm_message_close(&diagnostic);
+    return 11;
+  }
+  boot_llvm_message_close(&diagnostic);
+  if (diagnostic != null || boot_llvm_verify(backend,null)) return 12;
+  BootLLVMValue parameter = LLVMGetParam(function,0);
+  if (parameter == null || LLVMTypeOf(parameter) != word) return 13;
+  BootLLVMValue constant = LLVMConstInt(word,2,0);
+  if (constant == null) return 14;
+  BootLLVMValue sum = LLVMBuildAdd(backend->builder,parameter,constant,sum_name);
+  if (sum == null || LLVMBuildRet(backend->builder,sum) == null) return 15;
+  LLVMClearInsertionPosition(backend->builder);
+  if (LLVMGetInsertBlock(backend->builder) != null) return 16;
+  if (!boot_llvm_verify(backend,&diagnostic) || diagnostic != null) {
+    boot_llvm_message_close(&diagnostic);
+    return 17;
+  }
+  ir = boot_llvm_verified_ir(backend,&diagnostic);
+  bool correct = boot_test_text_contains(ir,expected) && boot_test_text_contains(ir,ret_text) && diagnostic == null;
+  boot_llvm_message_close(&ir);
+  boot_llvm_message_close(&diagnostic);
+  if (!correct || ir != null) return 18;
+  return 0;
+}
+
+i64 main() {
+  BootLLVMBackend backend = uninitialized;
+  boot_llvm_init(&backend);
+  i32 result = boot_test_llvm(&backend);
+  boot_llvm_close(&backend);
+  if (result != 0) return (i64)result;
+  if (boot_llvm_ready(&backend) || backend.context != null || backend.module != null || backend.builder != null || backend.target_data != null) return 19;
+  boot_llvm_close(&backend);
+  // Reuse the same owner for an independent LLVM context and module.
+  result = boot_test_llvm(&backend);
+  boot_llvm_close(&backend);
+  if (result != 0) return (i64)result;
+  print("bootstrap llvm backend ok");
+  return 0;
+}

@@ -2,17 +2,17 @@ alias simd f32[4] V4;
 struct Matrix alias Matrix {
   V4[4] columns;
   V4* operator [](usize i) { return &columns[i]; }
-}
-struct Entry alias Entry { i32 value; }
+};
+struct Entry alias Entry { i32 value; };
 struct Table alias Table {
   Entry[2] entries;
   Entry* operator [](usize i) { return &entries[i]; }
-}
-struct Holder alias Holder { Matrix matrix; Table table; }
+};
+struct Holder alias Holder { Matrix matrix; Table table; };
 struct Scalars alias Scalars {
   i32[4] items;
   i32* operator [](usize i) { return &items[i]; }
-}
+};
 global i32 effects=0;
 Matrix* receiver(Matrix* m) { effects=effects*10+1; return m; }
 usize idx() { effects=effects*10+2; return 2; }

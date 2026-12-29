@@ -1,0 +1,1 @@
+bootstrap pointer types ok

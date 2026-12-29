@@ -1,0 +1,1 @@
+i32 work() { if (true) i32 v = 1; return v; }

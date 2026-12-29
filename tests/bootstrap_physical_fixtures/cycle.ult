@@ -1,0 +1,1 @@
+struct A alias A { A* next; A value; };

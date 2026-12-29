@@ -1,12 +1,12 @@
 include "../lib/vector_aliases.hult";
 
-struct Inner alias Inner { i32 flags; f32 mass; }
+struct Inner alias Inner { i32 flags; f32 mass; };
 struct Body alias Body {
   Inner data;
   i32 counter;
   void tick() { counter++; counter += 2; }
-}
-struct Cursor alias Cursor { i32* current; }
+};
+struct Cursor alias Cursor { i32* current; };
 
 bool verify_updates() {
   Body b = {{3, 8.0}, 5};

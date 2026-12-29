@@ -1,0 +1,32 @@
+struct QueryPair alias QueryPair { u32 first; u32 second; };
+alias u64 QueryWord;
+global u32[3] query_buffer = 0;
+u64 owned_size() {
+  u32[3] items = uninitialized;
+  return size(items);
+}
+u64 shadow_size() {
+  u8 QueryWord = 1;
+  return size(QueryWord);
+}
+u64 global_size() { return size(query_buffer); }
+u64 record_size(QueryPair pair) { return size(pair); }
+u64 fixed_borrow(u32[3] items) { return size(items); }
+u64 unsized_borrow(u32[] items) { return alignment(items); }
+u64 late_size() {
+  const COUNT = 5;
+  u16[COUNT] items = uninitialized;
+  return size(items);
+}
+i64 main() {
+  u32[3] items = 0;
+  QueryPair pair = {1,2};
+  print(owned_size());
+  print(shadow_size());
+  print(global_size());
+  print(record_size(pair));
+  print(fixed_borrow(items) == size(usize));
+  print(unsized_borrow(items) == alignment(usize));
+  print(late_size());
+  return 0;
+}

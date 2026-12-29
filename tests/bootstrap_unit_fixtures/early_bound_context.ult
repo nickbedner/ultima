@@ -1,0 +1,2 @@
+const u64 N = 1 + 2;
+alias u32[N] Buffer;

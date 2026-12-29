@@ -1,7 +1,7 @@
 include "../lib/vector_aliases.hult";
 
-struct P alias P{vec3 p;i32 n;}
-struct T alias T{vec3 p;} struct E alias E{T t;i32 n;}
+struct P alias P{vec3 p;i32 n;};
+struct T alias T{vec3 p;}; struct E alias E{T t;i32 n;};
 void bump(view i32[] v){v[0]+=1;v.length=1;}
 void twice(view i32[] v,view i32[] alias_v){bump(v);alias_v[0]+=1;}
 void aos(view P[] v){v[1].p+=vec3(1);v[1].n=v[1].n+1;}

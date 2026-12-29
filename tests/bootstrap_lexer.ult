@@ -1,0 +1,65 @@
+include "../bootstrap/lexer.ult";
+
+extern u32 boot_reference_count();
+extern u8* boot_reference_begin(u32 index);
+extern usize boot_reference_length();
+extern i32 boot_reference_matches(u32 kind, usize start, usize length, usize line, usize column);
+
+bool boot_test_reference(u32 index) {
+  u8* source = boot_reference_begin(index);
+  if (source == null) return false;
+  usize length = boot_reference_length();
+  BootLexer lexer = {null, 0, 0, 1, 1, false, 0};
+  BootToken token = {0, 0, 0, 0, 0};
+  boot_lexer_init(&lexer, source, length);
+  // Each non-EOF token consumes at least one byte; no unbounded loops on bugs.
+  for (usize i = 0; i <= length; i++) {
+    if (boot_next(&lexer, &token) != BOOT_OK) return false;
+    if (boot_reference_matches(token.kind, token.start, token.length, token.line, token.column) == 0)
+      return false;
+    if (token.kind == BOOT_TOK_EOF) {
+      if (token.start != length || token.length != 0) return false;
+      // Repeated EOF must be stable, as it is in the C lexer.
+      if (boot_next(&lexer, &token) != BOOT_OK) return false;
+      return boot_reference_matches(token.kind, token.start, token.length, token.line, token.column) != 0;
+    }
+    if (token.length == 0) return false;
+  }
+  return false;
+}
+
+bool boot_test_error(u8* source, usize length, i32 expected) {
+  BootLexer lexer = {null, 0, 0, 1, 1, false, 0};
+  BootToken token = {0, 0, 0, 0, 0};
+  boot_lexer_init(&lexer, source, length);
+  return boot_next(&lexer, &token) == expected && lexer.cursor <= length;
+}
+
+i64 main() {
+  for (u32 i = 0; i < boot_reference_count(); i++) {
+    if (!boot_test_reference(i)) {
+      print(i);
+      return 1;
+    }
+  }
+
+  // Bounded inputs deliberately have no trailing NUL sentinel.
+  u8[3] exponent = {49, 101, 43}; // 1e+
+  u8[2] quote = {34, 97};        // "a
+  u8[2] escape = {34, 92};       // " followed by backslash
+  u8[1] invalid = {35};          // # outside asm
+  u8[1] non_ascii = {255};
+  if (!boot_test_error(exponent, 3, BOOT_BAD_EXPONENT)) return 2;
+  if (!boot_test_error(quote, 2, BOOT_BAD_QUOTE)) return 3;
+  if (!boot_test_error(escape, 2, BOOT_BAD_ESCAPE)) return 4;
+  if (!boot_test_error(invalid, 1, BOOT_BAD_BYTE)) return 5;
+  if (!boot_test_error(non_ascii, 1, BOOT_BAD_BYTE)) return 6;
+
+  // A null source is valid only for empty input; no pointer is dereferenced.
+  BootLexer empty = {null, 0, 0, 1, 1, false, 0};
+  BootToken eof = {0, 0, 0, 0, 0};
+  boot_lexer_init(&empty, null, 0);
+  if (boot_next(&empty, &eof) != BOOT_OK || eof.kind != BOOT_TOK_EOF) return 7;
+  print("bootstrap lexer parity passed");
+  return 0;
+}

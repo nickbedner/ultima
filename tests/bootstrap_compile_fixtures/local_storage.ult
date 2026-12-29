@@ -1,0 +1,44 @@
+const usize ALIGNMENT = 64;
+struct Pair alias Pair {
+  u64 first;
+  u64 second;
+};
+
+i32 scalar(i32 value) {
+  i32 result = uninitialized;
+  bool ready = uninitialized;
+  i32* pointer = uninitialized;
+  result = value;
+  ready = true;
+  pointer = &result;
+  if (ready) *pointer += 2;
+  return result;
+  print(999);
+}
+
+bool aligned_storage() {
+  align(ALIGNMENT) u64 number = uninitialized;
+  align(ALIGNMENT * 2) u8[8] bytes = 0;
+  align(32) Pair pair = {1,2};
+  align(1) u64 natural = 3;
+  number = pair.first + pair.second + natural;
+  bytes[0] = 5;
+  return (usize)&number % ALIGNMENT == 0 && (usize)&bytes[0] % 128 == 0 && (usize)&pair % 32 == 0 && (usize)&natural % alignment(u64) == 0 && number == 6 && bytes[0] == 5;
+}
+
+void dead_loop() {
+  for (i32 i = 0; i < 2; i++) {
+    continue;
+    print(998);
+  }
+  while (true) {
+    break;
+    print(997);
+  }
+}
+
+i64 main() {
+  print(scalar(40));
+  print(aligned_storage());
+  dead_loop();
+}

@@ -1,0 +1,2 @@
+struct P alias P { simd f32[8] value; };
+struct H alias H { view aosoa_components(4) P[] value; };

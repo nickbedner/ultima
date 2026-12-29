@@ -1,0 +1,2 @@
+const N = size(u32);
+struct A alias A { u32[N] value; };

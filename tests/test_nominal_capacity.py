@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory(prefix='ultima-nominal-') as directory:
         text = enums(1024, 'u16') + '''
           E1023 get(E1023 v) { return v; }
           const LAST = get(E1023.VALUE);
-          struct R alias R { E0 first; E128 middle; E1023 last; }
+          struct R alias R { E0 first; E128 middle; E1023 last; };
           global E1023 saved = E1023.VALUE;
           i64 main() { R r = {E0.ZERO, E128.VALUE, LAST};
             E1023[2] array = {saved, r.last}; print(r.middle); print(array[1]);
@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory(prefix='ultima-nominal-') as directory:
           u32 add(u32 v) { return v + 1; }
           C1023 get() { return add; }
           callback C1023 Factory();
-          struct R alias R { C128 middle; C1023 last; }
+          struct R alias R { C128 middle; C1023 last; };
           i64 main() { C0 first = add; C1023 f = get(); Factory factory = get;
             R r = {add, f}; C1023 g = factory(); print(first(10)); print(r.middle(20));
             print(r.last(30)); print(g(41)); return 0; }'''

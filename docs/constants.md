@@ -69,7 +69,7 @@ assignments. No macro preprocessor or runtime memory policy is introduced.
 ```c
 const N = 4;
 const u32[N] VALUES = {1, 4, 9, 16};
-struct vec3 alias vec3 { f32 x, y, z; }
+struct vec3 alias vec3 { f32 x, y, z; };
 const vec3 UP = {0.0, 1.0, 0.0};
 const COPY = VALUES;
 const Y = UP.y;

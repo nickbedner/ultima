@@ -1,0 +1,2 @@
+const u8 N = 256;
+alias u32[N] Buffer;

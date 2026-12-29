@@ -1,5 +1,5 @@
 include "../../lib/vector_aliases.hult";
 
-struct P alias P {vec3 pos;}
+struct P alias P {vec3 pos;};
 void put(i32 index) { aosoa_components(4) P[5] p; p.pos.x[index]=1.0; }
 i64 main(){put(-1);return 0;}

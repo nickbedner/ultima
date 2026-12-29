@@ -1,0 +1,4 @@
+struct Node alias Node { u32 id; };
+void first(Node* n) {}
+alias u8 Small;
+extern Small bad();

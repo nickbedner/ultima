@@ -1,0 +1,80 @@
+include "../bootstrap/files.ult";
+
+bool boot_test_files_error(BootArena* arena, u8* path, usize length, usize files, usize edges, i32 status) {
+  BootFiles graph = {null,null,0,0,0,0,0};
+  BootFileError error = uninitialized;
+  usize mark = boot_arena_mark(arena);
+  if (boot_files_build(arena, path, length, files, edges, &graph, &error)) return false;
+  if (graph.files != null || graph.edges != null || graph.file_count != 0 || arena->used != mark || error.status != status) return false;
+  return error.path[error.path_length] == 0;
+}
+
+i64 boot_test_files(BootArena* arena) {
+  BootFiles graph = {null,null,0,0,0,0,0};
+  BootFileError error = uninitialized;
+  usize mark = boot_arena_mark(arena);
+  u8[8] root = {114,111,111,116,46,117,108,116};
+  if (!boot_files_build(arena, root, 8, 8, 16, &graph, &error)) return 1;
+  if (graph.file_count != 4 || graph.edge_count != 6 || graph.deferred != 1) return 2;
+  if (graph.edges[0].from_file != 1 || graph.edges[0].to_file != 2) return 3;
+  if (graph.edges[1].from_file != 2 || graph.edges[1].to_file != 3) return 4;
+  if (graph.edges[2].from_file != 3 || graph.edges[2].to_file != 1) return 5;
+  if (graph.edges[3].from_file != 1 || graph.edges[3].to_file != 3) return 6;
+  if (graph.edges[4].from_file != 1 || graph.edges[4].to_file != 4) return 7;
+  if (graph.edges[5].from_file != 1 || graph.edges[5].to_file != 4) return 8;
+  for (usize i = 0; i < graph.file_count; i++) {
+    BootFile* file = graph.files + i;
+    if (file->ast.buffer != &file->tokens || file->tokens.source != file->source.bytes || file->source.bytes[file->source.length] != 0 || file->root == 0) return 9;
+    if (file->ast.capacity != file->ast.count || file->ast.count == 0) return 31;
+    if (boot_ast_get(&file->ast,file->root)->kind != BOOT_AST_PROGRAM) return 32;
+  }
+  for (usize i = 0; i < graph.edge_count; i++) {
+    BootDependency* edge = graph.edges + i;
+    if (boot_ast_get(&graph.files[edge->from_file - 1].ast, edge->include_node)->kind != BOOT_AST_INCLUDE || edge->path[edge->path_length] != 0) return 10;
+  }
+  if (boot_files_build(arena, root, 8, 8, 16, &graph, &error) || error.status != BOOT_FILE_STATE) return 11;
+  if (!boot_arena_rewind(arena, mark)) return 12;
+  if (!boot_test_files_error(arena, root, 8, 2, 16, BOOT_FILE_SPACE)) return 13;
+  if (!boot_test_files_error(arena, root, 8, 8, 2, BOOT_FILE_SPACE)) return 14;
+  u8[11] path15 = {109,105,115,115,105,110,103,46,117,108,116};
+  if (!boot_test_files_error(arena, path15, 11, 8, 16, BOOT_FILE_OPEN)) return 15;
+  u8[19] path16 = {109,105,115,115,105,110,103,95,105,110,99,108,117,100,101,46,117,108,116};
+  if (!boot_test_files_error(arena, path16, 19, 8, 16, BOOT_FILE_OPEN)) return 16;
+  u8[14] path17 = {98,97,100,95,101,115,99,97,112,101,46,117,108,116};
+  if (!boot_test_files_error(arena, path17, 14, 8, 16, BOOT_FILE_PATH)) return 17;
+  u8[11] path18 = {98,97,100,95,108,101,120,46,117,108,116};
+  if (!boot_test_files_error(arena, path18, 11, 8, 16, BOOT_FILE_LEX)) return 18;
+  u8[13] path19 = {98,97,100,95,112,97,114,115,101,46,117,108,116};
+  if (!boot_test_files_error(arena, path19, 13, 8, 16, BOOT_FILE_PARSE)) return 19;
+  u8[16] path20 = {101,109,98,101,100,100,101,100,95,110,117,108,46,117,108,116};
+  if (!boot_test_files_error(arena, path20, 16, 8, 16, BOOT_FILE_NUL)) return 20;
+  u8[3] path21 = {115,117,98};
+  if (!boot_test_files_error(arena, path21, 3, 8, 16, BOOT_FILE_OPEN)) return 21;
+  // Failure diagnostics must survive arena rollback and reuse.
+  BootFiles failed = {null,null,0,0,0,0,0};
+  if (boot_files_build(arena, path16, 19, 8, 16, &failed, &error)) return 22;
+  if (error.status != BOOT_FILE_OPEN || error.path_length != 11 || error.path[0] != 97 || error.path[10] != 116) return 23;
+  usize joined_length = 0;
+  u8[5] parent = {97,92,98,46,99};
+  u8[3] child = {120,46,121};
+  u8* joined = boot_file_join(arena, parent, 5, child, 3, true, &joined_length);
+  if (joined == null || joined_length != 5 || joined[0] != 97 || joined[1] != 92 || joined[2] != 120 || joined[5] != 0) return 24;
+  if (!boot_arena_rewind(arena, mark)) return 25;
+  u8[3] invalid = {97,0,98};
+  if (!boot_test_files_error(arena, invalid, 3, 8, 16, BOOT_FILE_PATH)) return 26;
+  if (!boot_test_files_error(arena, root, 0, 8, 16, BOOT_FILE_PATH)) return 27;
+  if (boot_arena_push(arena, arena->capacity - arena->used - 16, 1) == null) return 28;
+  if (!boot_test_files_error(arena, root, 8, 8, 16, BOOT_FILE_SPACE)) return 29;
+  if (!boot_arena_rewind(arena, mark)) return 30;
+  return 0;
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena, 128)) return 100;
+  i64 result = boot_test_files(&arena);
+  if (!boot_arena_dispose(&arena)) return 101;
+  if (result != 0) return result;
+  print("bootstrap files ok");
+  return 0;
+}

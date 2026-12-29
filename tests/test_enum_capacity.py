@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory(prefix='ultima-enums-') as directory:
 
     if case == 'native':
         text = enum(1024, 'u16') + '''
-          struct Record alias Record { E value; u16 other; }
+          struct Record alias Record { E value; u16 other; };
           E get() { return E.M1023; }
           global E current = E.M256;
           const LAST = get();

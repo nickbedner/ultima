@@ -4,10 +4,10 @@ alias simd f32[3] Position;
 alias i32[16] Row;
 alias Row* RowPointer;
 alias i32*[4] PointerArray;
-struct Pair alias Pair { i32 x, y; }
-struct Other alias Other { i32 x, y; }
+struct Pair alias Pair { i32 x, y; };
+struct Other alias Other { i32 x, y; };
 alias Pair PairAlias;
-union Number alias Number { i32 i; f32 f; }
+union Number alias Number { i32 i; f32 f; };
 enum State : u8 { IDLE, ACTIVE }
 enum OtherState : u8 { IDLE, ACTIVE }
 alias State StateAlias;

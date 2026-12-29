@@ -1,0 +1,30 @@
+struct Pair alias Pair { i32 x, y; };
+callback i32 Required(i32) @nodiscard;
+i32 must_use(i32 n) @nodiscard { return n; }
+i32 ordinary(i32 n) { return n; }
+void consume(i32 n) { return; }
+i32 case_0(i32 n) { return n; }
+i64 case_1(i32 n) { return n; }
+void case_6() { return; }
+void case_7() {  }
+i32 case_9(bool b) { if (b) return 1; else return 2; }
+i32 case_11(bool b) { if (b) { return 1; } return 2; }
+void case_14(bool b) { while (b) { break; } }
+void case_17(bool b) { do { b = false; } while (b); }
+i32 case_19() { for (i32 i = 0; i < 4; i++) { if (i == 2) continue; } return 0; }
+void case_20() { for (;;) { break; } }
+i32 case_24() { ordinary(1); return 2; }
+i32 case_26() { return must_use(1); }
+i32 case_28(Required cb) { return cb(1); }
+void case_29() { consume(1); }
+void case_31() { defer consume(1); }
+void case_33(bool b) { outer: while (b) { escape outer; } }
+i32 case_34(bool b) { @nounroll while (b) { return 1; } return 2; }
+Pair case_35() { return {1,2}; }
+i32* case_38() { return null; }
+i32 case_43(i32 n) @expression { n + 1; }
+void case_47() { i32 v = 0; defer { v++; consume(v); } }
+i32 case_48(bool b) { if (b) { if (b) return 1; else return 2; } else return 3; }
+Pair case_51() { return {.x = 1, .y = 2}; }
+i32 case_52() { return ordinary(must_use(1)); }
+i64 main() { }

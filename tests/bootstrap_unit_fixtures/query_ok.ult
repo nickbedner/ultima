@@ -1,0 +1,10 @@
+struct QueryRecord alias QueryRecord { u8 tag; u64 value; };
+u64 layout_queries() {
+  u64 a = size(QueryRecord);
+  u64 b = alignment(QueryRecord);
+  u64 c = size(usize);
+  u64 d = size(u16[7]);
+  u64 e = alignment(i32*);
+  return a + b + c + d + e;
+}
+i64 main() { return 0; }

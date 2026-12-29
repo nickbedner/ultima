@@ -1,0 +1,82 @@
+include "llvm_backend.ult";
+
+// LLVMInitializeNativeTarget and LLVMInitializeNativeAsmPrinter are header
+// inline helpers, not exported C ABI symbols. The host bridges only these.
+extern i32 boot_host_native_target_init();
+include "files.ult";
+
+const i32 BOOT_LLVM_CODEGEN_DEFAULT = 2;
+const i32 BOOT_LLVM_RELOC_DEFAULT = 0;
+const i32 BOOT_LLVM_RELOC_PIC = 2;
+const i32 BOOT_LLVM_MODEL_DEFAULT = 0;
+const i32 BOOT_LLVM_OBJECT_FILE = 1;
+const i32 BOOT_LLVM_LITTLE_ENDIAN = 1;
+
+void boot_llvm_machine_close(BootLLVMTargetMachine* machine) {
+  if (machine == null || *machine == null) return;
+  LLVMDisposeTargetMachine(*machine);
+  *machine = null;
+}
+
+void boot_llvm_object_close(BootLLVMMemoryBuffer* object) {
+  if (object == null || *object == null) return;
+  LLVMDisposeMemoryBuffer(*object);
+  *object = null;
+}
+
+// Native compilation is serial. No arbitrary target string or CPU features
+// from source are accepted. Generic CPU, default optimization and Unix PIC
+// keep the emitted object compatible with the normal native linker.
+bool boot_llvm_native_open(BootLLVMBackend* backend, u32 pointer_bits, usize wide_align, BootLLVMTargetMachine* machine, u8** diagnostic) {
+  if (!boot_llvm_ready(backend) || backend->target_data != null || machine == null || *machine != null || diagnostic == null || *diagnostic != null) return false;
+  if (boot_host_native_target_init() == 0) return false;
+  u8* triple = LLVMGetDefaultTargetTriple();
+  if (triple == null) return false;
+  BootLLVMTarget target_ref = null;
+  u8* message = null;
+  i32 result = LLVMGetTargetFromTriple(triple,&target_ref,&message);
+  if (result != 0 || target_ref == null) {
+    *diagnostic = message;
+    boot_llvm_message_close(&triple);
+    return false;
+  }
+  boot_llvm_message_close(&message);
+  u8[1] empty = 0;
+  i32 reloc = BOOT_LLVM_RELOC_PIC;
+  if (boot_host_windows() != 0) reloc = BOOT_LLVM_RELOC_DEFAULT;
+  *machine = LLVMCreateTargetMachine(target_ref,triple,empty,empty,BOOT_LLVM_CODEGEN_DEFAULT,reloc,BOOT_LLVM_MODEL_DEFAULT);
+  if (*machine == null) { boot_llvm_message_close(&triple); return false; }
+  BootLLVMTargetData data = LLVMCreateTargetDataLayout(*machine);
+  // Validate the semantic model before publishing the target data. Reject
+  // big-endian targets and mismatched pointer / wide scalar ABI alignment.
+  if (data == null || LLVMByteOrder(data) != BOOT_LLVM_LITTLE_ENDIAN || LLVMPointerSize(data) * 8 != pointer_bits || (usize)LLVMABIAlignmentOfType(data,LLVMIntTypeInContext(backend->context,64)) != wide_align || (usize)LLVMABIAlignmentOfType(data,LLVMDoubleTypeInContext(backend->context)) != wide_align || (usize)LLVMABIAlignmentOfType(data,LLVMPointerTypeInContext(backend->context,0)) != (usize)(pointer_bits / 8)) {
+    if (data != null) LLVMDisposeTargetData(data);
+    boot_llvm_machine_close(machine);
+    boot_llvm_message_close(&triple);
+    return false;
+  }
+  LLVMSetTarget(backend->module,triple);
+  LLVMSetModuleDataLayout(backend->module,data);
+  backend->target_data = data;
+  boot_llvm_message_close(&triple);
+  return true;
+}
+
+// The returned memory buffer is independent of the module and machine. A
+// failed emit transfers the LLVM message but never publishes a partial buffer.
+bool boot_llvm_emit_object(BootLLVMBackend* backend, BootLLVMTargetMachine machine, BootLLVMMemoryBuffer* object, u8** diagnostic) {
+  if (!boot_llvm_ready(backend) || backend->target_data == null || machine == null || object == null || *object != null || diagnostic == null || *diagnostic != null) return false;
+  if (!boot_llvm_verify(backend,diagnostic)) return false;
+  u8* message = null;
+  BootLLVMMemoryBuffer buffer = null;
+  i32 result = LLVMTargetMachineEmitToMemoryBuffer(machine,backend->module,BOOT_LLVM_OBJECT_FILE,&message,&buffer);
+  if (result != 0 || buffer == null) {
+    *diagnostic = message;
+    boot_llvm_object_close(&buffer);
+    return false;
+  }
+  boot_llvm_message_close(&message);
+  if (LLVMGetBufferStart(buffer) == null || LLVMGetBufferSize(buffer) == 0) { boot_llvm_object_close(&buffer); return false; }
+  *object = buffer;
+  return true;
+}

@@ -1,0 +1,1 @@
+@comptime if (FLAG) { alias u32 Word; }

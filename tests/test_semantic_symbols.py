@@ -18,7 +18,7 @@ def globals_(n):
 
 
 def types(n):
-    return ''.join(f'struct Tag{i} alias Alias{i} {{ u32 value; }}\n'
+    return ''.join(f'struct Tag{i} alias Alias{i} {{ u32 value; }};\n'
                    f'enum E{i} : u8 {{ ZERO, ONE }}\n'
                    f'callback u32 CB{i}(u32);\n' for i in range(n))
 
@@ -88,7 +88,7 @@ with tempfile.TemporaryDirectory(prefix='ultima-symbols-') as directory:
     elif case == 'duplicates':
         invoke(functions(20) + 'u32 func19() { return 99; }\ni64 main() { return 0; }', '--check', error='duplicate function: func19')
         invoke(globals_(20) + 'const G19 = 99;\ni64 main() { return 0; }', '--check', error='duplicate variable: G19')
-        invoke(types(20) + 'struct Other alias Alias19 { u32 value; }\ni64 main() { return 0; }', '--check', error='duplicate struct alias: Alias19')
+        invoke(types(20) + 'struct Other alias Alias19 { u32 value; };\ni64 main() { return 0; }', '--check', error='duplicate struct alias: Alias19')
     elif case == 'order':
         invoke(globals_(20) + 'const FIRST = LATER;\nconst LATER = 42;\ni64 main() { return 0; }', '--check', error='LATER')
         # No names may escape a branch or the function scope, even when the

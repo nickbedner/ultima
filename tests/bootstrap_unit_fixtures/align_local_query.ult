@@ -1,0 +1,1 @@
+void work() { align(alignment(u64)) thread_local u8[4] bytes = 0; }

@@ -1,8 +1,8 @@
 struct Grid alias Grid {
   i32 marker;
   @index i32[2][3] cells;
-}
-struct Outer alias Outer { Grid grid; i32[2] extra; }
+};
+struct Outer alias Outer { Grid grid; i32[2] extra; };
 i32 verify() {
   Grid grid = {9, {{1,2,3},{4,5,6}}};
   Outer outer = {grid, {7,8}};

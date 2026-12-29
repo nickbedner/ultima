@@ -4,7 +4,7 @@ struct Particle alias Particle {
   vec3 position;
   i32 lifetime;
   bool active;
-}
+};
 
 Particle make(i32* calls) {
   *calls = *calls + 1;

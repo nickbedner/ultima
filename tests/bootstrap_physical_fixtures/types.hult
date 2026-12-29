@@ -1,0 +1,4 @@
+struct Inner alias Inner { u8 tag; u64 word; };
+typedef u32 EntityID;
+enum Mode : u16 { OFF, ON }
+callback i32 Action(i32);

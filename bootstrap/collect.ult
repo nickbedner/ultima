@@ -1,0 +1,230 @@
+include "files.ult";
+include "symbols.ult";
+
+const i32 BOOT_COLLECT_OK = 0;
+const i32 BOOT_COLLECT_SPACE = 1;
+const i32 BOOT_COLLECT_DUPLICATE = 2;
+const i32 BOOT_COLLECT_STATE = 3;
+const i32 BOOT_COLLECT_DEPTH = 4;
+const usize BOOT_COLLECT_MAX_DEPTH = 256;
+
+struct BootDeclEntry alias BootDeclEntry {
+  usize symbol;
+  usize file;
+  usize node;
+  usize token;
+  usize next;
+};
+
+struct BootDeclGroup alias BootDeclGroup {
+  usize first;
+  usize last;
+};
+
+struct BootDeclarations alias BootDeclarations {
+  BootSymbols table;
+  BootDeclEntry* entries;
+  BootDeclGroup* groups;
+  usize capacity;
+  usize count;
+  usize deferred;
+};
+
+struct BootCollectError alias BootCollectError {
+  i32 status;
+  usize file;
+  usize node;
+  usize token;
+  usize previous_file;
+  usize previous_node;
+};
+
+struct BootCollectWalk alias BootCollectWalk {
+  BootFiles* graph;
+  BootDeclarations* declarations;
+  u8* visited;
+  usize edge;
+  BootCollectError* error;
+};
+
+bool boot_collect_fail(BootCollectWalk* walk, i32 status, usize file, usize node, usize token) {
+  walk->error->status = status;
+  walk->error->file = file;
+  walk->error->node = node;
+  walk->error->token = token;
+  return false;
+}
+
+// Retain every function occurrence, not just the first spelling. Signature
+// matching and prototype/definition merging belong to type resolution.
+bool boot_collect_add(BootCollectWalk* walk, usize file_id, usize node_id, usize token, u32 space, u32 kind) {
+  BootDeclarations* result = walk->declarations;
+  BootFile* file = walk->graph->files + (file_id - 1);
+  BootName name = {null,0};
+  if (!boot_name_token(&file->tokens, token, &name)) return boot_collect_fail(walk, BOOT_COLLECT_STATE, file_id, node_id, token);
+  usize symbol = boot_symbol_lookup(&result->table, name, space, true);
+  if (symbol != 0) {
+    BootSymbol* previous = boot_symbol_get(&result->table, symbol);
+    if (kind != BOOT_AST_FUNCTION || previous->kind != BOOT_AST_FUNCTION) {
+      walk->error->previous_file = previous->file;
+      walk->error->previous_node = previous->node;
+      return boot_collect_fail(walk, BOOT_COLLECT_DUPLICATE, file_id, node_id, token);
+    }
+  }
+  if (result->count >= result->capacity) return boot_collect_fail(walk, BOOT_COLLECT_SPACE, file_id, node_id, token);
+  if (symbol == 0) {
+    i32 status = boot_symbol_insert(&result->table, name, space, kind, file_id, node_id, &symbol);
+    if (status != BOOT_SYMBOL_OK) {
+      i32 code = BOOT_COLLECT_STATE;
+      if (status == BOOT_SYMBOL_SPACE) code = BOOT_COLLECT_SPACE;
+      return boot_collect_fail(walk, code, file_id, node_id, token);
+    }
+    result->groups[symbol - 1].first = 0;
+    result->groups[symbol - 1].last = 0;
+  }
+  BootDeclGroup* group = result->groups + (symbol - 1);
+  usize id = result->count + 1;
+  BootDeclEntry* entry = result->entries + result->count;
+  entry->symbol = symbol;
+  entry->file = file_id;
+  entry->node = node_id;
+  entry->token = token;
+  entry->next = 0;
+  if (group->last == 0) group->first = id;
+  else result->entries[group->last - 1].next = id;
+  group->last = id;
+  result->count = id;
+  return true;
+}
+
+// Name anchors are consistent for ordinary declarations. Split storage nodes
+// instead anchor their layout keyword and have one immediate identifier child.
+bool boot_collect_decl(BootCollectWalk* walk, usize file_id, usize node_id) {
+  BootFile* file = walk->graph->files + (file_id - 1);
+  BootAstNode* node = boot_ast_get(&file->ast, node_id);
+  if (node == null) return boot_collect_fail(walk, BOOT_COLLECT_STATE, file_id, node_id, 0);
+  u32 kind = node->kind;
+  while (kind == BOOT_AST_STORAGE || kind == BOOT_AST_DECL_PREFIX) {
+    node_id = node->last_child;
+    node = boot_ast_get(&file->ast, node_id);
+    if (node == null) return boot_collect_fail(walk, BOOT_COLLECT_STATE, file_id, node_id, 0);
+    kind = node->kind;
+  }
+  if (kind == BOOT_AST_STRUCT_DEF || kind == BOOT_AST_UNION_DEF) {
+    if (!boot_collect_add(walk, file_id, node_id, node->anchor, BOOT_NAME_TAG, kind)) return false;
+    usize child = node->first_child;
+    while (child != 0) {
+      BootAstNode* part = boot_ast_get(&file->ast, child);
+      if (part->kind == BOOT_AST_RECORD_ALIAS) {
+        BootAstNode* name = boot_ast_get(&file->ast, part->first_child);
+        if (!boot_collect_add(walk, file_id, node_id, name->anchor, BOOT_NAME_TYPE, BOOT_AST_RECORD_ALIAS)) return false;
+      }
+      child = part->next_sibling;
+    }
+    return true;
+  }
+  if (kind == BOOT_AST_ALIAS_DEF || kind == BOOT_AST_DISTINCT_DEF || kind == BOOT_AST_ENUM_DEF || kind == BOOT_AST_CALLBACK_DEF) {
+    return boot_collect_add(walk, file_id, node_id, node->anchor, BOOT_NAME_TYPE, kind);
+  }
+  if (kind == BOOT_AST_FUNCTION || kind == BOOT_AST_VAR_DECL || kind == BOOT_AST_CONST_DECL || kind == BOOT_AST_VIEW_DECL) {
+    return boot_collect_add(walk, file_id, node_id, node->anchor, BOOT_NAME_VALUE, kind);
+  }
+  if (kind == BOOT_AST_SOA_DECL || kind == BOOT_AST_AOSOA_DECL || kind == BOOT_AST_AOSOA_COMPONENTS_DECL) {
+    usize child = node->first_child;
+    while (child != 0) {
+      BootAstNode* part = boot_ast_get(&file->ast, child);
+      if (part->kind == BOOT_AST_IDENT) return boot_collect_add(walk, file_id, node_id, part->anchor, BOOT_NAME_VALUE, kind);
+      child = part->next_sibling;
+    }
+  }
+  return boot_collect_fail(walk, BOOT_COLLECT_STATE, file_id, node_id, node->anchor);
+}
+
+// Consume the exact depth-first edge order produced by boot_file_walk.
+// Includes expand at their occurrence, once per physical file. No scanning
+// through function bodies or record members during this top-level pass.
+bool boot_collect_container(BootCollectWalk* walk, usize file_id, usize root, usize depth) {
+  if (depth >= BOOT_COLLECT_MAX_DEPTH) return boot_collect_fail(walk, BOOT_COLLECT_DEPTH, file_id, root, 0);
+  BootFile* file = walk->graph->files + (file_id - 1);
+  BootAstNode* parent = boot_ast_get(&file->ast, root);
+  if (parent == null) return boot_collect_fail(walk, BOOT_COLLECT_STATE, file_id, root, 0);
+  usize child = parent->first_child;
+  while (child != 0) {
+    BootAstNode* node = boot_ast_get(&file->ast, child);
+    if (node == null) return boot_collect_fail(walk, BOOT_COLLECT_STATE, file_id, child, 0);
+    if (node->kind == BOOT_AST_INCLUDE) {
+      if (walk->edge >= walk->graph->edge_count) return boot_collect_fail(walk, BOOT_COLLECT_STATE, file_id, child, node->anchor);
+      BootDependency* edge = walk->graph->edges + walk->edge;
+      walk->edge++;
+      if (edge->from_file != file_id || edge->include_node != child || edge->to_file == 0 || edge->to_file > walk->graph->file_count) return boot_collect_fail(walk, BOOT_COLLECT_STATE, file_id, child, node->anchor);
+      usize index = edge->to_file - 1;
+      if (walk->visited[index] == 0) {
+        walk->visited[index] = 1;
+        if (!boot_collect_container(walk, edge->to_file, walk->graph->files[index].root, depth + 1)) return false;
+      }
+    } else if (node->kind == BOOT_AST_COMPTIME_TOP) {
+      if (boot_comptime_literal(&file->ast, node->first_child) == BOOT_TOK_EOF) walk->declarations->deferred++;
+      else if (!boot_collect_container(walk, file_id, child, depth + 1)) return false;
+    } else if (node->kind == BOOT_AST_DECL_BLOCK) {
+      if (!boot_collect_container(walk, file_id, child, depth + 1)) return false;
+    } else if (parent->kind != BOOT_AST_COMPTIME_TOP) {
+      if (!boot_collect_decl(walk, file_id, child)) return false;
+    }
+    child = node->next_sibling;
+  }
+  return true;
+}
+
+// Build a fresh index. No output mutation on failure. The graph must remain
+// live and immutable. A nonzero deferred count means the index is partial.
+bool boot_collect_build(BootArena* arena, BootFiles* graph, usize symbols, usize occurrences, usize buckets, BootDeclarations* out, BootCollectError* error) {
+  if (error == null) return false;
+  error->status = BOOT_COLLECT_OK;
+  error->file = 0;
+  error->node = 0;
+  error->token = 0;
+  error->previous_file = 0;
+  error->previous_node = 0;
+  if (arena == null || graph == null || out == null || out->entries != null || out->groups != null || out->table.symbols != null || graph->files == null || graph->edges == null || graph->file_count == 0 || graph->file_count > graph->file_capacity || graph->edge_count > graph->edge_capacity || symbols == 0 || occurrences == 0 || buckets == 0) {
+    error->status = BOOT_COLLECT_STATE;
+    return false;
+  }
+  usize limit = ~((usize)0);
+  if (symbols > limit / (usize)size(BootDeclGroup) || occurrences > limit / (usize)size(BootDeclEntry)) {
+    error->status = BOOT_COLLECT_SPACE;
+    return false;
+  }
+  usize mark = boot_arena_mark(arena);
+  BootDeclarations result = {{null,null,null,0,0,0,0,0,0},null,null,occurrences,0,0};
+  if (!boot_symbols_init(&result.table, arena, symbols, 1, buckets)) {
+    error->status = BOOT_COLLECT_SPACE;
+    return false;
+  }
+  result.entries = (BootDeclEntry*)boot_arena_push(arena, occurrences * (usize)size(BootDeclEntry), (usize)alignment(BootDeclEntry));
+  result.groups = (BootDeclGroup*)boot_arena_push(arena, symbols * (usize)size(BootDeclGroup), (usize)alignment(BootDeclGroup));
+  usize scratch = boot_arena_mark(arena);
+  u8* visited = boot_arena_push(arena, graph->file_count, 1);
+  if (result.entries == null || result.groups == null || visited == null) {
+    error->status = BOOT_COLLECT_SPACE;
+    boot_arena_rewind(arena, mark);
+    return false;
+  }
+  for (usize i = 0; i < graph->file_count; i++) visited[i] = 0;
+  visited[0] = 1;
+  BootCollectWalk walk = {graph,&result,visited,0,error};
+  bool ok = boot_collect_container(&walk, 1, graph->files[0].root, 0);
+  if (ok && (walk.edge != graph->edge_count || result.deferred != graph->deferred)) ok = boot_collect_fail(&walk, BOOT_COLLECT_STATE, 0, 0, 0);
+  if (!ok) {
+    boot_arena_rewind(arena, mark);
+    return false;
+  }
+  boot_arena_rewind(arena, scratch);
+  *out = result;
+  return true;
+}
+
+usize boot_collect_lookup(BootDeclarations* declarations, BootTokenBuffer* buffer, usize token, u32 space) {
+  BootName name = {null,0};
+  if (declarations == null || !boot_name_token(buffer, token, &name)) return 0;
+  return boot_symbol_lookup(&declarations->table, name, space, false);
+}

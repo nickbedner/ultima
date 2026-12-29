@@ -1,0 +1,91 @@
+include "../bootstrap/llvm_functions.ult";
+
+// Actual parsed unit, rather than synthetic declarations. Verify the
+// prototype mapping, overload identity, linkage and rollback on collision.
+i32 boot_test_functions(BootArena* arena, BootLLVMBackend* backend, u32 width) {
+  BootUnitLimits limits = {16,32,128,256,31,512,256,128,128,128,width,8};
+  BootUnitState unit = uninitialized;
+  boot_unit_state_init(&unit);
+  BootUnitReport report = uninitialized;
+  u8[13] path = {102,117,110,99,116,105,111,110,115,46,117,108,116};
+  if (boot_unit_open(arena,path,13,&limits,&unit,&report) != BOOT_UNIT_OK) { print(report.stage); print(report.detail); return 1; }
+  usize mark = arena->used;
+  void*[512] cache = uninitialized;
+  void*[32] record_scratch = uninitialized;
+  void*[16] params = uninitialized;
+  u8[128] name = uninitialized;
+  BootLLVMRecordState records = uninitialized;
+  if (!boot_llvm_records_init(&records,backend,&unit.resolution,&unit.layouts,&cache[0],512,&record_scratch[0],32)) return 2;
+  BootLLVMFunctions registry = uninitialized;
+  boot_llvm_functions_init(&registry);
+  BootLLVMFunction[32] slots = uninitialized;
+  BootLLVMFunctionError error = uninitialized;
+  if (boot_llvm_functions_build(&registry,&unit,&records,&slots[0],1,&params[0],16,name,128,&error) || error.status != BOOT_LLVM_FUNCTION_SPACE) return 3;
+  if (boot_llvm_functions_build(&registry,&unit,&records,&slots[0],32,&params[0],0,name,128,&error) || error.status != BOOT_LLVM_FUNCTION_SPACE || registry.unit != null) return 4;
+  // A pre-existing late name forces rollback of earlier declarations.
+  u8[8] external_name = {102,111,114,101,105,103,110,0};
+  BootLLVMType word = LLVMIntTypeInContext(backend->context,32);
+  void*[1] args = {word};
+  BootLLVMValue collision = LLVMAddFunction(backend->module,external_name,LLVMFunctionType(word,&args[0],1,0));
+  if (boot_llvm_functions_build(&registry,&unit,&records,&slots[0],32,&params[0],16,name,128,&error) || error.status != BOOT_LLVM_FUNCTION_COLLISION || registry.unit != null) return 5;
+  for (usize i = 0; i < unit.declarations.count; i++) if (slots[i].value != null) return 6;
+  u8[7] helper_name = {104,101,108,112,101,114,0};
+  if (LLVMGetNamedFunction(backend->module,helper_name) != null || LLVMGetNamedFunction(backend->module,external_name) != collision || !boot_llvm_verify(backend,null)) return 7;
+  LLVMDeleteFunction(collision);
+  if (!boot_llvm_functions_build(&registry,&unit,&records,&slots[0],32,&params[0],16,name,128,&error) || error.status != 0 || arena->used != mark) return 8;
+  if (boot_llvm_functions_build(&registry,&unit,&records,&slots[0],32,&params[0],16,name,128,&error) || boot_llvm_functions_complete(&registry) || !boot_llvm_verify(backend,null)) return 9;
+  BootLLVMFunction* prototype = boot_llvm_function_get(&registry,1);
+  BootLLVMFunction* definition = boot_llvm_function_get(&registry,2);
+  BootLLVMFunction* small = boot_llvm_function_get(&registry,3);
+  BootLLVMFunction* large = boot_llvm_function_get(&registry,4);
+  BootLLVMFunction* private_fn = boot_llvm_function_get(&registry,5);
+  BootLLVMFunction* external_fn = boot_llvm_function_get(&registry,6);
+  if (prototype == null || definition == null || small == null || large == null || private_fn == null || external_fn == null || prototype != definition || small == large || small->signature == large->signature) return 10;
+  if (prototype->value != LLVMGetNamedFunction(backend->module,helper_name) || external_fn->value != LLVMGetNamedFunction(backend->module,external_name) || external_fn->definition || external_fn->private_linkage) return 11;
+  if (!small->private_linkage || !large->private_linkage || !private_fn->private_linkage || prototype->private_linkage || boot_llvm_function_get(&registry,0) != null || boot_llvm_function_finish(&registry,1) || boot_llvm_function_finish(&registry,6)) return 12;
+  // Construct trivial bodies solely to verify registry completion/linkage.
+  // Real AST-to-instruction lowering follows in the next part.
+  u8[6] label = {101,110,116,114,121,0};
+  for (usize i = 2; i <= 5; i++) {
+    BootLLVMFunction* item = boot_llvm_function_get(&registry,i);
+    BootLLVMBlock block = LLVMAppendBasicBlockInContext(backend->context,item->value,label);
+    LLVMPositionBuilderAtEnd(backend->builder,block);
+    LLVMBuildRet(backend->builder,LLVMGetParam(item->value,0));
+    LLVMClearInsertionPosition(backend->builder);
+    if (!boot_llvm_function_finish(&registry,i) || boot_llvm_function_finish(&registry,i)) return 13;
+    if (item->private_linkage && LLVMGetLinkage(item->value) != BOOT_LLVM_INTERNAL_LINKAGE) return 14;
+  }
+  BootLLVMFunction* main_fn = boot_llvm_function_get(&registry,7);
+  u8[5] main_name = {109,97,105,110,0};
+  if (main_fn == null || main_fn->private_linkage || main_fn->value != LLVMGetNamedFunction(backend->module,main_name) || boot_llvm_functions_complete(&registry)) return 15;
+  BootLLVMBlock main_block = LLVMAppendBasicBlockInContext(backend->context,main_fn->value,label);
+  LLVMPositionBuilderAtEnd(backend->builder,main_block);
+  LLVMBuildRet(backend->builder,LLVMConstInt(LLVMIntTypeInContext(backend->context,64),0,0));
+  LLVMClearInsertionPosition(backend->builder);
+  if (!boot_llvm_function_finish(&registry,7) || !boot_llvm_functions_complete(&registry) || !boot_llvm_verify(backend,null)) return 17;
+  boot_llvm_functions_init(&registry);
+  if (!boot_unit_close(&unit)) return 16;
+  return 0;
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena,512)) return 100;
+  BootLLVMBackend backend = uninitialized;
+  boot_llvm_init(&backend);
+  u8[10] name = {102,117,110,99,116,105,111,110,115,0};
+  u8[29] layout64 = {101,45,112,58,54,52,58,54,52,45,105,54,52,58,54,52,45,118,49,50,56,58,49,50,56,0,0,0,0};
+  u8[29] layout32 = {101,45,112,58,51,50,58,51,50,45,105,54,52,58,54,52,45,118,49,50,56,58,49,50,56,0,0,0,0};
+  i32 result = 101;
+  if (boot_llvm_open(&backend,name) && boot_llvm_set_layout(&backend,layout64)) result = boot_test_functions(&arena,&backend,64);
+  boot_llvm_close(&backend);
+  if (result == 0) {
+    result = 102;
+    if (boot_llvm_open(&backend,name) && boot_llvm_set_layout(&backend,layout32)) result = boot_test_functions(&arena,&backend,32);
+  }
+  boot_llvm_close(&backend);
+  if (!boot_arena_dispose(&arena)) return 103;
+  if (result != 0) return (i64)result;
+  print("bootstrap llvm functions ok");
+  return 0;
+}

@@ -1,0 +1,2 @@
+@comptime if (target.os == OS_WINDOWS) { const X = 1; }
+i32 f() { return 2; }

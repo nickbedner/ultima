@@ -42,7 +42,7 @@ struct Matrix2 alias Matrix2 {
     }};
     return result;
   }
-}
+};
 
 internal Matrix2 matrix2_identity() @nodiscard {
   Matrix2 result = {{vec2(1, 0), vec2(0, 1)}};
@@ -89,7 +89,7 @@ struct Matrix3 alias Matrix3 {
     }};
     return result;
   }
-}
+};
 
 internal Matrix3 matrix3_identity() @nodiscard {
   Matrix3 result = {{vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1)}};
@@ -137,7 +137,7 @@ struct Matrix4 alias Matrix4 {
     }};
     return result;
   }
-}
+};
 
 internal Matrix4 matrix4_identity() @nodiscard {
   Matrix4 result = {{vec4(1, 0, 0, 0), vec4(0, 1, 0, 0), vec4(0, 0, 1, 0), vec4(0, 0, 0, 1)}};
@@ -183,7 +183,7 @@ struct DMatrix2 alias DMatrix2 {
     }};
     return result;
   }
-}
+};
 
 internal DMatrix2 dmatrix2_identity() @nodiscard {
   DMatrix2 result = {{dvec2(1, 0), dvec2(0, 1)}};
@@ -230,7 +230,7 @@ struct DMatrix3 alias DMatrix3 {
     }};
     return result;
   }
-}
+};
 
 internal DMatrix3 dmatrix3_identity() @nodiscard {
   DMatrix3 result = {{dvec3(1, 0, 0), dvec3(0, 1, 0), dvec3(0, 0, 1)}};
@@ -278,7 +278,7 @@ struct DMatrix4 alias DMatrix4 {
     }};
     return result;
   }
-}
+};
 
 internal DMatrix4 dmatrix4_identity() @nodiscard {
   DMatrix4 result = {{dvec4(1, 0, 0, 0), dvec4(0, 1, 0, 0), dvec4(0, 0, 1, 0), dvec4(0, 0, 0, 1)}};

@@ -24,7 +24,7 @@ static void small_lists(void) {
   assert(!nodes.live_bytes && !builders.live_bytes);
 
   // Empty lists remain NULL; nested small lists do not map scratch pages.
-  parser_init(&p, "callback u32 C(u32, u32); struct S alias S { u32 x,y; const X={1,2}; } "
+  parser_init(&p, "callback u32 C(u32, u32); struct S alias S { u32 x,y; const X={1,2}; }; "
     "enum E : u32 { A,B,C } u32 f(u32 x) { return x; } void empty() {} "
     "i64 main() { S s={1,2}; u32[2] a={3,4}; f(f(5)); return 0; }");
   p.builders.stats = &builders;
@@ -49,7 +49,7 @@ static void spilled_lists(void) {
   const char* text =
     "callback u32 CB(u32,u32,u32,u32,u32,u32,u32,u32,u32); "
     "enum E : u32 { A,B,C,D,E0,F,G,H,I } "
-    "struct S alias S { u32 a,b,c,d,e,f,g,h,i; const A={0}; const B={1}; const C={2}; const D={3}; const E={4}; } "
+    "struct S alias S { u32 a,b,c,d,e,f,g,h,i; const A={0}; const B={1}; const C={2}; const D={3}; const E={4}; }; "
     "u32 f(u32 a,u32 b,u32 c,u32 d,u32 e,u32 f,u32 g,u32 h,u32 i) { return i; } "
     "i64 main() { S s={0,1,2,3,4,5,6,7,8}; "
     "u32[9] a={0,1,2,3,4,5,6,7,8}; "

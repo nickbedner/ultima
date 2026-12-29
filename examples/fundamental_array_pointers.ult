@@ -1,5 +1,5 @@
-struct Cell alias Cell { i32 value; }
-struct Grid alias Grid { i32[4] row; }
+struct Cell alias Cell { i32 value; };
+struct Grid alias Grid { i32[4] row; };
 void update(i32[4]* row) { (*row)[1] += 5; }
 i32[4]* advance(i32[4]* row) { return row + 1; }
 void clear(i32[4] row) { row = 0; }

@@ -1,6 +1,6 @@
 const N = 3;
 i32[N] make() { i32[N] a = {1,2,3}; return a; }
-struct pair alias pair { i32 x,y; }
+struct pair alias pair { i32 x,y; };
 pair build() { pair p = {4,5}; return p; }
 global i32[N] data = @comptime make();
 global pair point = @comptime build();

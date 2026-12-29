@@ -1,0 +1,3 @@
+include "expression.ult";
+
+// Compatibility include: type and expression grammar share a recursion budget.

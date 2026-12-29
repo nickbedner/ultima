@@ -1,7 +1,7 @@
 include "../lib/vector_aliases.hult";
 
 enum Material : u8 { ICE, WOOD, ROCK }
-struct Pair alias Pair { i32 x; vec3 v; }
+struct Pair alias Pair { i32 x; vec3 v; };
 i32 verify() {
   i32 zero=0;
   i32 x = switch (5) { case 0,1: 1 / zero; case 2..8: 20; default: 1 / zero; };

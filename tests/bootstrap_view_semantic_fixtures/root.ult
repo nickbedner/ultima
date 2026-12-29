@@ -1,0 +1,16 @@
+include "types.hult";
+struct Holder alias Holder {
+  u8 tag;
+  view Word[] words;
+  view u32[] again;
+  view Particle[] records;
+  view soa Particle[] columns;
+  view aosoa(8) Particle[] blocks;
+  view aosoa(4) Particle[] smaller;
+  view aosoa_components(8) Particle[] components;
+  view aosoa_components(8) Nested[] nested;
+  view simd f32[4][] vectors;
+  u8 tail;
+};
+view u32[] passthrough(view u32[]* input);
+i64 main() { return 0; }

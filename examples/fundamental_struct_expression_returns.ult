@@ -26,7 +26,7 @@ struct Vector3 alias Vector3 {
     f32[3] values = {x, y, z};
     return values[index];
   }
-}
+};
 
 Vector3 make(f32 y) {
   return {.y = y};

@@ -1,5 +1,5 @@
-union data alias data { u8 first; u64 wide; u8[13] bytes; }
-struct holder alias holder { u8 tag; data payload; u8 end; }
+union data alias data { u8 first; u64 wide; u8[13] bytes; };
+struct holder alias holder { u8 tag; data payload; u8 end; };
 const STRIDE = size(data);
 const ALIGN = alignment(data);
 const OFF = offset(holder, payload);

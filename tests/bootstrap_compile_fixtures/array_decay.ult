@@ -1,0 +1,29 @@
+struct Buffer alias Buffer {
+  i32[4] data;
+};
+global i32[4] values = 0;
+void set_first(i32* data, i32 value) { data[0] = value; }
+void forward_fixed(i32[4] data) { set_first(data,11); }
+void forward_unsized(i32[] data) { set_first(data,12); }
+i32* member_address(Buffer* buffer) { return buffer->data; }
+i64 main() {
+  i32[4] local = 0;
+  i32* pointer_value = local;
+  set_first(local,7);
+  print(pointer_value[0]);
+  forward_fixed(local);
+  print(local[0]);
+  forward_unsized(local);
+  print(local[0]);
+  Buffer buffer = {0};
+  set_first(buffer.data,13);
+  print(buffer.data[0]);
+  pointer_value = member_address(&buffer);
+  print(pointer_value[0]);
+  i32[2][4] matrix = 0;
+  set_first(matrix[1],14);
+  print(matrix[1][0]);
+  set_first(values,15);
+  print(values[0]);
+  return 0;
+}

@@ -1,0 +1,2 @@
+i32 first() { const X = 1.25; return 1; }
+i32 second() { return 2; }

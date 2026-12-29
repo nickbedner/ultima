@@ -3,7 +3,7 @@ typedef u32 MeshID;
 typedef i16 Delta;
 alias TextureID TextureAlias;
 alias u32 RawID;
-struct Resource alias Resource { TextureID texture; MeshID mesh; }
+struct Resource alias Resource { TextureID texture; MeshID mesh; };
 
 TextureID identity(TextureID id) { return id; }
 i32 classify(TextureID id) { return 1; }

@@ -1,0 +1,1 @@
+void work() { persist u8 value = 256; }

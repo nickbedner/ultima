@@ -1,0 +1,2 @@
+const u64 N = 4294967296;
+alias u8[N] Buffer;

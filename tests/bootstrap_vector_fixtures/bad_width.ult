@@ -1,0 +1,2 @@
+alias u64 Wide;
+alias simd Wide[16] Bad;

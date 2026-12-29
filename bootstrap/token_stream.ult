@@ -1,0 +1,130 @@
+include "source.ult";
+
+const i32 BOOT_TOKEN_NO_SPACE = 5;
+const i32 BOOT_TOKEN_BAD_SOURCE = 6;
+
+struct BootTokenBuffer alias BootTokenBuffer {
+  BootToken* tokens;
+  usize count;
+  u8* source;
+  usize source_length;
+};
+
+struct BootTokenError alias BootTokenError {
+  i32 status;
+  usize offset;
+  usize line;
+  usize column;
+};
+
+void boot_token_error(BootTokenError* error, i32 status, BootToken* token) {
+  error->status = status;
+  error->offset = token->start;
+  error->line = token->line;
+  error->column = token->column;
+}
+
+// Two scans give exact allocation size without growth or temporary buffers.
+// Source must be immutable, NUL-free, live and outside unused arena storage.
+// out remains unchanged on failure; error is always written.
+i32 boot_tokens_build(BootArena* arena, BootSource* source, BootTokenBuffer* out, BootTokenError* error) {
+  BootToken token = {0, 0, 0, 1, 1};
+  boot_token_error(error, BOOT_OK, &token);
+  if ((source->bytes == null && source->length != 0) || source->length == ~((usize)0)) {
+    boot_token_error(error, BOOT_TOKEN_BAD_SOURCE, &token);
+    return BOOT_TOKEN_BAD_SOURCE;
+  }
+  usize max_count = (~((usize)0)) / (usize)size(BootToken);
+  BootLexer lexer = {null, 0, 0, 1, 1, false, 0};
+  boot_source_lexer(source, &lexer);
+  usize count = 0;
+  while (true) {
+    i32 status = boot_next(&lexer, &token);
+    if (status != BOOT_OK) {
+      boot_token_error(error, status, &token);
+      return status;
+    }
+    if (count == max_count) {
+      boot_token_error(error, BOOT_TOKEN_NO_SPACE, &token);
+      return BOOT_TOKEN_NO_SPACE;
+    }
+    count++;
+    if (token.kind == BOOT_TOK_EOF) break;
+  }
+  usize mark = boot_arena_mark(arena);
+  BootToken* tokens = (BootToken*)boot_arena_push(arena, count * (usize)size(BootToken), (usize)alignment(BootToken));
+  if (tokens == null) {
+    boot_token_error(error, BOOT_TOKEN_NO_SPACE, &token);
+    return BOOT_TOKEN_NO_SPACE;
+  }
+  boot_source_lexer(source, &lexer);
+  for (usize i = 0; i < count; i++) {
+    i32 status = boot_next(&lexer, tokens + i);
+    if (status != BOOT_OK) {
+      boot_token_error(error, status, tokens + i);
+      boot_arena_rewind(arena, mark);
+      return status;
+    }
+    if ((tokens[i].kind == BOOT_TOK_EOF) != (i == count - 1)) {
+      boot_token_error(error, BOOT_TOKEN_BAD_SOURCE, tokens + i);
+      boot_arena_rewind(arena, mark);
+      return BOOT_TOKEN_BAD_SOURCE;
+    }
+  }
+  out->tokens = tokens;
+  out->count = count;
+  out->source = source->bytes;
+  out->source_length = source->length;
+  return BOOT_OK;
+}
+
+// All valid buffers contain one final EOF. Lookahead saturates at that token.
+struct BootTokenStream alias BootTokenStream {
+  BootTokenBuffer* buffer;
+  usize cursor;
+};
+
+bool boot_stream_init(BootTokenStream* stream, BootTokenBuffer* buffer) {
+  if (buffer == null || buffer->tokens == null || buffer->count == 0) return false;
+  if (buffer->tokens[buffer->count - 1].kind != BOOT_TOK_EOF) return false;
+  stream->buffer = buffer;
+  stream->cursor = 0;
+  return true;
+}
+
+BootToken* boot_stream_peek(BootTokenStream* stream, usize ahead) {
+  usize remaining = stream->buffer->count - 1 - stream->cursor;
+  if (ahead > remaining) ahead = remaining;
+  return stream->buffer->tokens + stream->cursor + ahead;
+}
+
+BootToken* boot_stream_advance(BootTokenStream* stream) {
+  BootToken* token = boot_stream_peek(stream, 0);
+  if (token->kind != BOOT_TOK_EOF) stream->cursor++;
+  return token;
+}
+
+bool boot_stream_match(BootTokenStream* stream, u32 kind) {
+  if (boot_stream_peek(stream, 0)->kind != kind) return false;
+  boot_stream_advance(stream);
+  return true;
+}
+
+usize boot_stream_mark(BootTokenStream* stream) { return stream->cursor; }
+
+// Marks belong to the same live token buffer. Restore is cursor-only.
+bool boot_stream_restore(BootTokenStream* stream, usize mark) {
+  if (mark >= stream->buffer->count) return false;
+  stream->cursor = mark;
+  return true;
+}
+
+// Compare original spelling without allocating or decoding a literal.
+bool boot_token_text_equal(BootTokenBuffer* buffer, BootToken* token, u8* text, usize length) {
+  if (token->length != length || (text == null && length != 0)) return false;
+  if (token->start > buffer->source_length || length > buffer->source_length - token->start) return false;
+  for (usize i = 0; i < length; i++) {
+    if (buffer->source[token->start + i] != text[i]) return false;
+  }
+  return true;
+}

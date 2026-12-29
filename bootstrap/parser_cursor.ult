@@ -1,0 +1,36 @@
+include "token_stream.ult";
+
+struct BootParseError alias BootParseError {
+  bool present;
+  u32 expected;
+  u32 actual;
+  usize offset;
+  usize line;
+  usize column;
+};
+
+// First-error diagnostic. No implicit recovery or cursor motion on failure.
+void boot_parse_error_clear(BootParseError* error) {
+  error->present = false;
+  error->expected = 0;
+  error->actual = 0;
+  error->offset = 0;
+  error->line = 0;
+  error->column = 0;
+}
+
+bool boot_parse_expect(BootTokenStream* stream, u32 kind, BootParseError* error) {
+  if (error->present) return false;
+  BootToken* token = boot_stream_peek(stream, 0);
+  if (token->kind == kind) {
+    boot_stream_advance(stream);
+    return true;
+  }
+  error->present = true;
+  error->expected = kind;
+  error->actual = token->kind;
+  error->offset = token->start;
+  error->line = token->line;
+  error->column = token->column;
+  return false;
+}

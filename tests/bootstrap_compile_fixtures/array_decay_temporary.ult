@@ -1,0 +1,3 @@
+i32[4] create() { i32[4] data = 0; return data; }
+void take(i32* value) {}
+i64 main() { take(create()); return 0; }

@@ -1,0 +1,23 @@
+struct FillRecord alias FillRecord { i32 value; i32[2] pair; };
+global i32 calls = 0;
+FillRecord make_fill(i32 value) {
+  calls++;
+  FillRecord item = {value,{value,value + 1}};
+  return item;
+}
+i64 main() {
+  FillRecord[3] data = make_fill(7);
+  print(data[2].pair[1]);
+  print(calls);
+  data[0].value = 11;
+  data = data[0];
+  data[0].value = 99;
+  print(data[1].value);
+  FillRecord seed = {21,{22,23}};
+  FillRecord[2][2] matrix = seed;
+  print(matrix[1][1].pair[0]);
+  matrix = make_fill(30);
+  print(matrix[1][0].pair[1]);
+  print(calls);
+  return 0;
+}

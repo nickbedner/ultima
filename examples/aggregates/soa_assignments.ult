@@ -4,7 +4,7 @@ struct Particle alias Particle {
   vec3 position;
   i32 lifetime;
   bool active;
-}
+};
 void update(Particle[3] records) {
   soa Particle[3] columns;
   columns = records;

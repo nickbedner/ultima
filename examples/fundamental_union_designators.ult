@@ -1,6 +1,6 @@
 struct Pair alias Pair {
   i32 x, y;
-}
+};
 
 union Value alias Value {
   u8 first;
@@ -10,25 +10,25 @@ union Value alias Value {
   i32[3] array;
   simd f32[4] lanes;
   i32* pointer;
-}
+};
 
 union Word alias Word {
   u64 bits;
   f32 real;
   bool enabled;
-}
+};
 
 union Reference alias Reference {
   void* raw;
   i32* number;
-}
+};
 
 global i32 target = 42;
 global Reference ref = {.number = &target};
 global Value wide = {.bits = 4294967298};
 global Value real = {.real = 3.5};
 global Word flag = {.enabled = true};
-struct Holder alias Holder { Value value; }
+struct Holder alias Holder { Value value; };
 global Holder holder = {.value = {.bits = 12345}};
 global Value[2] table = {[1] = {.bits = 70000}};
 

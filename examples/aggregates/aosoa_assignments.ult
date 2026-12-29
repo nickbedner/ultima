@@ -4,7 +4,7 @@ struct Particle alias Particle {
   vec3 position;
   i32 lifetime;
   bool active;
-}
+};
 
 const Particle[5] SEEDS = {{vec3(1), 1, true}, {vec3(2), 2, false}, {vec3(3), 3, true}, {vec3(4), 4, false}, {vec3(5), 5, true}};
 

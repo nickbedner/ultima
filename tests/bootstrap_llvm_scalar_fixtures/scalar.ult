@@ -1,0 +1,314 @@
+i32 add(i32 value) { return (value + 2) * 3 - 1; }
+i64 widen(i32 value) { return value + 5; }
+u64 widen_unsigned(u32 value) { return value + 7; }
+i32 negative() { return -42; }
+bool truth() { return true; }
+bool identity(bool value) { return value; }
+void nothing() {}
+i64 main() { return 0; }
+i32 mutate(i32 value) {
+  i32 local = value + 2;
+  local *= 3;
+  local -= 1;
+  local++;
+  local--;
+  value = local;
+  return value;
+}
+i64 local_widen(i32 value) {
+  i32 local = value;
+  i64 wide = local + 5;
+  return wide;
+}
+i32 lexical(i32 value) {
+  i32 local = value;
+  {
+    i32 local = 7;
+    local += 1;
+  }
+  return local;
+}
+i32 constants(i32 value) {
+  const i32 OFFSET = 4;
+  const NEXT = OFFSET + 1;
+  i32 local = value + NEXT;
+  return local;
+}
+bool local_bool(bool value) {
+  bool flag = value;
+  flag = false;
+  return flag;
+}
+void no_return(i32 value) {
+  i32 local = value;
+  local += 1;
+}
+
+bool signed_less(i32 a, i32 b) { return a < b; }
+bool unsigned_greater(u32 a, u32 b) { return a > b; }
+bool mixed_equal(i16 a, u8 b) { return a == b; }
+bool bool_not_equal(bool a, bool b) { return a != b; }
+bool nested_compare(i32 a, i64 b) { return !((a + 1) >= b); }
+bool unsigned_le(u8 a) { return a <= 255; }
+i64 negate(i32 a) { return -a; }
+u64 bits_widen(u8 a, u8 b) { return ~((a & b) | (a ^ b)); }
+u32 bit_updates(u32 a, u32 b) {
+  a &= b;
+  a |= 8;
+  a ^= b;
+  return a;
+}
+i64 signed_shift(i32 a) { return a >> 3; }
+u64 unsigned_shift(u32 a) { return a >> (3); }
+u64 shift_left(u32 a) { return a << 31; }
+i8 negative_byte() { return -128; }
+
+// Branch statements exercise single-statement children as well as blocks.
+i32 branch_choose(bool flag, i32 value) {
+  if (flag) return value + 2;
+  else return value - 3;
+}
+i32 branch_merge(bool flag, i32 value) {
+  if (flag) value += 4;
+  else value -= 5;
+  return value;
+}
+i32 branch_one(bool flag, i32 value) {
+  if (flag) value *= 3;
+  return value;
+}
+i32 branch_early(bool flag, i32 value) {
+  if (flag) return 7;
+  return value;
+}
+i32 branch_nested(i32 value) {
+  if (value < 0) {
+    i32 local = value;
+    if (local < -10) return -1;
+    local += 3;
+    value = local;
+  } else if (value == 0) return 1;
+  else value += 2;
+  return value;
+}
+i32 branch_all_return(bool a, bool b) {
+  if (a) {
+    if (b) return 1;
+    else return 2;
+  } else return 3;
+}
+void branch_void(bool flag) {
+  if (flag) return;
+  else { i32 local = 1; local += 2; }
+}
+i32 branch_else_early(bool flag, i32 value) {
+  if (flag) value += 2;
+  else return -1;
+  return value;
+}
+
+// The local must be allocated once but initialized on every iteration.
+i32 loop_while(i32 n) {
+  i32 sum = 0;
+  while (n > 0) {
+    i32 local = n;
+    sum += local;
+    n--;
+  }
+  return sum;
+}
+i32 loop_do(i32 n) {
+  i32 sum = 0;
+  do {
+    sum++;
+    n--;
+    if (n > 2) continue;
+    sum += 2;
+  } while (n > 0);
+  return sum;
+}
+i32 loop_nested(i32 n) {
+  i32 sum = 0;
+  while (n > 0) {
+    n--;
+    i32 inner = 4;
+    while (inner > 0) {
+      inner--;
+      if (inner == 2) continue;
+      if (inner == 0) break;
+      sum += inner;
+    }
+    if (n == 2) break;
+  }
+  return sum;
+}
+i32 loop_for(i32 n) {
+  i32 sum = 0;
+  for (i32 i = 0; i < n; i++) {
+    if (i == 2) continue;
+    if (i == 5) break;
+    i32 local = i;
+    sum += local;
+  }
+  return sum;
+}
+i32 loop_empty_clauses(i32 n) {
+  for (;;) {
+    if (n == 0) break;
+    n--;
+  }
+  return n;
+}
+i32 loop_return(i32 n) {
+  while (n > 0) return n;
+  return 0;
+}
+i32 loop_unbraced(i32 n) {
+  while (n > 0) n--;
+  return n;
+}
+i32 loop_terminated(bool flag) {
+  while (true) {
+    if (flag) break;
+    else continue;
+  }
+  return 1;
+}
+
+// Arithmetic guards must execute only on the evaluated path.
+bool short_and(bool a, bool b) { return a && b; }
+bool short_or(bool a, bool b) { return a || b; }
+bool short_nested(bool a, bool b, bool c) { return (a || b) && (b || c); }
+bool short_guard(bool a, i32 x, i32 y) { return a && (x / y > 0); }
+i32 signed_div(i32 x, i32 y) { return x / y; }
+i32 signed_rem(i32 x, i32 y) { return x % y; }
+u32 unsigned_div(u32 x, u32 y) { return x / y; }
+u32 unsigned_rem(u32 x, u32 y) { return x % y; }
+u8 shift_full_count(u8 x, u64 count) { return x << count; }
+i32 shift_negative_count(i32 x, i8 count) { return x >> count; }
+i32 compound_divrem(i32 x, i32 y) { x /= y; x %= y; return x; }
+u8 compound_shift(u8 x, u64 count) { x <<= count; x >>= count; return x; }
+i32 short_loop(i32 x, i32 y) {
+  while (y != 0 && x / y > 2) x--;
+  return x;
+}
+
+// Direct calls, including nested argument buffers and canonical overloads.
+i32 direct_call(i32 value) { return add(value); }
+i64 widened_call(i32 value) { return add(value); }
+i32 nested_call(i32 value) { return add(mutate(add(value))); }
+i32 call_two(i32 a, i32 b) { return signed_div(add(a),mutate(b)); }
+i32 call_zero() { return negative(); }
+void call_statement(i32 value) { nothing(); add(value); no_return(value); }
+i32 recursive_call(i32 n) { if (n <= 1) return 1; return n * recursive_call(n - 1); }
+i32 choose_call(i32 a) { return a + 1; }
+i64 choose_call(i64 a) { return a + 2; }
+i32 call_overload32(i32 a) { return choose_call(a); }
+i64 call_overload64(i64 a) { return choose_call(a); }
+i32 call_forward(i32 a) { return later_call(a); }
+i32 later_call(i32 a) { return a + 3; }
+extern i32 abs(i32 value);
+i32 external_call(i32 a) { return abs(a); }
+
+// Explicit integer conversion uses source signedness, even when the target
+// changes signedness. Equal-width bitcasts preserve the same LLVM bits.
+u64 cast_signed_to_unsigned(i16 n) { return (u64)n; }
+i64 cast_unsigned_to_signed(u16 n) { return (i64)n; }
+u8 cast_narrow(i64 n) { return (u8)n; }
+i32 cast_same(u32 n) { return (i32)n; }
+u32 cast_bits(i32 n) { return bitcast(u32,n); }
+i64 bitcast_widen(u32 n) { return bitcast(i32,n); }
+i32 cast_arithmetic(i32 n) { return (i32)(u16)(n + 2); }
+u8 cast_literal() { return (u8)300; }
+u64 layout_array() { return size(i32[3]); }
+u64 layout_pointer() { return size(i32*); }
+u64 layout_align() { return alignment(i16); }
+u32 layout_narrow() { return (u32)size(i32[3]); }
+
+// Opaque pointers retain semantic pointee identities. Dereference storage
+// exactly once, including read-modify-write and pointer-to-pointer stores.
+i32 pointer_local(i32 n) {
+  i32* p = &n;
+  *p += 3;
+  (*p)++;
+  return *p;
+}
+i32 pointer_chain(i32 n) {
+  i32* p = &n;
+  i32** pp = &p;
+  **pp = 42;
+  return **pp;
+}
+i32* pointer_identity(i32* p) { return &*p; }
+i32 pointer_call(i32 n) { i32* p = pointer_identity(&n); *p = 9; return n; }
+bool pointer_null(i32* p) { i32* q = (null); return p != q && null == q; }
+bool pointer_order(i32* p, i32* q) { return p <= q; }
+u64 pointer_address(i32* p) { return (u64)p; }
+i32* pointer_from_address(u64 n) { return (i32*)n; }
+void* pointer_retype(i32* p) { return (void*)p; }
+i32* pointer_null_cast() { return (i32*)null; }
+
+// Raw pointer offsets retain element stride and source offset signedness.
+i32* pointer_add(i32* p, i8 n) { return p + n; }
+i32* pointer_sub(i32* p, u16 n) { return p - n; }
+i32* pointer_updates(i32* p, u32 n) { p += n; p++; p -= n; p--; return p; }
+isize pointer_diff(i32* p, i32* q) { return p - q; }
+i64 pointer_diff_wide(i32* p, i32* q) { return p - q; }
+i32 pointer_index(i32* p, i16 n) { return p[n]; }
+i32 pointer_index_update(i32* p, u32 n) { p[n] = 4; p[n] += 2; p[n]++; return p[n]; }
+i32* pointer_index_address(i32* p, i32 n) { return &p[n]; }
+i32** pointer_stride(i32** p, i32 n) { return p + n; }
+i32* pointer_indirect_update(i32** p, i32 n) { *p += n; return *p; }
+
+// Fixed array storage, bounded indexing, and broadcast evaluation once.
+i32 array_fill(i32 value, i32 index) { i32[4] data = value + 1; return data[index]; }
+i32 array_list(i32 index) { i32[3] data = {1,2,3}; data[index] += 4; return data[index]; }
+i32 array_nested(i32 row, i32 col) { i32[2][2] data = {{1,2},{3,4}}; return data[row][col]; }
+i32 array_copy(i32 index) { i32[4] a = {1,2,3,4}; i32[4] b = a; b = a; return b[index]; }
+i32 array_late(i32 index) { const COUNT = 4; i32[COUNT] data = 7; return data[index]; }
+i32 array_uninit(i32 index) { i32[2] data = uninitialized; data[0] = 5; data[1] = 6; return data[index]; }
+i32 array_address(i32 index) { i32[4] data = 0; i32* p = &data[index]; *p = 42; return data[index]; }
+
+// Borrow the original array storage, preserving the declared bound rather
+// than the caller's capacity. Unsized parameters deliberately have no bound.
+i32 borrow_fixed(i32[2] data, i32 index) { data[index] += 5; return data[index]; }
+i32 borrow_unsized(i32[] data, i32 index) { data[index] += 3; return data[index]; }
+i32 borrow_forward_fixed(i32[4] data, i32 index) { return borrow_fixed(data,index); }
+i32 borrow_forward_unsized(i32[] data, i32 index) { return borrow_unsized(data,index); }
+i32 borrow_from_pointer(i32* data, i32 index) { return borrow_unsized(data,index); }
+i32 borrow_from_fixed(i32[4] data, i32 index) { return borrow_unsized(data,index); }
+i32 borrow_call(i32 index) { i32[4] data = 1; borrow_fixed(data,index); borrow_unsized(data,index); return data[index]; }
+i32 borrow_row(i32 index) { i32[2][2] data = {{1,2},{3,4}}; borrow_fixed(data[1],index); return data[1][index]; }
+i32* borrow_address(i32[] data, i32 index) { return &data[index]; }
+i32[3] array_return(i32 value) { i32[3] data = value; return data; }
+i32[3] array_return_borrow(i32[3] data) { return data; }
+i32[3] array_return_call(i32 value) { return array_return(value); }
+i32 array_receive(i32 value, i32 index) { i32[3] data = array_return(value); data = array_return(value + 1); return data[index]; }
+i32 array_return_copy(i32 index) { i32[3] data = {1,2,3}; i32[3] copy = array_return_borrow(data); data[0] = 42; return copy[index]; }
+
+// Record storage uses physical ordinals, not raw LLVM element indices.
+struct Pair79 alias Pair79 { i32 x; i32 y; };
+struct Packet79 alias Packet79 { u8 tag; align(16) Pair79 pair; i32[2] values; };
+i32 record_local(i32 n) { Pair79 p = {n,2}; p.x += p.y; return p.x; }
+i32 record_arrow(Pair79* p) { p->x++; return p->x; }
+i32 record_nested(i32 n) { Packet79 p = {1,{n,2},{3,4}}; p.pair.y += p.values[1]; return p.pair.y; }
+i32 record_copy(i32 n) { Pair79 p = {n,2}; Pair79 q = p; p.x = 9; q.y = q.x; p = q; return p.y; }
+i32 record_array(i32 n) { Pair79[2] p = {{1,2},{3,4}}; p[n].x += 5; return p[n].x; }
+i32 record_address(Pair79* p) { i32* q = &p->y; *q = 42; return p->y; }
+i32 record_borrow(Pair79[2] p) { p[1].y = 7; return p[1].y; }
+i32 record_borrow_call() { Pair79[2] p = {{1,2},{3,4}}; record_borrow(p); return p[1].y; }
+Pair79 record_return(i32 n) { Pair79 p = {n,2}; return p; }
+i32 record_value(Pair79 p) { p.x += p.y; return p.x; }
+i32 record_calls(i32 n) { Pair79 p = record_return(n); i32 result = record_value(p); return result + p.x; }
+i32 record_uninit(i32 n) { Pair79 p = uninitialized; p.x = n; p.y = 3; return p.x + p.y; }
+
+// Text values use private immutable NUL-terminated storage, not stack bytes.
+str text_literal() { return "line\n\t\\\""; }
+str text_identity(str value) { return value; }
+str text_call() { str value = ""; value = text_identity("hello"); return value; }
+char char_literal() { return '\0'; }
+bool char_compare(char value) { char local = '\n'; return value == local || value != '\''; }
+void print_values(i8 small, u32 wide, u64 large, bool flag, char letter, str text) {
+  print(small); print(wide); print(large); print(flag); print(letter); print(text);
+  print("literal"); print('\t');
+}

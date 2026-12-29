@@ -1,0 +1,5 @@
+struct Thing alias Thing {
+  i32 value;
+  i32 get() { return value; }
+};
+i32 f() { return 2; }

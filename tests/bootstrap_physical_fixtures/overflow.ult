@@ -1,0 +1,1 @@
+struct Huge alias Huge { u64[1073741824] data; };

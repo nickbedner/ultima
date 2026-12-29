@@ -12,7 +12,7 @@ struct Particle alias Particle {
   vec3 position;
   vec3 velocity;
   f32 lifetime;
-}
+};
 ```
 
 ## Array of structures (AoS)
@@ -343,7 +343,7 @@ struct Body alias Body {
   vec3 position;
   vec3 velocity;
   f32 lifetime;
-}
+};
 
 aosoa_components(8) Body[1024] bodies;
 for (i32 b = 0; b < 128; b++) {
@@ -418,8 +418,8 @@ for (i32 b = 0; b < 128; b++) {
 ## Recursive component-split storage
 
 ```c
-struct Transform alias Transform { vec3 position; vec3 rotation; }
-struct Entity alias Entity { Transform transform; u32 flags; }
+struct Transform alias Transform { vec3 position; vec3 rotation; };
+struct Entity alias Entity { Transform transform; u32 flags; };
 aosoa_components(8) Entity[1024] entities;
 entities.blocks[0].transform.position.x[3] = 5.0;
 ```

@@ -1,11 +1,11 @@
-struct Point alias Point { i32 x, y; }
+struct Point alias Point { i32 x, y; };
 struct Item alias Item {
   i32 id;
   Point position;
   i32[3] values;
   simd f32[4] color;
   bool enabled;
-}
+};
 
 i32 record_order(i32[1] state, i32 n) {
   state[0] = state[0] * 10 + n;
@@ -35,7 +35,7 @@ bool verify_designated() {
 const VERIFIED = verify_designated();
 global Item GLOBAL_ITEM = {.position = {.y = 11}, .id = 3};
 global i32 trace = 0;
-struct Ref alias Ref { i32* pointer; i32 value; }
+struct Ref alias Ref { i32* pointer; i32 value; };
 i32 next_value(i32 value) {
   trace = trace * 10 + value;
   return value;

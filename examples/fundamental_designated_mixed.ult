@@ -1,4 +1,4 @@
-struct Point alias Point { i32 x, y; }
+struct Point alias Point { i32 x, y; };
 i64 main() {
   Point p = {.y = 1, 2};
   return 0;

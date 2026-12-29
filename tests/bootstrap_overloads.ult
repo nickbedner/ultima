@@ -1,0 +1,143 @@
+include "../bootstrap/overloads.ult";
+
+bool boot_test_sig_load(BootArena* arena, u8* path, usize length, BootFiles* graph, BootDeclarations* declarations, BootTypeResolution* result) {
+  BootFileError file_error = uninitialized;
+  BootCollectError collect_error = uninitialized;
+  BootResolveError resolve_error = uninitialized;
+  if (!boot_files_build(arena, path, length, 8, 8, graph, &file_error)) return false;
+  if (!boot_collect_build(arena, graph, 64, 64, 7, declarations, &collect_error)) return false;
+  return boot_resolve_build(arena, graph, declarations, 128, 1, 64, result, &resolve_error);
+}
+
+usize boot_test_sig_find(BootDeclarations* declarations, u8* name, usize length, u32 space) {
+  BootName key = {name,length};
+  usize symbol = boot_symbol_lookup(&declarations->table, key, space, false);
+  if (symbol == 0) return 0;
+  return declarations->groups[symbol - 1].first;
+}
+
+bool boot_test_overload_good(BootArena* arena) {
+  usize start = boot_arena_mark(arena);
+  BootFiles graph = {null,null,0,0,0,0,0};
+  BootDeclarations declarations = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+  BootTypeResolution result = {{null,null,0,0,0,0},null,0};
+  u8[8] path = {114,111,111,116,46,117,108,116};
+  if (!boot_test_sig_load(arena, path, 8, &graph, &declarations, &result)) return false;
+  BootSignatures sigs = {null,null,0,0,0};
+  BootSignatureError sig_error = uninitialized;
+  if (!boot_sig_build(arena, &graph, &declarations, &result, 64, &sigs, &sig_error)) return false;
+  BootOverloads table = {null,null,null,0,0,0};
+  BootOverloadError error = uninitialized;
+  usize mark = boot_arena_mark(arena);
+  usize capacity = arena->capacity;
+  arena->capacity = mark + (usize)size(BootOverloadEntry) * declarations.count;
+  bool failed = !boot_overload_build(arena, &graph, &declarations, &result.types, &sigs, &table, &error);
+  arena->capacity = capacity;
+  if (!failed || error.status != BOOT_OVERLOAD_SPACE || arena->used != mark || table.entries != null) return false;
+  if (!boot_overload_build(arena, &graph, &declarations, &result.types, &sigs, &table, &error)) return false;
+  if (table.count != 12) return false;
+  u8[6] choose_name = {99,104,111,111,115,101};
+  u8[7] convert_name = {99,111,110,118,101,114,116};
+  u8[4] only_name = {111,110,108,121};
+  u8[5] empty_name = {101,109,112,116,121};
+  u8[2] op_name = {79,112};
+  usize proto = boot_test_sig_find(&declarations, choose_name, 6, BOOT_NAME_VALUE);
+  if (proto == 0) return false;
+  usize wide = declarations.entries[proto - 1].next;
+  usize definition = declarations.entries[wide - 1].next;
+  if (boot_overload_canonical(&table, proto) != definition || boot_overload_canonical(&table, definition) != definition || boot_overload_canonical(&table, wide) != wide) return false;
+  usize choose = declarations.entries[proto - 1].symbol;
+  usize convert_fn = boot_test_sig_find(&declarations, convert_name, 7, BOOT_NAME_VALUE);
+  usize only_fn = boot_test_sig_find(&declarations, only_name, 4, BOOT_NAME_VALUE);
+  usize empty_fn = boot_test_sig_find(&declarations, empty_name, 5, BOOT_NAME_VALUE);
+  usize op = boot_test_sig_find(&declarations, op_name, 2, BOOT_NAME_TYPE);
+  if (convert_fn == 0 || only_fn == 0 || empty_fn == 0 || op == 0 || boot_overload_canonical(&table, op) != 0) return false;
+  usize convert_symbol = declarations.entries[convert_fn - 1].symbol;
+  usize only_symbol = declarations.entries[only_fn - 1].symbol;
+  usize empty_symbol = declarations.entries[empty_fn - 1].symbol;
+  BootCallType arg = {boot_sem_primitive(&result.types, BOOT_TOK_I32), BOOT_SIG_VALUE};
+  usize before_select = boot_arena_mark(arena);
+  if (boot_overload_select(&table, &sigs, &result.types, choose, &arg, 1, &error) != definition) return false;
+  if (boot_overload_select(&table, &sigs, &result.types, convert_symbol, &arg, 1, &error) != 0 || error.status != BOOT_OVERLOAD_AMBIGUOUS || error.occurrence == 0 || error.previous == 0) return false;
+  if (boot_overload_select(&table, &sigs, &result.types, only_symbol, &arg, 1, &error) != only_fn) return false;
+  arg.type_id = boot_sem_primitive(&result.types, BOOT_TOK_I64);
+  if (boot_overload_select(&table, &sigs, &result.types, choose, &arg, 1, &error) != wide) return false;
+  arg.type_id = boot_sem_primitive(&result.types, BOOT_TOK_U64);
+  if (boot_overload_select(&table, &sigs, &result.types, choose, &arg, 1, &error) != 0 || error.status != BOOT_OVERLOAD_NO_MATCH) return false;
+  if (boot_overload_select(&table, &sigs, &result.types, choose, null, 0, &error) != 0 || error.status != BOOT_OVERLOAD_NO_MATCH) return false;
+  if (boot_overload_select(&table, &sigs, &result.types, empty_symbol, null, 0, &error) != empty_fn || error.status != 0) return false;
+  u8[7] reverse_name = {114,101,118,101,114,115,101};
+  u8[4] pair_name = {112,97,105,114};
+  u8[8] identity_name = {105,100,101,110,116,105,116,121};
+  u8[8] EntityID_name = {69,110,116,105,116,121,73,68};
+  u8[9] TextureID_name = {84,101,120,116,117,114,101,73,68};
+  usize rev = boot_test_sig_find(&declarations, reverse_name, 7, BOOT_NAME_VALUE);
+  usize pair_fn = boot_test_sig_find(&declarations, pair_name, 4, BOOT_NAME_VALUE);
+  usize identity_fn = boot_test_sig_find(&declarations, identity_name, 8, BOOT_NAME_VALUE);
+  usize entity = boot_test_sig_find(&declarations, EntityID_name, 8, BOOT_NAME_TYPE);
+  usize texture = boot_test_sig_find(&declarations, TextureID_name, 9, BOOT_NAME_TYPE);
+  if (rev == 0 || pair_fn == 0 || identity_fn == 0 || entity == 0 || texture == 0) return false;
+  if (boot_overload_canonical(&table, declarations.entries[rev - 1].next) != rev) return false;
+  usize pair_symbol = declarations.entries[pair_fn - 1].symbol;
+  usize identity_symbol = declarations.entries[identity_fn - 1].symbol;
+  usize i32_id = boot_sem_primitive(&result.types, BOOT_TOK_I32);
+  usize i64_id = boot_sem_primitive(&result.types, BOOT_TOK_I64);
+  BootCallType[2] pair_args = uninitialized;
+  pair_args[0].type_id = i32_id;
+  pair_args[0].shape = BOOT_SIG_VALUE;
+  pair_args[1].type_id = i32_id;
+  pair_args[1].shape = BOOT_SIG_VALUE;
+  if (boot_overload_select(&table, &sigs, &result.types, pair_symbol, pair_args, 2, &error) != 0 || error.status != BOOT_OVERLOAD_AMBIGUOUS) return false;
+  pair_args[1].type_id = i64_id;
+  if (boot_overload_select(&table, &sigs, &result.types, pair_symbol, pair_args, 2, &error) != pair_fn) return false;
+  arg.type_id = boot_resolved_type(&result, declarations.entries[entity - 1].symbol);
+  if (boot_overload_select(&table, &sigs, &result.types, identity_symbol, &arg, 1, &error) != identity_fn) return false;
+  arg.type_id = boot_resolved_type(&result, declarations.entries[texture - 1].symbol);
+  if (boot_overload_select(&table, &sigs, &result.types, identity_symbol, &arg, 1, &error) != declarations.entries[identity_fn - 1].next) return false;
+  arg.type_id = i32_id;
+  if (boot_overload_select(&table, &sigs, &result.types, identity_symbol, &arg, 1, &error) != 0 || error.status != BOOT_OVERLOAD_NO_MATCH) return false;
+  if (arena->used != before_select) return false;
+  return boot_arena_rewind(arena, start);
+}
+
+bool boot_test_overload_bad(BootArena* arena, u8* path, usize length, i32 expected) {
+  usize start = boot_arena_mark(arena);
+  BootFiles graph = {null,null,0,0,0,0,0};
+  BootDeclarations declarations = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+  BootTypeResolution result = {{null,null,0,0,0,0},null,0};
+  if (!boot_test_sig_load(arena, path, length, &graph, &declarations, &result)) return false;
+  BootSignatures sigs = {null,null,0,0,0};
+  BootSignatureError sig_error = uninitialized;
+  if (!boot_sig_build(arena, &graph, &declarations, &result, 64, &sigs, &sig_error)) return false;
+  BootOverloads table = {null,null,null,0,0,0};
+  BootOverloadError error = uninitialized;
+  usize mark = boot_arena_mark(arena);
+  if (boot_overload_build(arena, &graph, &declarations, &result.types, &sigs, &table, &error)) return false;
+  if (error.status != expected || error.occurrence == 0 || arena->used != mark || table.entries != null || table.heads != null || table.canonical != null) return false;
+  return boot_arena_rewind(arena, start);
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena, 128)) return 100;
+  if (!boot_test_overload_good(&arena)) return 1;
+  u8[13] path2 = {100,117,112,108,105,99,97,116,101,46,117,108,116};
+  if (!boot_test_overload_bad(&arena, path2, 13, BOOT_OVERLOAD_DUPLICATE)) return 2;
+  u8[12] path3 = {99,111,110,102,108,105,99,116,46,117,108,116};
+  if (!boot_test_overload_bad(&arena, path3, 12, BOOT_OVERLOAD_CONFLICT)) return 3;
+  u8[13] path4 = {110,111,100,105,115,99,97,114,100,46,117,108,116};
+  if (!boot_test_overload_bad(&arena, path4, 13, BOOT_OVERLOAD_CONFLICT)) return 4;
+  u8[14] path5 = {114,101,115,116,114,105,99,116,101,100,46,117,108,116};
+  if (!boot_test_overload_bad(&arena, path5, 14, BOOT_OVERLOAD_RESTRICTED)) return 5;
+  u8[11] path6 = {109,105,115,115,105,110,103,46,117,108,116};
+  if (!boot_test_overload_bad(&arena, path6, 11, BOOT_OVERLOAD_RESTRICTED)) return 6;
+  u8[12] path7 = {101,120,116,101,114,110,97,108,46,117,108,116};
+  if (!boot_test_overload_bad(&arena, path7, 12, BOOT_OVERLOAD_DUPLICATE)) return 7;
+  u8[7] path8 = {99,112,117,46,117,108,116};
+  if (!boot_test_overload_bad(&arena, path8, 7, BOOT_OVERLOAD_RESTRICTED)) return 8;
+  u8[14] path9 = {114,101,116,117,114,110,111,110,108,121,46,117,108,116};
+  if (!boot_test_overload_bad(&arena, path9, 14, BOOT_OVERLOAD_CONFLICT)) return 9;
+  if (!boot_arena_dispose(&arena)) return 99;
+  print("bootstrap overloads ok");
+  return 0;
+}

@@ -1,0 +1,22 @@
+struct OffsetRecord alias OffsetRecord {
+  u8 tag;
+  align(32) u32 payload;
+  u8 tail;
+};
+alias OffsetRecord OffsetAlias;
+const u64 GLOBAL_OFFSET = offset(OffsetAlias,payload);
+u64 first_offset() { return offset(OffsetRecord,tag); }
+u64 payload_offset() { return offset(OffsetAlias,payload); }
+u64 tail_offset() { return offset(struct OffsetRecord,tail); }
+u64 local_offset() {
+  const u64 LOCAL_OFFSET = offset(OffsetRecord,payload);
+  return LOCAL_OFFSET;
+}
+i64 main() {
+  print(first_offset());
+  print(payload_offset());
+  print(tail_offset());
+  print(local_offset());
+  print(GLOBAL_OFFSET);
+  return 0;
+}

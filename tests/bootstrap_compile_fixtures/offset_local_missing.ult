@@ -1,0 +1,4 @@
+struct OffsetRecord alias OffsetRecord { u32 value; };
+u64 bad() { const u64 O = offset(OffsetRecord,missing); return O; }
+
+i64 main() { return 0; }

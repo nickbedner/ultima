@@ -1,0 +1,8 @@
+struct Pair alias Pair {
+  i32 first;
+  i32 second;
+};
+void unsupported(i32 value) {
+  Pair item = {1, (i32)(f32)value};
+}
+i64 main() { return 0; }

@@ -1,0 +1,118 @@
+include "unit.ult";
+include "llvm_types.ult";
+
+// Static initializer lowering consumes only already certified declarations.
+// Scratch arrays are arena-owned and rewound by the caller after each global.
+// No instruction builder or runtime evaluation is involved.
+internal BootLLVMValue boot_llvm_static_value(BootLLVMRecordState* records, BootExprAccess* access, BootAst* ast, usize id, usize dest, usize depth) {
+  if (depth >= 128) return null;
+  BootTypes* types = &access->resolution->types;
+  BootSemanticType* target = boot_sem_type_get(types,dest);
+  BootAstNode* node = boot_ast_get(ast,id);
+  if (target == null || node == null) return null;
+  BootLLVMType lowered = boot_llvm_layout_type(records,dest);
+  if (lowered == null) return null;
+  if (node->kind == BOOT_AST_GROUP) return boot_llvm_static_value(records,access,ast,node->first_child,dest,depth + 1);
+  u32 kind = target->key.kind;
+  if (kind == BOOT_SEM_ARRAY || kind == BOOT_SEM_STRUCT) {
+    bool list = node->kind == BOOT_AST_INIT_LIST;
+    if (!list && kind != BOOT_SEM_ARRAY) return null;
+    usize count = boot_init_count(types,access,dest);
+    if (count == 0) return null;
+    BootLLVMValue fill = null;
+    BootLLVMType element = null;
+    if (kind == BOOT_SEM_ARRAY) {
+      element = boot_llvm_layout_type(records,target->key.element);
+      if (element == null) return null;
+      if (!list) {
+        fill = boot_llvm_static_value(records,access,ast,id,target->key.element,depth + 1);
+        if (fill == null || LLVMTypeOf(fill) != element) return null;
+        if (LLVMIsNull(fill) != 0) return LLVMConstNull(lowered);
+      }
+    }
+    usize slots_count = count;
+    if (kind == BOOT_SEM_STRUCT) slots_count = (usize)LLVMCountStructElementTypes(lowered);
+    if (slots_count < count || slots_count > (~((usize)0)) / (usize)size(BootLLVMValue)) return null;
+    BootLLVMValue* values = (BootLLVMValue*)boot_arena_push(access->scratch,slots_count * (usize)size(BootLLVMValue),(usize)alignment(BootLLVMValue));
+    if (values == null) return null;
+    if (kind == BOOT_SEM_STRUCT) {
+      for (usize i = 0; i < slots_count; i++) values[i] = LLVMConstNull(LLVMStructGetTypeAtIndex(lowered,(u32)i));
+    }
+    usize child = node->first_child;
+    for (usize i = 0; i < count; i++) {
+      BootLLVMValue value = fill;
+      if (list) {
+        BootAstNode* item = boot_ast_get(ast,child);
+        if (item == null || item->kind == BOOT_AST_INIT_DESIGNATED) return null;
+        usize child_type = boot_init_element(types,access,dest,i);
+        value = boot_llvm_static_value(records,access,ast,child,child_type,depth + 1);
+        child = item->next_sibling;
+      }
+      if (value == null) return null;
+      if (kind == BOOT_SEM_STRUCT) {
+        u32 index = 0;
+        if (!boot_llvm_field_index(records,dest,i,&index) || (usize)index >= slots_count || LLVMTypeOf(value) != LLVMStructGetTypeAtIndex(lowered,index)) return null;
+        values[index] = value;
+      } else {
+        if (LLVMTypeOf(value) != element) return null;
+        values[i] = value;
+      }
+    }
+    if (list && child != 0) return null;
+    if (kind == BOOT_SEM_STRUCT) return LLVMConstNamedStruct(lowered,values,(u32)slots_count);
+    return LLVMConstArray2(element,values,(u64)count);
+  }
+  if (kind == BOOT_SEM_POINTER) {
+    if (node->kind != BOOT_AST_LITERAL || ast->buffer->tokens[node->anchor].kind != BOOT_TOK_NULL) return null;
+    return LLVMConstNull(lowered);
+  }
+  u32 width = boot_sem_integer_bits(types,dest);
+  bool boolean = dest == boot_sem_primitive(types,BOOT_TOK_BOOL);
+  if (!boolean && width == 0) return null;
+  BootConstant value = uninitialized;
+  BootExprTypeError error = uninitialized;
+  if (!boot_const_evaluate(types,ast,access,id,&value,&error) || boot_expr_conversion(types,value.value,dest) != BOOT_EXPR_TYPE_OK) return null;
+  u64 bits = value.bits;
+  if (!boolean) bits = boot_const_convert(types,value,width);
+  return LLVMConstInt(lowered,bits,0);
+}
+
+// Stage 0 treats ordinary global storage as module-local static storage.
+// Reject TLS and other storage modifiers until their ABI is implemented.
+internal bool boot_llvm_global_storage(BootUnitState* unit, BootSymbol* symbol) {
+  BootAst* ast = &unit->graph.files[symbol->file - 1].ast;
+  BootAstNode* decl = boot_ast_get(ast,symbol->node);
+  if (decl == null) return false;
+  usize parent_id = decl->parent;
+  bool ordinary = false;
+  for (usize depth = 0; depth < 128 && parent_id != 0; depth++) {
+    BootAstNode* parent = boot_ast_get(ast,parent_id);
+    if (parent == null) return false;
+    if (parent->kind == BOOT_AST_STORAGE) {
+      u32 token = ast->buffer->tokens[parent->anchor].kind;
+      if (token != BOOT_TOK_GLOBAL && token != BOOT_TOK_PERSIST) return false;
+      ordinary = true;
+    } else if (parent->kind == BOOT_AST_DECL_PREFIX) {
+      BootAstNode* prefix = boot_ast_get(ast,parent->first_child);
+      if (prefix == null || prefix->kind != BOOT_AST_ALIGNMENT || prefix->next_sibling != parent->last_child) return false;
+    } else break;
+    parent_id = parent->parent;
+  }
+  return ordinary;
+}
+
+internal BootLLVMValue boot_llvm_global_initializer(BootLLVMRecordState* records, BootUnitState* unit, BootSymbol* symbol, BootGlobalValue* info) {
+  BootExprAccess access = uninitialized;
+  if (!boot_unit_access(unit,symbol->file,&access)) return null;
+  BootAst* ast = &unit->graph.files[symbol->file - 1].ast;
+  BootAstNode* decl = boot_ast_get(ast,symbol->node);
+  BootTypes* types = &unit->resolution.types;
+  BootSemanticType* target = boot_sem_type_get(types,info->type_id);
+  if (decl == null || target == null) return null;
+  BootLLVMType lowered = boot_llvm_layout_type(records,info->type_id);
+  if (lowered == null) return null;
+  // Scalar bits were already evaluated and converted by the global pass.
+  u32 width = boot_sem_integer_bits(types,info->type_id);
+  if (width != 0 || info->type_id == boot_sem_primitive(types,BOOT_TOK_BOOL)) return LLVMConstInt(lowered,info->bits,0);
+  return boot_llvm_static_value(records,&access,ast,decl->last_child,info->type_id,0);
+}

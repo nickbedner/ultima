@@ -1,0 +1,4 @@
+i8 narrow_variable(i32 value) {
+  return -value;
+}
+i64 main() { return 0; }

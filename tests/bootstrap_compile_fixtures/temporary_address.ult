@@ -1,0 +1,3 @@
+struct ReadWrapper alias ReadWrapper { i32 value; };
+ReadWrapper make_value() { ReadWrapper result = {1}; return result; }
+i64 main() { i32* p = &make_value().value; return 0; }

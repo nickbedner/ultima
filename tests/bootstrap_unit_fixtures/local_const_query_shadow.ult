@@ -1,0 +1,2 @@
+struct Record alias Record { i32 x; };
+i32 work() { i32 Record = 1; const A = size(Record); return 0; }

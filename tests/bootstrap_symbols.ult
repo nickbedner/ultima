@@ -1,0 +1,106 @@
+include "../bootstrap/symbols.ult";
+
+i64 boot_test_symbols(BootArena* arena) {
+  usize mark = boot_arena_mark(arena);
+  u8[5] first = {97,32,98,32,97};
+  u8[3] second = {97,32,99};
+  BootSource source = {null,0};
+  BootSource other = {null,0};
+  BootTokenBuffer tokens = {null,0,null,0};
+  BootTokenBuffer more = {null,0,null,0};
+  BootTokenError error = uninitialized;
+  if (!boot_source_copy(arena, &first[0], 5, &source)) return 1;
+  if (!boot_source_copy(arena, &second[0], 3, &other)) return 2;
+  if (boot_tokens_build(arena, &source, &tokens, &error) != BOOT_OK) return 3;
+  if (boot_tokens_build(arena, &other, &more, &error) != BOOT_OK) return 4;
+  BootName a = {null,0};
+  BootName b = {null,0};
+  BootName c = {null,0};
+  BootName a2 = {null,0};
+  if (!boot_name_token(&tokens, 0, &a) || !boot_name_token(&tokens, 1, &b) || !boot_name_token(&more, 0, &a2) || !boot_name_token(&more, 1, &c)) return 5;
+  if (a.bytes == a2.bytes || !boot_name_equal(a,a2) || boot_name_equal(a,b)) return 6;
+  if (boot_name_hash(a) != (u32)3826002220 || boot_name_hash(a) != boot_name_hash(a2)) return 7;
+  if (boot_name_token(&tokens, 3, &a2) || boot_name_token(&tokens, 99, &a2) || !boot_name_equal(a,a2)) return 8;
+  BootSymbols table = {null,null,null,0,0,0,0,0,0};
+  // Force all identifiers and namespaces into a single bucket.
+  if (!boot_symbols_init(&table, arena, 6, 4, 1)) return 9;
+  usize allocated = arena->used;
+  usize id = 0;
+  if (boot_symbol_insert(&table, a, BOOT_NAME_VALUE, 11, 1, 2, &id) != BOOT_SYMBOL_OK || id != 1) return 10;
+  if (boot_symbol_insert(&table, b, BOOT_NAME_VALUE, 12, 1, 3, &id) != BOOT_SYMBOL_OK || id != 2) return 11;
+  if (boot_symbol_insert(&table, a2, BOOT_NAME_VALUE, 11, 2, 4, &id) != BOOT_SYMBOL_DUPLICATE || id != 2 || table.symbol_count != 2) return 12;
+  if (boot_symbol_insert(&table, a2, BOOT_NAME_TYPE, 13, 2, 4, &id) != BOOT_SYMBOL_OK || id != 3) return 13;
+  if (boot_symbol_lookup(&table, a2, BOOT_NAME_VALUE, false) != 1 || boot_symbol_lookup(&table, a, BOOT_NAME_TYPE, false) != 3) return 14;
+  if (boot_scope_pop(&table) || boot_scope_push(&table) != 2) return 15;
+  if (boot_symbol_lookup(&table, a, BOOT_NAME_VALUE, true) != 0 || boot_symbol_lookup(&table, a, BOOT_NAME_VALUE, false) != 1) return 16;
+  if (boot_symbol_insert(&table, a2, BOOT_NAME_VALUE, 14, 2, 5, &id) != BOOT_SYMBOL_OK || id != 4) return 17;
+  if (boot_symbol_insert(&table, c, BOOT_NAME_VALUE, 15, 2, 6, &id) != BOOT_SYMBOL_OK || id != 5) return 18;
+  if (boot_scope_push(&table) != 3 || boot_symbol_lookup(&table, a, BOOT_NAME_VALUE, false) != 4) return 19;
+  if (boot_symbol_insert(&table, a, BOOT_NAME_VALUE, 16, 1, 7, &id) != BOOT_SYMBOL_OK || id != 6) return 20;
+  if (boot_symbol_insert(&table, b, BOOT_NAME_VALUE, 16, 1, 8, &id) != BOOT_SYMBOL_SPACE || id != 6 || table.symbol_count != 6) return 21;
+  if (boot_symbol_lookup(&table, a, BOOT_NAME_VALUE, false) != 6 || boot_symbol_lookup(&table, b, BOOT_NAME_VALUE, false) != 2) return 22;
+  if (!boot_scope_pop(&table) || boot_symbol_lookup(&table, a, BOOT_NAME_VALUE, false) != 4) return 23;
+  if (!boot_scope_pop(&table) || boot_symbol_lookup(&table, a2, BOOT_NAME_VALUE, false) != 1 || boot_symbol_lookup(&table, c, BOOT_NAME_VALUE, false) != 0) return 24;
+  if (boot_symbol_lookup(&table, b, BOOT_NAME_VALUE, false) != 2 || boot_symbol_lookup(&table, a, BOOT_NAME_TYPE, false) != 3) return 25;
+  BootSymbol* retired = boot_symbol_get(&table, 6);
+  if (retired == null || retired->scope != 3 || retired->node != 7 || retired->kind != 16 || retired->file != 1) return 26;
+  if (boot_scope_get(&table, 3)->active || boot_scope_get(&table, 2)->active || !boot_scope_get(&table, 1)->active) return 27;
+  if (boot_scope_push(&table) != 4 || boot_scope_get(&table, 4)->parent != 1 || boot_scope_get(&table, 4)->depth != 1) return 28;
+  if (boot_scope_push(&table) != 0 || table.current != 4 || !boot_scope_pop(&table)) return 29;
+  if (boot_symbol_get(&table, 0) != null || boot_symbol_get(&table, 7) != null || boot_scope_get(&table, 5) != null) return 30;
+  BootName empty = {null,0};
+  if (boot_symbol_insert(&table, empty, BOOT_NAME_VALUE, 1, 1, 1, &id) != BOOT_SYMBOL_INVALID || boot_symbol_lookup(&table, empty, BOOT_NAME_VALUE, false) != 0) return 31;
+  if (arena->used != allocated || !boot_arena_rewind(arena, mark)) return 32;
+  BootSymbols failed = {null,null,null,0,0,0,0,0,0};
+  if (boot_symbols_init(&failed, arena, ~((usize)0), 1, 1) || arena->used != mark || failed.symbols != null) return 33;
+  if (boot_symbols_init(&failed, arena, 1, 1, 0) || arena->used != mark) return 34;
+  // Force a partial allocation followed by a failure, then verify rollback.
+  if (boot_arena_push(arena, arena->capacity - arena->used - 128, 1) == null) return 35;
+  usize near_end = arena->used;
+  if (boot_symbols_init(&failed, arena, 1, 32, 1) || arena->used != near_end || failed.symbols != null || failed.scopes != null || failed.buckets != null) return 36;
+  if (!boot_arena_rewind(arena, mark)) return 37;
+  return 0;
+}
+
+// A real FNV-1a collision must not merge distinct spellings.
+i64 boot_test_symbol_collision(BootArena* arena) {
+  usize mark = boot_arena_mark(arena);
+  u8[17] text = {99,111,115,116,97,114,114,105,110,103,32,108,105,113,117,105,100};
+  BootSource source = {null,0};
+  BootTokenBuffer tokens = {null,0,null,0};
+  BootTokenError error = uninitialized;
+  if (!boot_source_copy(arena, &text[0], 17, &source)) return 40;
+  if (boot_tokens_build(arena, &source, &tokens, &error) != BOOT_OK) return 41;
+  BootName a = {null,0};
+  BootName b = {null,0};
+  if (!boot_name_token(&tokens, 0, &a) || !boot_name_token(&tokens, 1, &b)) return 42;
+  if (boot_name_token(&tokens, 0, null) || boot_name_equal(a,b) || boot_name_hash(a) != boot_name_hash(b)) return 43;
+  BootSymbols table = {null,null,null,0,0,0,0,0,0};
+  if (!boot_symbols_init(&table, arena, 8, 3, 17)) return 44;
+  usize id = 0;
+  if (boot_symbol_insert(&table, a, BOOT_NAME_VALUE, 1, 1, 1, &id) != BOOT_SYMBOL_OK || id != 1) return 45;
+  if (boot_symbol_insert(&table, b, BOOT_NAME_VALUE, 1, 1, 2, &id) != BOOT_SYMBOL_OK || id != 2) return 46;
+  if (boot_symbol_lookup(&table, a, BOOT_NAME_VALUE, false) != 1 || boot_symbol_lookup(&table, b, BOOT_NAME_VALUE, false) != 2) return 47;
+  if (boot_scope_push(&table) != 2) return 48;
+  if (boot_symbol_insert(&table, a, BOOT_NAME_LABEL, 1, 1, 3, &id) != BOOT_SYMBOL_OK || id != 3) return 49;
+  if (boot_symbol_insert(&table, a, BOOT_NAME_VALUE, 1, 1, 4, &id) != BOOT_SYMBOL_OK || id != 4) return 50;
+  if (boot_symbol_insert(&table, b, BOOT_NAME_TAG, 1, 1, 5, &id) != BOOT_SYMBOL_OK || id != 5) return 51;
+  if (!boot_scope_pop(&table) || boot_symbol_lookup(&table, a, BOOT_NAME_LABEL, false) != 0 || boot_symbol_lookup(&table, b, BOOT_NAME_TAG, false) != 0) return 52;
+  if (boot_symbol_lookup(&table, a, BOOT_NAME_VALUE, false) != 1 || boot_symbol_lookup(&table, b, BOOT_NAME_VALUE, false) != 2) return 53;
+  if (boot_scope_push(&table) != 3 || boot_symbol_insert(&table, a, BOOT_NAME_VALUE, 1, 1, 6, &id) != BOOT_SYMBOL_OK || id != 6) return 54;
+  if (boot_symbol_insert(&table, b, 0, 1, 1, 7, &id) != BOOT_SYMBOL_INVALID || id != 6) return 55;
+  if (!boot_scope_pop(&table) || boot_symbol_lookup(&table, a, BOOT_NAME_VALUE, false) != 1) return 56;
+  if (!boot_arena_rewind(arena, mark)) return 57;
+  return 0;
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena, 16)) return 100;
+  i64 result = boot_test_symbols(&arena);
+  if (result == 0) result = boot_test_symbol_collision(&arena);
+  if (!boot_arena_dispose(&arena)) return 101;
+  if (result != 0) return result;
+  print("bootstrap symbols ok");
+  return 0;
+}

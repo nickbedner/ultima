@@ -1,4 +1,4 @@
-struct entity alias entity { u8 tag; u64 id; f32 x, y; const ZERO = {0,0,0.0,0.0}; }
+struct entity alias entity { u8 tag; u64 id; f32 x, y; const ZERO = {0,0,0.0,0.0}; };
 const PAGE_SIZE = 4096;
 const ENTITY_SIZE = size(entity);
 const ENTITY_ALIGNMENT = alignment(entity);

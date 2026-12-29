@@ -1,0 +1,3 @@
+include "early_bound_values.hult";
+alias u8[COUNT] Buffer;
+i32 work() { Buffer bytes = 0; bytes[3] = 7; return 0; }

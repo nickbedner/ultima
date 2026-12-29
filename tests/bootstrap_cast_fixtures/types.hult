@@ -1,0 +1,3 @@
+alias u32 Word;
+typedef u32 EntityID;
+enum State : i32 { READY, DONE }

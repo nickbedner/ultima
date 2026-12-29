@@ -1,4 +1,4 @@
-struct point alias point { i32 x,y; }
+struct point alias point { i32 x,y; };
 const point[3] POINTS = {{1,2},{3,4},{5,6}};
 const P = POINTS[1];
 const Y = POINTS[2].y;

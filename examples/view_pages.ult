@@ -4,7 +4,7 @@ extern usize memory_page_size();
 extern void* memory_reserve(usize size);
 extern i32 memory_commit(void* address,usize size);
 extern i32 memory_release(void* address,usize size);
-struct Particle alias Particle {vec3 position; i32 life;}
+struct Particle alias Particle {vec3 position; i32 life;};
 i64 main(){
   usize page=memory_page_size();
   if(page==0)return 1;

@@ -1,0 +1,151 @@
+include "../bootstrap/resolve_types.ult";
+
+usize boot_test_resolve_name(BootDeclarations* declarations, BootTypeResolution* result, u8* name, usize length, u32 space) {
+  BootName key = {name,length};
+  return boot_resolved_type(result, boot_symbol_lookup(&declarations->table, key, space, false));
+}
+
+bool boot_test_resolve_load(BootArena* arena, u8* path, usize length, BootFiles* graph, BootDeclarations* declarations) {
+  BootFileError file_error = uninitialized;
+  BootCollectError collect_error = uninitialized;
+  if (!boot_files_build(arena, path, length, 8, 8, graph, &file_error)) return false;
+  return boot_collect_build(arena, graph, 64, 64, 7, declarations, &collect_error);
+}
+
+i64 boot_test_resolve_good(BootArena* arena) {
+  usize start = boot_arena_mark(arena);
+  BootFiles graph = {null,null,0,0,0,0,0};
+  BootDeclarations declarations = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+  u8[8] path = {114,111,111,116,46,117,108,116};
+  if (!boot_test_resolve_load(arena, path, 8, &graph, &declarations)) return 1;
+  BootTypeResolution result = {{null,null,0,0,0,0},null,0};
+  BootResolveError error = uninitialized;
+  usize mark = boot_arena_mark(arena);
+  if (boot_resolve_build(arena, &graph, &declarations, 14, 1, 64, &result, &error) || error.status != BOOT_RESOLVE_SPACE || result.bindings != null || arena->used != mark) return 2;
+  if (!boot_resolve_build(arena, &graph, &declarations, 64, 1, 64, &result, &error)) return 3;
+  u8[4] nameWord = {87,111,114,100};
+  usize idWord = boot_test_resolve_name(&declarations, &result, nameWord, 4, BOOT_NAME_TYPE);
+  if (idWord == 0) return 4;
+  u8[9] nameWordAgain = {87,111,114,100,65,103,97,105,110};
+  usize idWordAgain = boot_test_resolve_name(&declarations, &result, nameWordAgain, 9, BOOT_NAME_TYPE);
+  if (idWordAgain == 0) return 4;
+  u8[4] nameNode = {78,111,100,101};
+  usize idNode = boot_test_resolve_name(&declarations, &result, nameNode, 4, BOOT_NAME_TYPE);
+  if (idNode == 0) return 4;
+  u8[10] nameTaggedNode = {84,97,103,103,101,100,78,111,100,101};
+  usize idTaggedNode = boot_test_resolve_name(&declarations, &result, nameTaggedNode, 10, BOOT_NAME_TYPE);
+  if (idTaggedNode == 0) return 4;
+  u8[7] nameNodePtr = {78,111,100,101,80,116,114};
+  usize idNodePtr = boot_test_resolve_name(&declarations, &result, nameNodePtr, 7, BOOT_NAME_TYPE);
+  if (idNodePtr == 0) return 4;
+  u8[6] nameMatrix = {77,97,116,114,105,120};
+  usize idMatrix = boot_test_resolve_name(&declarations, &result, nameMatrix, 6, BOOT_NAME_TYPE);
+  if (idMatrix == 0) return 4;
+  u8[8] namePointers = {80,111,105,110,116,101,114,115};
+  usize idPointers = boot_test_resolve_name(&declarations, &result, namePointers, 8, BOOT_NAME_TYPE);
+  if (idPointers == 0) return 4;
+  u8[12] nameArrayPointer = {65,114,114,97,121,80,111,105,110,116,101,114};
+  usize idArrayPointer = boot_test_resolve_name(&declarations, &result, nameArrayPointer, 12, BOOT_NAME_TYPE);
+  if (idArrayPointer == 0) return 4;
+  u8[8] nameEntityID = {69,110,116,105,116,121,73,68};
+  usize idEntityID = boot_test_resolve_name(&declarations, &result, nameEntityID, 8, BOOT_NAME_TYPE);
+  if (idEntityID == 0) return 4;
+  u8[8] nameSecondID = {83,101,99,111,110,100,73,68};
+  usize idSecondID = boot_test_resolve_name(&declarations, &result, nameSecondID, 8, BOOT_NAME_TYPE);
+  if (idSecondID == 0) return 4;
+  u8[7] nameIDAlias = {73,68,65,108,105,97,115};
+  usize idIDAlias = boot_test_resolve_name(&declarations, &result, nameIDAlias, 7, BOOT_NAME_TYPE);
+  if (idIDAlias == 0) return 4;
+  u8[4] nameMode = {77,111,100,101};
+  usize idMode = boot_test_resolve_name(&declarations, &result, nameMode, 4, BOOT_NAME_TYPE);
+  if (idMode == 0) return 4;
+  u8[6] nameNative = {78,97,116,105,118,101};
+  usize idNative = boot_test_resolve_name(&declarations, &result, nameNative, 6, BOOT_NAME_TYPE);
+  if (idNative == 0) return 4;
+  u8[6] nameChoice = {67,104,111,105,99,101};
+  usize idChoice = boot_test_resolve_name(&declarations, &result, nameChoice, 6, BOOT_NAME_TYPE);
+  if (idChoice == 0) return 4;
+  u8[5] nameOther = {79,116,104,101,114};
+  usize idOther = boot_test_resolve_name(&declarations, &result, nameOther, 5, BOOT_NAME_TYPE);
+  if (idOther == 0) return 4;
+  u8[6] nameAction = {65,99,116,105,111,110};
+  usize idAction = boot_test_resolve_name(&declarations, &result, nameAction, 6, BOOT_NAME_TYPE);
+  if (idAction == 0) return 4;
+  if (idWord != boot_sem_primitive(&result.types, BOOT_TOK_U32) || idWord != idWordAgain || idNative != boot_sem_primitive(&result.types, BOOT_TOK_U64)) return 5;
+  if (idNode != idTaggedNode || idNode != boot_test_resolve_name(&declarations, &result, nameNode, 4, BOOT_NAME_TAG) || idNode == idOther) return 6;
+  if (boot_sem_type_get(&result.types, idNodePtr)->key.element != idNode || boot_sem_type_get(&result.types, idNodePtr)->key.kind != BOOT_SEM_POINTER) return 7;
+  if (idEntityID == idSecondID || idEntityID == idWord || idEntityID != idIDAlias || boot_sem_type_get(&result.types, idEntityID)->key.kind != BOOT_SEM_DISTINCT) return 8;
+  BootName id_name = {nameEntityID,8};
+  usize symbol = boot_symbol_lookup(&declarations.table, id_name, BOOT_NAME_TYPE, false);
+  if (result.bindings[symbol - 1].underlying != idWord) return 9;
+  if (boot_sem_type_get(&result.types, idMode)->key.kind != BOOT_SEM_ENUM || boot_sem_type_get(&result.types, idChoice)->key.kind != BOOT_SEM_UNION || boot_sem_type_get(&result.types, idAction)->key.kind != BOOT_SEM_CALLBACK) return 10;
+  BootSemanticType* outer = boot_sem_type_get(&result.types, idMatrix);
+  BootSemanticType* inner = boot_sem_type_get(&result.types, outer->key.element);
+  if (outer->key.extent != 2 || inner->key.extent != 3 || inner->key.element != idWord) return 11;
+  if (idPointers == idArrayPointer || boot_sem_type_get(&result.types, idPointers)->key.kind != BOOT_SEM_ARRAY || boot_sem_type_get(&result.types, idArrayPointer)->key.kind != BOOT_SEM_POINTER) return 12;
+  // Resolve a recursive record field without expanding its record layout.
+  BootSemanticType* record = boot_sem_type_get(&result.types, idNode);
+  BootFile* file = graph.files + (record->key.file - 1);
+  BootAstNode* def = boot_ast_get(&file->ast, record->key.node);
+  usize field = def->last_child;
+  usize type_node = boot_ast_get(&file->ast, field)->first_child;
+  if (boot_resolve_type_node(&graph, &declarations, &result, record->key.file, type_node, &error) != idNodePtr) return 13;
+  usize count = result.types.count;
+  if (boot_resolve_type_node(&graph, &declarations, &result, 1, 0, &error) != 0 || error.status != BOOT_RESOLVE_STATE || result.types.count != count) return 14;
+  // Simulate one remaining type slot; resolving a two-dimensional array
+  // interns its inner key, then must remove it when the outer key fails.
+  BootAstNode* program = boot_ast_get(&graph.files[0].ast, graph.files[0].root);
+  BootAstNode* storage = boot_ast_get(&graph.files[0].ast, program->last_child);
+  BootAstNode* variable = boot_ast_get(&graph.files[0].ast, storage->last_child);
+  usize array_node = variable->first_child;
+  usize capacity = result.types.capacity;
+  result.types.capacity = count + 1;
+  usize head = result.types.buckets[0];
+  if (boot_resolve_type_node(&graph, &declarations, &result, 1, array_node, &error) != 0 || error.status != BOOT_RESOLVE_SPACE || result.types.count != count || result.types.buckets[0] != head) return 19;
+  result.types.capacity = capacity;
+  usize array_id = boot_resolve_type_node(&graph, &declarations, &result, 1, array_node, &error);
+  if (array_id == 0 || result.types.count != count + 2 || boot_sem_type_get(&result.types, array_id)->key.extent != 4) return 20;
+  if (!boot_arena_rewind(arena, mark)) return 15;
+  BootTypeResolution small = {{null,null,0,0,0,0},null,0};
+  if (!boot_resolve_build(arena, &graph, &declarations, 64, 11, 32, &small, &error)) return 16;
+  if (boot_test_resolve_name(&declarations, &small, nameNative, 6, BOOT_NAME_TYPE) != boot_sem_primitive(&small.types, BOOT_TOK_U32)) return 17;
+  if (!boot_arena_rewind(arena, start)) return 18;
+  return 0;
+}
+
+bool boot_test_resolve_bad(BootArena* arena, u8* path, usize length, i32 expected, u32 width) {
+  usize start = boot_arena_mark(arena);
+  BootFiles graph = {null,null,0,0,0,0,0};
+  BootDeclarations declarations = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+  if (!boot_test_resolve_load(arena, path, length, &graph, &declarations)) return false;
+  BootTypeResolution result = {{null,null,0,0,0,0},null,0};
+  BootResolveError error = uninitialized;
+  usize mark = boot_arena_mark(arena);
+  if (boot_resolve_build(arena, &graph, &declarations, 64, 1, width, &result, &error) || error.status != expected || arena->used != mark || result.bindings != null || result.types.entries != null) return false;
+  if (expected != BOOT_RESOLVE_DEFERRED && (error.file == 0 || error.node == 0)) return false;
+  return boot_arena_rewind(arena, start);
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena, 128)) return 100;
+  i64 result = boot_test_resolve_good(&arena);
+  if (result != 0) return result;
+  u8[11] unknown = {117,110,107,110,111,119,110,46,117,108,116};
+  if (!boot_test_resolve_bad(&arena, unknown, 11, BOOT_RESOLVE_UNKNOWN, 64)) return 30;
+  u8[9] cycle = {99,121,99,108,101,46,117,108,116};
+  if (!boot_test_resolve_bad(&arena, cycle, 9, BOOT_RESOLVE_CYCLE, 64)) return 31;
+  u8[7] tag = {116,97,103,46,117,108,116};
+  if (!boot_test_resolve_bad(&arena, tag, 7, BOOT_RESOLVE_TAG, 64)) return 32;
+  u8[8] base = {98,97,115,101,46,117,108,116};
+  if (!boot_test_resolve_bad(&arena, base, 8, BOOT_RESOLVE_BASE, 64)) return 33;
+  u8[10] extent = {101,120,116,101,110,116,46,117,108,116};
+  if (!boot_test_resolve_bad(&arena, extent, 10, BOOT_RESOLVE_DEFERRED, 64)) return 34;
+  u8[12] deferred = {100,101,102,101,114,114,101,100,46,117,108,116};
+  if (!boot_test_resolve_bad(&arena, deferred, 12, BOOT_RESOLVE_DEFERRED, 64)) return 35;
+  u8[9] width = {119,105,100,116,104,46,117,108,116};
+  if (!boot_test_resolve_bad(&arena, width, 9, BOOT_RESOLVE_BASE, 32)) return 36;
+  if (!boot_arena_dispose(&arena)) return 101;
+  print("bootstrap resolve types ok");
+  return 0;
+}

@@ -1,0 +1,18 @@
+include "types.hult";
+i32 choose(Word value);
+i64 choose(i64 value) { return value; }
+i32 choose(i32 value) { return value; }
+f64 convert(f64 value) { return value; }
+i64 convert(i64 value) { return value; }
+i64 only(i64 value) { return value; }
+void empty() {}
+i32 reverse(i32 x) { return x; }
+i32 reverse(i32 value);
+i32 pair(i32 x, i64 y) { return x; }
+i64 pair(i64 x, i32 y) { return x; }
+typedef i32 EntityID;
+typedef i32 TextureID;
+EntityID identity(EntityID x) { return x; }
+TextureID identity(TextureID x) { return x; }
+callback i32 Op(i32);
+i64 main() { i32 x = 1; return (i64)choose(x); }

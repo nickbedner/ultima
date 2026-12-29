@@ -1,0 +1,266 @@
+include "constant_eval.ult";
+
+const i32 BOOT_GLOBAL_CYCLE = 10;
+const i32 BOOT_GLOBAL_FORWARD = 11;
+struct BootGlobalError alias BootGlobalError {
+  i32 status;
+  usize file;
+  usize node;
+  usize symbol;
+};
+
+bool boot_global_fail(BootGlobalError* error, i32 status, usize file, usize node, usize symbol) {
+  error->status = status;
+  error->file = file;
+  error->node = node;
+  error->symbol = symbol;
+  return false;
+}
+
+bool boot_global_resolve(BootExprAccess* access, usize symbol, usize depth, BootGlobalError* error);
+
+// Inspect only the expression grammar supported by the constant evaluator.
+// Type operands and member names are not value dependencies. Unsupported
+// forms are deferred by the evaluator rather than guessed here.
+bool boot_global_dependencies(BootExprAccess* access, BootAst* ast, usize file, usize owner, usize id, usize depth, BootGlobalError* error) {
+  if (depth >= 128) return boot_global_fail(error, BOOT_EXPR_TYPE_DEPTH, file, id, owner);
+  BootAstNode* n = boot_ast_get(ast, id);
+  if (n == null) return boot_global_fail(error, BOOT_EXPR_TYPE_STATE, file, id, owner);
+  if (n->kind == BOOT_AST_IDENT) {
+    BootName name = uninitialized;
+    if (!boot_name_token(ast->buffer, n->anchor, &name)) return boot_global_fail(error, BOOT_EXPR_TYPE_STATE, file, id, owner);
+    usize dependency = boot_symbol_lookup(&access->declarations->table, name, BOOT_NAME_VALUE, false);
+    BootSymbol* target = boot_symbol_get(&access->declarations->table, dependency);
+    if (target == null || target->kind != BOOT_AST_CONST_DECL) return boot_global_fail(error, BOOT_EXPR_TYPE_INVALID, file, id, owner);
+    // Visit first so an actual cycle gets a cycle diagnostic. Acyclic
+    // forward references are then rejected to retain declaration order.
+    if (!boot_global_resolve(access, dependency, depth + 1, error)) return false;
+    if (dependency > owner) return boot_global_fail(error, BOOT_GLOBAL_FORWARD, file, id, owner);
+    return true;
+  }
+  if (n->kind == BOOT_AST_CAST || n->kind == BOOT_AST_BITCAST) return boot_global_dependencies(access, ast, file, owner, n->last_child, depth + 1, error);
+  if (n->kind == BOOT_AST_UNARY) {
+    u32 token = ast->buffer->tokens[n->anchor].kind;
+    if (token != BOOT_TOK_AT && token != BOOT_TOK_MINUS && token != BOOT_TOK_BANG && token != BOOT_TOK_TILDE) return true;
+  }
+  if (n->kind == BOOT_AST_GROUP || n->kind == BOOT_AST_UNARY || n->kind == BOOT_AST_BINARY) {
+    usize child = n->first_child;
+    while (child != 0) {
+      if (!boot_global_dependencies(access, ast, file, owner, child, depth + 1, error)) return false;
+      child = boot_ast_get(ast, child)->next_sibling;
+    }
+  }
+  return true;
+}
+
+// Validate a static initializer without interpreting an aggregate as scalar bits.
+// The declaration's AST remains the source of the initializer for later lowering.
+// A non-null binding table selects lexical lookup; globals retain dependency order.
+// Only positional owned arrays/structs and scalar integer/bool/null leaves are
+// certified. Designators, union layouts, relocations and aggregate copies defer.
+bool boot_static_storage_value(BootExprAccess* access, BootAst* ast, BootBindings* bindings, usize owner, usize id, usize dest, usize depth, BootGlobalError* error) {
+  usize file = access->file;
+  if (depth >= 128) return boot_global_fail(error, BOOT_EXPR_TYPE_DEPTH, file, id, owner);
+  BootTypes* types = &access->resolution->types;
+  BootAstNode* n = boot_ast_get(ast, id);
+  BootSemanticType* target = boot_sem_type_get(types, dest);
+  if (n == null || target == null) return boot_global_fail(error, BOOT_EXPR_TYPE_STATE, file, id, owner);
+  if (n->kind == BOOT_AST_UNINITIALIZED) return boot_global_fail(error, BOOT_EXPR_TYPE_INVALID, file, id, owner);
+  if (n->kind == BOOT_AST_GROUP) return boot_static_storage_value(access, ast, bindings, owner, n->first_child, dest, depth + 1, error);
+  u32 kind = target->key.kind;
+  if (n->kind == BOOT_AST_INIT_LIST) {
+    if (kind != BOOT_SEM_ARRAY && kind != BOOT_SEM_STRUCT) return boot_global_fail(error, BOOT_EXPR_TYPE_DEFERRED, file, id, owner);
+    usize extent = boot_init_count(types, access, dest);
+    usize count = 0;
+    usize child = n->first_child;
+    while (child != 0) {
+      BootAstNode* item = boot_ast_get(ast, child);
+      if (item == null || count >= ast->count) return boot_global_fail(error, BOOT_EXPR_TYPE_STATE, file, id, owner);
+      if (item->kind == BOOT_AST_INIT_DESIGNATED) return boot_global_fail(error, BOOT_EXPR_TYPE_DEFERRED, file, child, owner);
+      count++;
+      child = item->next_sibling;
+    }
+    if (count != extent) return boot_global_fail(error, BOOT_EXPR_TYPE_INVALID, file, id, owner);
+    child = n->first_child;
+    for (usize i = 0; i < count; i++) {
+      usize element = boot_init_element(types, access, dest, i);
+      if (element == 0) return boot_global_fail(error, BOOT_EXPR_TYPE_STATE, file, child, owner);
+      if (!boot_static_storage_value(access, ast, bindings, owner, child, element, depth + 1, error)) return false;
+      child = boot_ast_get(ast, child)->next_sibling;
+    }
+    return true;
+  }
+  if (kind == BOOT_SEM_ARRAY) {
+    // Single scalar broadcast. More complex aggregate broadcasts are deferred.
+    BootSemanticType* element = boot_sem_type_get(types, target->key.element);
+    if (element == null) return boot_global_fail(error, BOOT_EXPR_TYPE_STATE, file, id, owner);
+    if (element->key.kind != BOOT_SEM_SCALAR && element->key.kind != BOOT_SEM_POINTER) return boot_global_fail(error, BOOT_EXPR_TYPE_DEFERRED, file, id, owner);
+    return boot_static_storage_value(access, ast, bindings, owner, id, target->key.element, depth + 1, error);
+  }
+  if (kind == BOOT_SEM_POINTER) {
+    if (n->kind == BOOT_AST_LITERAL && ast->buffer->tokens[n->anchor].kind == BOOT_TOK_NULL) return true;
+    return boot_global_fail(error, BOOT_EXPR_TYPE_DEFERRED, file, id, owner);
+  }
+  bool boolean = dest == boot_sem_primitive(types, BOOT_TOK_BOOL);
+  if (!boolean && boot_sem_integer_bits(types, dest) == 0) return boot_global_fail(error, BOOT_EXPR_TYPE_DEFERRED, file, id, owner);
+  if (bindings == null && !boot_global_dependencies(access, ast, file, owner, id, depth + 1, error)) return false;
+  // Stage 0 requires explicit comptime for runtime expression forms in
+  // static local initializers. Do not certify ordinary arithmetic just
+  // because the scalar evaluator happens to be able to compute it.
+  if (bindings != null && n->kind != BOOT_AST_IDENT && n->kind != BOOT_AST_LITERAL && n->kind != BOOT_AST_LAYOUT_QUERY && !(n->kind == BOOT_AST_UNARY && ast->buffer->tokens[n->anchor].kind == BOOT_TOK_AT)) return boot_global_fail(error, BOOT_EXPR_TYPE_DEFERRED, file, id, owner);
+  BootConstant value = uninitialized;
+  BootExprTypeError expression_error = uninitialized;
+  if (!boot_const_evaluate_bound(types, ast, bindings, access, id, &value, &expression_error)) return boot_global_fail(error, expression_error.status, file, expression_error.node, owner);
+  bool fixed_query = n->kind == BOOT_AST_LAYOUT_QUERY || n->kind == BOOT_AST_OFFSET;
+  if (value.value.type_id != dest && value.value.literal == BOOT_VALUE_TYPED && n->kind != BOOT_AST_IDENT && !fixed_query) return boot_global_fail(error, BOOT_EXPR_TYPE_DEFERRED, file, id, owner);
+  i32 status = boot_expr_conversion(types, value.value, dest);
+  if (status != BOOT_EXPR_TYPE_OK) return boot_global_fail(error, status, file, id, owner);
+  return true;
+}
+
+bool boot_global_resolve(BootExprAccess* access, usize symbol, usize depth, BootGlobalError* error) {
+  BootSymbol* source = boot_symbol_get(&access->declarations->table, symbol);
+  BootGlobalValue* entry = boot_global_get(access, symbol);
+  if (source == null || entry == null || source->file == 0 || source->file > access->graph->file_count) return boot_global_fail(error, BOOT_EXPR_TYPE_STATE, 0, 0, symbol);
+  if (entry->state == BOOT_GLOBAL_READY || entry->state == BOOT_GLOBAL_DEFERRED) return true;
+  if (entry->state == BOOT_GLOBAL_ACTIVE) return boot_global_fail(error, BOOT_GLOBAL_CYCLE, source->file, source->node, symbol);
+  if (depth >= 128) return boot_global_fail(error, BOOT_EXPR_TYPE_DEPTH, source->file, source->node, symbol);
+  BootAst* ast = &access->graph->files[source->file - 1].ast;
+  BootAstNode* n = boot_ast_get(ast, source->node);
+  if (n == null) return boot_global_fail(error, BOOT_EXPR_TYPE_STATE, source->file, source->node, symbol);
+  entry->state = BOOT_GLOBAL_ACTIVE;
+  entry->constant = source->kind == BOOT_AST_CONST_DECL;
+  if (source->kind != BOOT_AST_VAR_DECL && !entry->constant) {
+    entry->state = BOOT_GLOBAL_DEFERRED;
+    access->globals->deferred++;
+    return true;
+  }
+  BootAstNode* first = boot_ast_get(ast, n->first_child);
+  BootAstNode* init = boot_ast_get(ast, n->last_child);
+  if (first == null || init == null || first == init) return boot_global_fail(error, BOOT_EXPR_TYPE_STATE, source->file, source->node, symbol);
+  BootTypes* types = &access->resolution->types;
+  bool inferred = first->kind == BOOT_AST_IDENT;
+  if (!inferred) {
+    BootResolveError resolution_error = uninitialized;
+    entry->type_id = boot_resolve_type_node(access->graph, access->declarations, access->resolution, source->file, n->first_child, &resolution_error);
+    if (entry->type_id == 0 && resolution_error.status != BOOT_RESOLVE_DEFERRED) {
+      i32 status = BOOT_EXPR_TYPE_INVALID;
+      if (resolution_error.status == BOOT_RESOLVE_SPACE) status = BOOT_EXPR_TYPE_SPACE;
+      else if (resolution_error.status == BOOT_RESOLVE_DEPTH) status = BOOT_EXPR_TYPE_DEPTH;
+      else if (resolution_error.status == BOOT_RESOLVE_STATE) status = BOOT_EXPR_TYPE_STATE;
+      return boot_global_fail(error, status, source->file, n->first_child, symbol);
+    }
+    if (entry->type_id == boot_sem_primitive(types, BOOT_TOK_VOID)) return boot_global_fail(error, BOOT_EXPR_TYPE_INVALID, source->file, n->first_child, symbol);
+  }
+  bool storage_pending = false;
+  BootAstNode* parent = boot_ast_get(ast, n->parent);
+  if (parent != null && parent->kind == BOOT_AST_DECL_PREFIX) {
+    BootAstNode* prefix = boot_ast_get(ast, parent->first_child);
+    if (prefix == null || prefix->kind != BOOT_AST_ALIGNMENT || prefix->next_sibling != source->node || parent->last_child != source->node) storage_pending = true;
+    else {
+      usize operand = prefix->first_child;
+      if (!boot_global_dependencies(access, ast, source->file, symbol, operand, depth + 1, error)) return false;
+      BootExprAccess align_context = *access;
+      align_context.file = source->file;
+      BootExprTypeError align_error = {0,0};
+      if (!boot_const_storage_align(types, ast, null, &align_context, operand, &entry->explicit_align, &align_error)) {
+        if (align_error.status != BOOT_EXPR_TYPE_DEFERRED) return boot_global_fail(error, align_error.status, source->file, align_error.node, symbol);
+        storage_pending = true;
+      }
+    }
+  }
+  if (init->kind == BOOT_AST_UNINITIALIZED) return boot_global_fail(error, BOOT_EXPR_TYPE_INVALID, source->file, n->last_child, symbol);
+  BootSemanticType* target = boot_sem_type_get(types, entry->type_id);
+  if (!entry->constant && target != null && (target->key.kind == BOOT_SEM_ARRAY || target->key.kind == BOOT_SEM_STRUCT || target->key.kind == BOOT_SEM_POINTER || boot_sem_view_kind(target->key.kind))) {
+    bool view = false;
+    i32 status = boot_storage_contains_view(types, access, entry->type_id, 0, &view);
+    if (view) return boot_global_fail(error, BOOT_EXPR_TYPE_INVALID, source->file, source->node, symbol);
+    usize bytes = 0;
+    usize align_bytes = 0;
+    if (status == BOOT_EXPR_TYPE_OK) status = boot_query_layout(types, access->layouts, entry->type_id, 0, &bytes, &align_bytes);
+    if (status == BOOT_EXPR_TYPE_OK && !storage_pending) {
+      BootExprAccess storage_context = *access;
+      storage_context.file = source->file;
+      BootGlobalError storage_error = {0,0,0,0};
+      if (boot_static_storage_value(&storage_context, ast, null, symbol, n->last_child, entry->type_id, depth + 1, &storage_error)) {
+        entry->state = BOOT_GLOBAL_READY;
+        return true;
+      }
+      // A leaf may resolve another global. Do not rewind here: its published
+      // type identity must remain valid. The outer transaction owns rollback.
+      if (storage_error.status != BOOT_EXPR_TYPE_DEFERRED) { *error = storage_error; return false; }
+      status = BOOT_EXPR_TYPE_DEFERRED;
+    }
+    if (status != BOOT_EXPR_TYPE_OK && status != BOOT_EXPR_TYPE_DEFERRED) return boot_global_fail(error, status, source->file, source->node, symbol);
+    entry->state = BOOT_GLOBAL_DEFERRED;
+    access->globals->deferred++;
+    return true;
+  }
+  if (!boot_global_dependencies(access, ast, source->file, symbol, n->last_child, depth + 1, error)) return false;
+  BootExprAccess context = *access;
+  context.file = source->file;
+  BootConstant value = uninitialized;
+  BootExprTypeError expression_error = uninitialized;
+  bool evaluated = boot_const_evaluate(types, ast, &context, n->last_child, &value, &expression_error);
+  if (!evaluated && expression_error.status != BOOT_EXPR_TYPE_DEFERRED) return boot_global_fail(error, expression_error.status, source->file, expression_error.node, symbol);
+  if (evaluated && inferred) entry->type_id = value.value.type_id;
+  u32 width = boot_sem_integer_bits(types, entry->type_id);
+  bool boolean = entry->type_id == boot_sem_primitive(types, BOOT_TOK_BOOL);
+  // Only the scalar integer/boolean subset has a proven constant value.
+  if (!evaluated || (!boolean && width == 0)) {
+    entry->state = BOOT_GLOBAL_DEFERRED;
+    access->globals->deferred++;
+    return true;
+  }
+  // Destination-context arithmetic is not implemented by Part 47. Avoid
+  // interpreting a differently typed expression in the inferred width.
+  // Direct type layout queries have a fixed result type, independent of
+  // the destination, just like a named constant.
+  bool fixed_query = init->kind == BOOT_AST_LAYOUT_QUERY || init->kind == BOOT_AST_OFFSET;
+  if (storage_pending || (!inferred && value.value.type_id != entry->type_id && value.value.literal == BOOT_VALUE_TYPED && init->kind != BOOT_AST_IDENT && !fixed_query)) {
+    entry->state = BOOT_GLOBAL_DEFERRED;
+    access->globals->deferred++;
+    return true;
+  }
+  i32 status = boot_expr_conversion(types, value.value, entry->type_id);
+  if (status != BOOT_EXPR_TYPE_OK) return boot_global_fail(error, status, source->file, n->last_child, symbol);
+  if (boolean) entry->bits = value.bits;
+  else entry->bits = boot_const_convert(types, value, width);
+  entry->state = BOOT_GLOBAL_READY;
+  return true;
+}
+
+// Publish only on success; callers retain the original output on failure.
+// The table and all temporary type insertions are rolled back together.
+bool boot_globals_build(BootArena* arena, BootExprAccess* access, BootGlobals* out, BootGlobalError* error) {
+  if (error == null) return false;
+  BootGlobalError clean = {0,0,0,0};
+  *error = clean;
+  if (arena == null || access == null || access->graph == null || access->declarations == null || access->resolution == null || out == null) return boot_global_fail(error, BOOT_EXPR_TYPE_STATE, 0, 0, 0);
+  usize count = access->declarations->table.symbol_count;
+  usize mark = boot_arena_mark(arena);
+  usize types_mark = access->resolution->types.count;
+  if (count > (~((usize)0)) / (usize)size(BootGlobalValue)) return boot_global_fail(error, BOOT_EXPR_TYPE_SPACE, 0, 0, 0);
+  BootGlobals result = {null,count,0};
+  if (count != 0) {
+    result.entries = (BootGlobalValue*)boot_arena_push(arena, count * (usize)size(BootGlobalValue), (usize)alignment(BootGlobalValue));
+    if (result.entries == null) return boot_global_fail(error, BOOT_EXPR_TYPE_SPACE, 0, 0, 0);
+    for (usize i = 0; i < count; i++) {
+      BootGlobalValue zero = {0,0,0,false,0};
+      result.entries[i] = zero;
+    }
+  }
+  BootExprAccess context = *access;
+  context.globals = &result;
+  for (usize i = 0; i < count; i++) {
+    BootSymbol* entry = boot_symbol_get(&access->declarations->table, i + 1);
+    if (entry->space != BOOT_NAME_VALUE || entry->kind == BOOT_AST_FUNCTION) continue;
+    if (!boot_global_resolve(&context, i + 1, 0, error)) {
+      boot_expr_type_rewind(&access->resolution->types, types_mark);
+      boot_arena_rewind(arena, mark);
+      return false;
+    }
+  }
+  *out = result;
+  return true;
+}

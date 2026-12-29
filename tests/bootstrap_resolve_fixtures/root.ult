@@ -1,0 +1,12 @@
+include "types.hult";
+alias Word WordAgain;
+alias struct Node TaggedNode;
+alias Node* NodePtr;
+alias Word[2][3] Matrix;
+alias Word*[8] Pointers;
+alias Word[8]* ArrayPointer;
+typedef Word SecondID;
+alias EntityID IDAlias;
+alias usize Native;
+struct Other alias Other { u32 value; };
+global Word[4][5] data = 0;

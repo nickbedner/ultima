@@ -1,0 +1,3 @@
+const N = M;
+const M = N;
+alias u32[M] Buffer;

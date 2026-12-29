@@ -1,0 +1,2 @@
+union Missing { i32 x; }
+i64 main() { return 0; }

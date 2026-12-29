@@ -1,5 +1,5 @@
-struct inner alias inner { u8 tag; u64 id; }
-struct outer alias outer { u8 kind; inner value; outer* next; u16 end; }
+struct inner alias inner { u8 tag; u64 id; };
+struct outer alias outer { u8 kind; inner value; outer* next; u16 end; };
 const A = size(inner);
 const B = size(outer);
 const C = alignment(outer);

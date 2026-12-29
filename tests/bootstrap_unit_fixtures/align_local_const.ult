@@ -1,0 +1,1 @@
+i32 work() { const A = 8; align(A * 2) i32 v = 1; return v; }

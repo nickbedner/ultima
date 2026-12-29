@@ -1,0 +1,6 @@
+include "sub/child.hult";
+include "./shared.hult";
+@comptime if (true) { include "empty.hult"; } else { include "absent.hult"; }
+@comptime if (UNRESOLVED) { include "absent.hult"; }
+include "./empty.hult";
+i64 main() { return 0; }

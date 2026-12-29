@@ -1,0 +1,91 @@
+include "../bootstrap/parser_cursor.ult";
+
+i64 boot_test_tokens(BootArena* arena) {
+  // i32 x; CR LF return x+1;
+  u8[19] input = {105,51,50,32,120,59,13,10,114,101,116,117,114,110,32,120,43,49,59};
+  BootSource source = {null,0};
+  if (!boot_source_copy(arena, input, 19, &source)) return 1;
+  BootTokenBuffer buffer = {null,0,null,0};
+  BootTokenError error = {0,0,0,0};
+  if (boot_tokens_build(arena, &source, &buffer, &error) != BOOT_OK || error.status != BOOT_OK) return 2;
+  if (buffer.count != 9 || buffer.source != source.bytes || buffer.source_length != 19) return 3;
+  if ((usize)buffer.tokens % alignment(BootToken) != 0) return 4;
+  if (buffer.tokens[3].kind != BOOT_TOK_RETURN || buffer.tokens[3].line != 2 || buffer.tokens[3].column != 1) return 5;
+  BootTokenStream stream = {null,0};
+  if (!boot_stream_init(&stream, &buffer)) return 6;
+  BootToken* eof_token = buffer.tokens + 8;
+  if (boot_stream_peek(&stream, ~((usize)0)) != eof_token) return 7;
+  if (boot_stream_match(&stream, BOOT_TOK_RETURN) || stream.cursor != 0) return 8;
+  if (!boot_stream_match(&stream, BOOT_TOK_I32)) return 9;
+  usize mark = boot_stream_mark(&stream);
+  BootToken* ident = boot_stream_advance(&stream);
+  u8[1] name = {120};
+  if (ident->kind != BOOT_TOK_IDENT || !boot_token_text_equal(&buffer, ident, name, 1)) return 10;
+  name[0] = 121;
+  if (boot_token_text_equal(&buffer, ident, name, 1) || boot_token_text_equal(&buffer, ident, null, 1)) return 11;
+  if (boot_stream_restore(&stream, buffer.count) || stream.cursor != 2) return 12;
+  if (!boot_stream_restore(&stream, mark) || boot_stream_peek(&stream, 0) != ident) return 13;
+  BootParseError parse_error = {false,0,0,0,0,0};
+  if (!boot_parse_expect(&stream, BOOT_TOK_IDENT, &parse_error)) return 14;
+  if (!boot_parse_expect(&stream, BOOT_TOK_SEMI, &parse_error)) return 15;
+  if (boot_parse_expect(&stream, BOOT_TOK_IDENT, &parse_error)) return 16;
+  if (!parse_error.present || parse_error.expected != BOOT_TOK_IDENT || parse_error.actual != BOOT_TOK_RETURN || parse_error.offset != 8 || parse_error.line != 2 || parse_error.column != 1) return 17;
+  if (boot_parse_expect(&stream, BOOT_TOK_RETURN, &parse_error) || stream.cursor != 3) return 18;
+  boot_parse_error_clear(&parse_error);
+  if (parse_error.present || !boot_parse_expect(&stream, BOOT_TOK_RETURN, &parse_error)) return 19;
+  while (boot_stream_advance(&stream)->kind != BOOT_TOK_EOF) {}
+  if (stream.cursor != 8 || boot_stream_advance(&stream) != eof_token || boot_stream_peek(&stream, 1) != eof_token) return 20;
+  if (!boot_stream_match(&stream, BOOT_TOK_EOF) || stream.cursor != 8) return 21;
+  if (!boot_token_text_equal(&buffer, eof_token, null, 0)) return 22;
+
+  // Failed builds preserve both the output and arena cursor.
+  u8[3] bad = {120,10,63};
+  BootSource invalid = {null,0};
+  if (!boot_source_copy(arena, bad, 3, &invalid)) return 23;
+  usize used = boot_arena_mark(arena);
+  BootToken* saved = buffer.tokens;
+  if (boot_tokens_build(arena, &invalid, &buffer, &error) != BOOT_BAD_BYTE) return 24;
+  if (error.status != BOOT_BAD_BYTE || error.offset != 2 || error.line != 2 || error.column != 1) return 25;
+  if (arena->used != used || buffer.tokens != saved || buffer.count != 9) return 26;
+  BootSource empty = {null,0};
+  if (boot_tokens_build(arena, &empty, &buffer, &error) != BOOT_OK || buffer.count != 1) return 27;
+  if (!boot_stream_init(&stream, &buffer) || boot_stream_advance(&stream)->kind != BOOT_TOK_EOF || stream.cursor != 0) return 28;
+  if (!boot_arena_rewind(arena, 0)) return 29;
+  // Exact fit for a single EOF token, then deterministic exhaustion.
+  usize bytes = (usize)size(BootToken);
+  if (boot_arena_push(arena, arena->capacity - bytes, 1) == null) return 30;
+  if (boot_tokens_build(arena, &empty, &buffer, &error) != BOOT_OK || arena->used != arena->capacity) return 31;
+  saved = buffer.tokens;
+  if (boot_tokens_build(arena, &empty, &buffer, &error) != BOOT_TOKEN_NO_SPACE) return 32;
+  if (arena->used != arena->capacity || buffer.tokens != saved || buffer.count != 1) return 33;
+  if (!boot_arena_rewind(arena, 0)) return 34;
+  // A token array crossing a page boundary, with every record checked.
+  usize n = arena->page_size / bytes + 5;
+  u8* many = boot_arena_push(arena, n, 1);
+  if (many == null) return 35;
+  // Use semicolons: each is a single token even when adjacent.
+  for (usize i = 0; i < n; i++) many[i] = 59;
+  BootSource large = {many,n};
+  if (boot_tokens_build(arena, &large, &buffer, &error) != BOOT_OK || buffer.count != n + 1) return 36;
+  for (usize i = 0; i < n; i++) {
+    if (buffer.tokens[i].kind != BOOT_TOK_SEMI || buffer.tokens[i].start != i || buffer.tokens[i].length != 1 || buffer.tokens[i].line != 1 || buffer.tokens[i].column != i + 1) return 37;
+  }
+  if (buffer.tokens[n].kind != BOOT_TOK_EOF || buffer.tokens[n].start != n) return 38;
+  BootSource bad_source = {null,1};
+  used = arena->used;
+  if (boot_tokens_build(arena, &bad_source, &buffer, &error) != BOOT_TOKEN_BAD_SOURCE || arena->used != used || buffer.count != n + 1) return 39;
+  return 0;
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena, 2)) {
+    boot_arena_dispose(&arena);
+    return 40;
+  }
+  i64 result = boot_test_tokens(&arena);
+  if (!boot_arena_dispose(&arena)) return 41;
+  if (result != 0) return result;
+  print("bootstrap tokens passed");
+  return 0;
+}

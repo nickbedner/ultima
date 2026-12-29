@@ -1,0 +1,4 @@
+struct ReadWrapper alias ReadWrapper { i32[2] values; };
+ReadWrapper make_value() { ReadWrapper result = {{1,2}}; return result; }
+void use(i32[2] values) { values[0] = 7; }
+i64 main() { use(make_value().values); return 0; }

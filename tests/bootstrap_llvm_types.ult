@@ -1,0 +1,95 @@
+include "../bootstrap/llvm_types.ult";
+
+i32 boot_test_lower_types(BootLLVMBackend* backend, BootArena* arena, u32 pointer_bits) {
+  usize mark = boot_arena_mark(arena);
+  BootTypeResolution resolved = {{null,null,0,0,0,0},null,0};
+  if (!boot_sem_types_init(&resolved.types,arena,64,17,pointer_bits)) return 1;
+  BootTypes* types = &resolved.types;
+  BootLLVMType word = LLVMIntTypeInContext(backend->context,32);
+  BootLLVMType byte = LLVMIntTypeInContext(backend->context,8);
+  BootLLVMType ptr = LLVMPointerTypeInContext(backend->context,0);
+  BootLLVMType nothing = LLVMVoidTypeInContext(backend->context);
+  usize integer = boot_sem_primitive(types,BOOT_TOK_I32);
+  usize unsigned_id = boot_sem_primitive(types,BOOT_TOK_U32);
+  usize bool_id = boot_sem_primitive(types,BOOT_TOK_BOOL);
+  usize void_id = boot_sem_primitive(types,BOOT_TOK_VOID);
+  if (boot_llvm_type(backend,&resolved,0) != null || boot_llvm_type(backend,&resolved,99) != null) return 2;
+  for (u32 token = BOOT_TOK_I32; token <= BOOT_TOK_U64; token++) {
+    usize id = boot_sem_primitive(types,token);
+    if (boot_llvm_type(backend,&resolved,id) != LLVMIntTypeInContext(backend->context,boot_sem_integer_bits(types,id))) return 3;
+  }
+  if (boot_llvm_type(backend,&resolved,integer) != word || boot_llvm_type(backend,&resolved,unsigned_id) != word) return 4;
+  if (boot_llvm_type(backend,&resolved,bool_id) != LLVMIntTypeInContext(backend->context,1) || boot_llvm_type(backend,&resolved,boot_sem_primitive(types,BOOT_TOK_CHAR)) != byte) return 5;
+  if (boot_llvm_type(backend,&resolved,boot_sem_primitive(types,BOOT_TOK_R32)) != LLVMFloatTypeInContext(backend->context) || boot_llvm_type(backend,&resolved,boot_sem_primitive(types,BOOT_TOK_R64)) != LLVMDoubleTypeInContext(backend->context)) return 6;
+  if (boot_llvm_type(backend,&resolved,boot_sem_primitive(types,BOOT_TOK_USIZE)) != LLVMIntTypeInContext(backend->context,pointer_bits) || boot_llvm_type(backend,&resolved,boot_sem_primitive(types,BOOT_TOK_ISIZE)) != LLVMIntTypeInContext(backend->context,pointer_bits)) return 7;
+  if (boot_llvm_type(backend,&resolved,void_id) != nothing || boot_llvm_type(backend,&resolved,boot_sem_primitive(types,BOOT_TOK_STR)) != ptr) return 8;
+  usize array_id = boot_sem_array(types,integer,3);
+  usize nested = boot_sem_array(types,array_id,2);
+  usize bool_array = boot_sem_array(types,bool_id,4);
+  usize record = boot_sem_nominal(types,BOOT_SEM_STRUCT,1,1);
+  usize record_ptr = boot_sem_pointer(types,record);
+  usize union_id = boot_sem_nominal(types,BOOT_SEM_UNION,1,2);
+  usize cb = boot_sem_nominal(types,BOOT_SEM_CALLBACK,1,3);
+  usize distinct = boot_sem_nominal(types,BOOT_SEM_DISTINCT,1,4);
+  usize enumeration = boot_sem_nominal(types,BOOT_SEM_ENUM,1,5);
+  usize vector = boot_sem_simd(types,integer,4);
+  usize mask_id = boot_sem_mask(types,4);
+  if (boot_llvm_type(backend,&resolved,array_id) != LLVMArrayType2(word,3) || boot_llvm_type(backend,&resolved,nested) != LLVMArrayType2(LLVMArrayType2(word,3),2)) return 9;
+  if (boot_llvm_type(backend,&resolved,bool_array) != LLVMArrayType2(LLVMIntTypeInContext(backend->context,1),4)) return 10;
+  if (boot_llvm_type(backend,&resolved,record) != null || boot_llvm_type(backend,&resolved,union_id) != null || boot_llvm_type(backend,&resolved,boot_sem_array(types,record,2)) != null) return 11;
+  if (boot_llvm_type(backend,&resolved,record_ptr) != ptr || boot_llvm_type(backend,&resolved,boot_sem_pointer(types,void_id)) != ptr || boot_llvm_type(backend,&resolved,cb) != ptr) return 12;
+  if (boot_llvm_type(backend,&resolved,vector) != LLVMVectorType(word,4) || boot_llvm_type(backend,&resolved,mask_id) != LLVMVectorType(byte,4)) return 13;
+  if (boot_llvm_type(backend,&resolved,distinct) != null || boot_llvm_type(backend,&resolved,boot_sem_view(types,BOOT_SEM_VIEW,integer,0)) != null) return 14;
+  BootTypeBinding[2] bindings = {{distinct,integer,2},{enumeration,distinct,2}};
+  resolved.bindings = &bindings[0];
+  resolved.count = 2;
+  if (boot_llvm_type(backend,&resolved,enumeration) != word) return 15;
+  bindings[0].underlying = enumeration;
+  if (boot_llvm_type(backend,&resolved,enumeration) != null) return 16;
+  bindings[0].underlying = integer;
+  BootSignatureParam[3] params = {{unsigned_id,BOOT_SIG_VALUE,1},{array_id,BOOT_SIG_BORROW,2},{integer,BOOT_SIG_UNSIZED,3}};
+  BootSignature[2] signatures = {{array_id,0,3,1,1,0,false,true,false,false},{void_id,3,0,1,2,0,false,true,false,false}};
+  BootSignatures table = {&signatures[0],&params[0],2,3,3};
+  void*[3] scratch = {null,null,null};
+  usize allocated = arena->used;
+  usize type_count = types->count;
+  if (boot_llvm_signature(backend,&resolved,&table,1,&scratch[0],2) != null || boot_llvm_signature(backend,&resolved,&table,1,null,3) != null || boot_llvm_signature(backend,&resolved,&table,0,&scratch[0],3) != null) return 17;
+  BootLLVMType signature = boot_llvm_signature(backend,&resolved,&table,1,&scratch[0],3);
+  void*[3] expected = {word,ptr,ptr};
+  if (signature == null || signature != LLVMFunctionType(LLVMArrayType2(word,3),&expected[0],3,0)) return 18;
+  if (boot_llvm_signature(backend,&resolved,&table,2,null,0) != LLVMFunctionType(nothing,null,0,0)) return 19;
+  params[0].type_id = void_id;
+  if (boot_llvm_signature(backend,&resolved,&table,1,&scratch[0],3) != null) return 20;
+  params[0].type_id = integer;
+  params[1].shape = BOOT_SIG_VALUE;
+  if (boot_llvm_signature(backend,&resolved,&table,1,&scratch[0],3) != null) return 21;
+  params[1].shape = BOOT_SIG_BORROW;
+  signatures[0].first = 1;
+  if (boot_llvm_signature(backend,&resolved,&table,1,&scratch[0],3) != null) return 22;
+  signatures[0].first = 0;
+  if (arena->used != allocated || types->count != type_count) return 23;
+  u8[7] name = {116,121,112,101,115,0,0};
+  name[5] = 54;
+  if (pointer_bits == 32) name[5] = 51;
+  if (LLVMAddFunction(backend->module,name,signature) == null || !boot_llvm_verify(backend,null)) return 24;
+  if (!boot_arena_rewind(arena,mark)) return 25;
+  return 0;
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena,16)) return 100;
+  BootLLVMBackend backend = uninitialized;
+  boot_llvm_init(&backend);
+  u8[6] name = {116,121,112,101,115,0};
+  i32 result = 101;
+  if (boot_llvm_open(&backend,name)) {
+    result = boot_test_lower_types(&backend,&arena,64);
+    if (result == 0) result = boot_test_lower_types(&backend,&arena,32);
+  }
+  boot_llvm_close(&backend);
+  if (!boot_arena_dispose(&arena)) return 102;
+  if (result != 0) return (i64)result;
+  print("bootstrap llvm types ok");
+  return 0;
+}

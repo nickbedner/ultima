@@ -1,0 +1,2 @@
+const X = 256;
+const u8 Y = X;

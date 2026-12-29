@@ -5,3 +5,6 @@ build-release-tests/
 .cache/
 
 .ultima-debug/
+
+# Fresh bootstrap checkpoint artifacts
+build-bootstrap-checkpoints/

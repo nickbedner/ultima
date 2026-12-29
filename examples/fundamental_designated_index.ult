@@ -3,11 +3,11 @@ struct Matrix alias Matrix {
   u32 marker;
   @index V2[2] columns;
   Matrix operator *(f32 s) { Matrix m={marker,{columns[0]*s,columns[1]*s}}; return m; }
-}
-struct Grid alias Grid { @index i32[2][3] rows; }
-struct Entry alias Entry { i32 value; }
-struct Table alias Table { @index Entry[2] items; }
-struct Holder alias Holder { Table table; }
+};
+struct Grid alias Grid { @index i32[2][3] rows; };
+struct Entry alias Entry { i32 value; };
+struct Table alias Table { @index Entry[2] items; };
+struct Holder alias Holder { Table table; };
 Matrix make_matrix() { Matrix m={7,{V2(1,2),V2(3,4)}}; return m; }
 i32 verify() {
   Matrix m=make_matrix();

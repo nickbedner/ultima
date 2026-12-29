@@ -1,0 +1,85 @@
+include "compile_ir.ult";
+
+extern void boot_host_diagnostic_node(u32 node_kind, u32 token_kind, u8* preview, usize preview_length, usize token_length);
+
+extern usize boot_host_check_path(u8* out, usize capacity);
+extern i32 boot_host_write_ir(u8* text);
+extern i32 boot_host_object_path(u8* out, usize capacity);
+extern i32 boot_host_executable_path(u8* out, usize capacity);
+extern i32 boot_host_link_config(u8* linker, u8* runtime, u8* host_library, u8* llvm_library, usize capacity);
+extern i32 boot_host_link_object(u8* destination, u8* data, usize length, u8* linker, u8* runtime, u8* host_library, u8* llvm_library);
+extern i32 boot_host_write_object(u8* path, u8* data, usize length);
+extern void boot_host_compile_diagnostic(u32 stage, i32 detail, usize occurrence, usize node, u32 semantic_stage, i32 semantic_detail, i32 cause, u8* path, usize line, usize column, u8* diagnostic);
+
+// Experimental IR/object/executable driver. IR mode writes verified IR only.
+// Diagnostics use stderr; executable mode inherits linker tool output.
+// Like the existing checker, input is supplied via the environment.
+i64 main() {
+  u8[4096] path = uninitialized;
+  usize length = boot_host_check_path(path,4096);
+  if (length == 0) {
+    boot_host_compile_diagnostic(BOOT_COMPILE_CONFIG,0,0,0,0,0,0,null,0,0,null);
+    return 3;
+  }
+  u8[4096] output_path = uninitialized;
+  i32 mode = boot_host_object_path(output_path,4096);
+  u8[4096] executable_path = uninitialized;
+  u8[4096] linker_path = uninitialized;
+  u8[4096] runtime_path = uninitialized;
+  u8[4096] host_library = uninitialized;
+  u8[4096] llvm_library = uninitialized;
+  i32 executable_mode = boot_host_executable_path(executable_path,4096);
+  if (mode < 0 || executable_mode < 0 || (mode != 0 && executable_mode != 0)) {
+    boot_host_compile_diagnostic(BOOT_COMPILE_CONFIG,0,0,0,0,0,0,null,0,0,null);
+    return 3;
+  }
+  if (executable_mode != 0) {
+    if (boot_host_link_config(linker_path,runtime_path,host_library,llvm_library,4096) == 0) {
+      boot_host_compile_diagnostic(BOOT_COMPILE_CONFIG,0,0,0,0,0,0,null,0,0,null);
+      return 3;
+    }
+    mode = 2;
+  }
+  BootArena arena = {null,0,0,0,0};
+  usize page = memory_page_size();
+  if (page == 0) return 4;
+  usize bytes = 64 * 1024 * 1024;
+  usize pages = bytes / page;
+  if (bytes % page != 0) pages++;
+  if (!boot_arena_init(&arena,pages)) { boot_arena_dispose(&arena); return 4; }
+  BootUnitLimits limits = {128,512,8192,16384,4093,32768,16384,8192,4096,2048,(u32)(size(usize) * 8),(usize)alignment(u64)};
+  BootCompileReport report = uninitialized;
+  u8* ir = null;
+  u8* diagnostic = null;
+  BootLLVMMemoryBuffer object = null;
+  bool ok = false;
+  if (mode == 0) ok = boot_compile_ir(&arena,path,length,&limits,&report,&ir,&diagnostic);
+  else ok = boot_compile_object(&arena,path,length,&limits,&report,&object,&diagnostic);
+  bool released = boot_arena_dispose(&arena);
+  i64 result = 0;
+  if (!ok) {
+    boot_host_compile_diagnostic(report.stage,report.detail,report.occurrence,report.node,report.semantic.stage,report.semantic.detail,report.semantic.cause,&report.semantic.path[0],report.semantic.line,report.semantic.column,diagnostic);
+    if (report.semantic.node_kind != 0) boot_host_diagnostic_node(report.semantic.node_kind,report.semantic.token_kind,report.semantic.token_preview,report.semantic.preview_length,report.semantic.token_length);
+    result = 2;
+    if (report.stage == BOOT_COMPILE_FRONTEND && report.detail == BOOT_UNIT_PARTIAL) result = 1;
+  }
+  if (!released) result = 4;
+  if (result == 0) {
+    if (mode == 0) {
+      if (boot_host_write_ir(ir) == 0) result = 5;
+    } else if (mode == 1) {
+      if (boot_host_write_object(output_path,LLVMGetBufferStart(object),LLVMGetBufferSize(object)) == 0) result = 5;
+    } else {
+      i32 linked = boot_host_link_object(executable_path,LLVMGetBufferStart(object),LLVMGetBufferSize(object),linker_path,runtime_path,host_library,llvm_library);
+      if (linked != 1) {
+        boot_host_compile_diagnostic(BOOT_COMPILE_LINK,linked,0,0,0,0,0,null,0,0,null);
+        result = 6;
+      }
+    }
+  }
+  if (result == 5) boot_host_compile_diagnostic(BOOT_COMPILE_OBJECT,5,0,0,0,0,0,null,0,0,null);
+  boot_llvm_object_close(&object);
+  boot_llvm_message_close(&ir);
+  boot_llvm_message_close(&diagnostic);
+  return result;
+}

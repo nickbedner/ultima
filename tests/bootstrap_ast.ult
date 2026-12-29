@@ -1,0 +1,105 @@
+include "../bootstrap/ast.ult";
+
+i64 boot_test_ast(BootArena* arena) {
+  // a + 2 * 3; followed by LF, with whitespace between tokens.
+  u8[11] input = {97,32,43,32,50,32,42,32,51,59,10};
+  BootSource source = {null,0};
+  BootTokenBuffer buffer = {null,0,null,0};
+  BootTokenError error = {0,0,0,0};
+  if (!boot_source_copy(arena, input, 11, &source)) return 1;
+  if (boot_tokens_build(arena, &source, &buffer, &error) != BOOT_OK || buffer.count != 7) return 2;
+  usize no_token = boot_ast_no_token();
+  usize mark = boot_arena_mark(arena);
+  BootAst ast = {null,0,0,null};
+  if (boot_ast_init(&ast, arena, &buffer, 0) || boot_ast_init(&ast, arena, &buffer, ~((usize)0))) return 3;
+  if (boot_arena_mark(arena) != mark || ast.nodes != null) return 4;
+  if (!boot_ast_init(&ast, arena, &buffer, 9)) return 5;
+  if ((usize)ast.nodes % alignment(BootAstNode) != 0 || ast.capacity != 9 || ast.count != 0) return 6;
+  if (boot_ast_init(&ast, arena, &buffer, 1)) return 7;
+  if (boot_ast_get(&ast, 0) != null || boot_ast_get(&ast, 1) != null) return 8;
+  if (boot_ast_new(&ast, 0, 0, 1, 0) != 0 || boot_ast_new(&ast, BOOT_AST_IDENT, 2, 1, 2) != 0) return 9;
+  if (boot_ast_new(&ast, BOOT_AST_IDENT, 0, 7, 0) != 0 || boot_ast_new(&ast, BOOT_AST_IDENT, 0, 1, 1) != 0 || ast.count != 0) return 10;
+  usize root = boot_ast_new(&ast, BOOT_AST_PROGRAM, 0, 0, no_token);
+  usize a = boot_ast_new(&ast, BOOT_AST_IDENT, 0, 1, 0);
+  usize b = boot_ast_new(&ast, BOOT_AST_LITERAL, 2, 3, 2);
+  usize c = boot_ast_new(&ast, BOOT_AST_LITERAL, 4, 5, 4);
+  usize mul = boot_ast_new(&ast, BOOT_AST_BINARY, 2, 5, 3);
+  usize add = boot_ast_new(&ast, BOOT_AST_BINARY, 0, 5, 1);
+  usize stmt = boot_ast_new(&ast, BOOT_AST_EXPR_STMT, 0, 6, 5);
+  if (root != 1 || a != 2 || b != 3 || c != 4 || mul != 5 || add != 6 || stmt != 7) return 11;
+  BootAstNode* stable = boot_ast_get(&ast, a);
+  if (stable->kind != BOOT_AST_IDENT || stable->parent != 0 || stable->first_child != 0 || stable->last_child != 0 || stable->next_sibling != 0) return 12;
+  if (boot_ast_append(&ast, root, stmt) || boot_ast_append(&ast, mul, a) || boot_ast_append(&ast, a, a)) return 13;
+  if (!boot_ast_append(&ast, mul, b) || !boot_ast_append(&ast, mul, c)) return 14;
+  if (!boot_ast_append(&ast, add, a) || !boot_ast_append(&ast, add, mul)) return 15;
+  if (!boot_ast_append(&ast, stmt, add) || !boot_ast_extend(&ast, root, 6) || !boot_ast_append(&ast, root, stmt)) return 16;
+  if (boot_ast_append(&ast, root, b) || boot_ast_append(&ast, 0, a) || boot_ast_append(&ast, root, 99)) return 17;
+  if (boot_ast_extend(&ast, mul, 6) || boot_ast_extend(&ast, root, 5) || boot_ast_extend(&ast, root, 7)) return 18;
+  if (boot_ast_get(&ast, root)->first_child != stmt || boot_ast_get(&ast, root)->last_child != stmt) return 19;
+  if (boot_ast_get(&ast, add)->first_child != a || boot_ast_get(&ast, add)->last_child != mul || stable->next_sibling != mul || stable->parent != add) return 20;
+  if (boot_ast_get(&ast, mul)->first_child != b || boot_ast_get(&ast, mul)->last_child != c || boot_ast_get(&ast, b)->next_sibling != c || boot_ast_get(&ast, c)->next_sibling != 0) return 21;
+  BootAstSpan span = {0,0};
+  if (!boot_ast_span(&ast, mul, &span) || span.start != 4 || span.end != 9) return 22;
+  if (!boot_ast_span(&ast, root, &span) || span.start != 0 || span.end != 10) return 23;
+  if (boot_ast_span(&ast, 0, &span) || span.end != 10) return 24;
+  // Equal-span detached nodes exercise the actual ancestor check.
+  usize outer = boot_ast_new(&ast, BOOT_AST_GROUP, 6, 6, no_token);
+  usize inner = boot_ast_new(&ast, BOOT_AST_GROUP, 6, 6, no_token);
+  if (outer != 8 || inner != 9 || !boot_ast_append(&ast, outer, inner)) return 25;
+  if (boot_ast_append(&ast, inner, outer) || boot_ast_get(&ast, outer)->parent != 0 || boot_ast_get(&ast, inner)->first_child != 0) return 26;
+  if (!boot_ast_span(&ast, inner, &span) || span.start != 11 || span.end != 11) return 27;
+  if (boot_ast_new(&ast, BOOT_AST_IDENT, 0, 1, 0) != 0 || ast.count != 9 || boot_ast_get(&ast, a) != stable) return 28;
+  // Rewind invalidates the old pool. New nodes must clear all previous links.
+  if (!boot_arena_rewind(arena, mark)) return 29;
+  BootAst reused = {null,0,0,null};
+  usize bytes = (usize)size(BootAstNode);
+  usize n = arena->page_size / bytes + 5;
+  if (!boot_ast_init(&reused, arena, &buffer, n)) return 30;
+  for (usize i = 0; i < n; i++) {
+    usize id = boot_ast_new(&reused, BOOT_AST_IDENT, 0, 1, 0);
+    if (id != i + 1) return 31;
+    BootAstNode* node = boot_ast_get(&reused, id);
+    if (node->kind != BOOT_AST_IDENT || node->first != 0 || node->end != 1 || node->anchor != 0 || node->parent != 0 || node->first_child != 0 || node->last_child != 0 || node->next_sibling != 0) return 32;
+  }
+  if (boot_ast_new(&reused, BOOT_AST_IDENT, 0, 1, 0) != 0) return 33;
+  // A full pool can be finalized without releasing any bytes.
+  usize full_mark = boot_arena_mark(arena);
+  if (!boot_ast_trim(&reused,arena) || arena->used != full_mark || reused.capacity != n) return 38;
+  if (!boot_arena_rewind(arena,mark)) return 39;
+  BootAst trimmed = {null,0,0,null};
+  if (!boot_ast_init(&trimmed,arena,&buffer,9)) return 40;
+  usize allocated = boot_arena_mark(arena);
+  if (boot_ast_trim(&trimmed,arena) || arena->used != allocated || trimmed.capacity != 9) return 41;
+  if (boot_ast_new(&trimmed,BOOT_AST_IDENT,0,1,0) != 1 || boot_ast_new(&trimmed,BOOT_AST_LITERAL,2,3,2) != 2) return 42;
+  BootAstNode* first = boot_ast_get(&trimmed,1);
+  // A newer allocation prevents trimming, even when it is just one byte.
+  if (boot_arena_push(arena,1,1) == null) return 43;
+  if (boot_ast_trim(&trimmed,arena) || arena->used != allocated + 1 || trimmed.capacity != 9) return 44;
+  if (!boot_arena_rewind(arena,allocated)) return 45;
+  if (!boot_ast_trim(&trimmed,arena) || trimmed.capacity != 2 || trimmed.count != 2 || arena->used != allocated - 7 * bytes) return 46;
+  if (boot_ast_get(&trimmed,1) != first || first->kind != BOOT_AST_IDENT || boot_ast_new(&trimmed,BOOT_AST_IDENT,0,1,0) != 0) return 47;
+  usize trimmed_mark = boot_arena_mark(arena);
+  if (!boot_ast_trim(&trimmed,arena) || arena->used != trimmed_mark) return 48;
+  u8* tail = boot_arena_push(arena,7 * bytes,1);
+  if (tail == null || (usize)tail != (usize)first + 2 * bytes || arena->used != allocated) return 49;
+  for (usize i = 0; i < 7 * bytes; i++) tail[i] = 255;
+  if (first->kind != BOOT_AST_IDENT || boot_ast_get(&trimmed,2)->kind != BOOT_AST_LITERAL) return 50;
+  // Fill remaining arena, then prove a failed pool allocation changes nothing.
+  if (boot_arena_push(arena, arena->capacity - arena->used, 1) == null) return 34;
+  BootAst exhausted = {null,0,0,null};
+  if (boot_ast_init(&exhausted, arena, &buffer, 1) || exhausted.nodes != null || exhausted.capacity != 0 || arena->used != arena->capacity) return 35;
+  return 0;
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena, 3)) {
+    boot_arena_dispose(&arena);
+    return 36;
+  }
+  i64 result = boot_test_ast(&arena);
+  if (!boot_arena_dispose(&arena)) return 37;
+  if (result != 0) return result;
+  print("bootstrap ast passed");
+  return 0;
+}

@@ -1,0 +1,196 @@
+include "token_stream.ult";
+
+// The caller chooses a namespace and declaration category. These are storage
+// keys, not yet the language's semantic name-resolution rules.
+const u32 BOOT_NAME_VALUE = 1;
+const u32 BOOT_NAME_TYPE = 2;
+const u32 BOOT_NAME_TAG = 3;
+const u32 BOOT_NAME_LABEL = 4;
+const i32 BOOT_SYMBOL_OK = 0;
+const i32 BOOT_SYMBOL_DUPLICATE = 1;
+const i32 BOOT_SYMBOL_SPACE = 2;
+const i32 BOOT_SYMBOL_INVALID = 3;
+
+struct BootName alias BootName {
+  u8* bytes;
+  usize length;
+};
+
+// Borrow immutable source bytes. No string allocation or interning required.
+bool boot_name_token(BootTokenBuffer* buffer, usize index, BootName* out) {
+  if (out == null || buffer == null || buffer->tokens == null || buffer->source == null || index >= buffer->count) return false;
+  BootToken* token = buffer->tokens + index;
+  if (token->kind != BOOT_TOK_IDENT || token->length == 0 || token->start > buffer->source_length || token->length > buffer->source_length - token->start) return false;
+  out->bytes = buffer->source + token->start;
+  out->length = token->length;
+  return true;
+}
+
+u32 boot_name_hash(BootName name) {
+  u32 hash = 2166136261;
+  for (usize i = 0; i < name.length; i++) {
+    hash = (hash ^ (u32)name.bytes[i]) * (u32)16777619;
+  }
+  return hash;
+}
+
+bool boot_name_equal(BootName a, BootName b) {
+  if (a.length != b.length) return false;
+  for (usize i = 0; i < a.length; i++) if (a.bytes[i] != b.bytes[i]) return false;
+  return true;
+}
+
+struct BootSymbol alias BootSymbol {
+  BootName name;
+  u32 hash;
+  u32 space;
+  u32 kind;
+  usize scope;
+  usize file;
+  usize node;
+  usize previous_bucket;
+  usize previous_local;
+};
+
+struct BootScope alias BootScope {
+  usize parent;
+  usize last;
+  usize depth;
+  bool active;
+};
+
+// All IDs are one-based; zero is absent. Popped scopes and symbols remain
+// available by ID, but are no longer in the active lookup chains.
+struct BootSymbols alias BootSymbols {
+  BootSymbol* symbols;
+  BootScope* scopes;
+  usize* buckets;
+  usize symbol_capacity;
+  usize scope_capacity;
+  usize bucket_count;
+  usize symbol_count;
+  usize scope_count;
+  usize current;
+};
+
+// Initialize output to zero before use. All storage is reserved up front.
+bool boot_symbols_init(BootSymbols* table, BootArena* arena, usize symbols, usize scopes, usize buckets) {
+  if (table == null || arena == null || table->symbols != null || table->scopes != null || table->buckets != null) return false;
+  usize limit = ~((usize)0);
+  if (symbols == 0 || scopes == 0 || buckets == 0 || symbols > limit / (usize)size(BootSymbol) || scopes > limit / (usize)size(BootScope) || buckets > limit / (usize)size(usize)) return false;
+  usize mark = boot_arena_mark(arena);
+  BootSymbol* entries = (BootSymbol*)boot_arena_push(arena, symbols * (usize)size(BootSymbol), (usize)alignment(BootSymbol));
+  BootScope* frames = (BootScope*)boot_arena_push(arena, scopes * (usize)size(BootScope), (usize)alignment(BootScope));
+  usize* heads = (usize*)boot_arena_push(arena, buckets * (usize)size(usize), (usize)alignment(usize));
+  if (entries == null || frames == null || heads == null) {
+    boot_arena_rewind(arena, mark);
+    return false;
+  }
+  for (usize i = 0; i < buckets; i++) heads[i] = 0;
+  frames[0].parent = 0;
+  frames[0].last = 0;
+  frames[0].depth = 0;
+  frames[0].active = true;
+  table->symbols = entries;
+  table->scopes = frames;
+  table->buckets = heads;
+  table->symbol_capacity = symbols;
+  table->scope_capacity = scopes;
+  table->bucket_count = buckets;
+  table->symbol_count = 0;
+  table->scope_count = 1;
+  table->current = 1;
+  return true;
+}
+
+BootSymbol* boot_symbol_get(BootSymbols* table, usize id) {
+  if (table == null || id == 0 || id > table->symbol_count) return null;
+  return table->symbols + (id - 1);
+}
+
+BootScope* boot_scope_get(BootSymbols* table, usize id) {
+  if (table == null || id == 0 || id > table->scope_count) return null;
+  return table->scopes + (id - 1);
+}
+
+usize boot_scope_push(BootSymbols* table) {
+  if (table == null || table->current == 0 || table->scope_count >= table->scope_capacity) return 0;
+  BootScope* parent = boot_scope_get(table, table->current);
+  usize id = table->scope_count + 1;
+  BootScope* frame = table->scopes + (id - 1);
+  frame->parent = table->current;
+  frame->last = 0;
+  frame->depth = parent->depth + 1;
+  frame->active = true;
+  table->scope_count = id;
+  table->current = id;
+  return id;
+}
+
+usize boot_symbol_bucket(BootSymbols* table, u32 hash, u32 space) {
+  return (usize)(hash ^ space) % table->bucket_count;
+}
+
+bool boot_scope_pop(BootSymbols* table) {
+  if (table == null || table->current <= 1) return false;
+  BootScope* frame = boot_scope_get(table, table->current);
+  // Reverse declaration order restores each previous bucket head, even when
+  // several identifiers collide. Nested scopes have already been popped.
+  usize id = frame->last;
+  while (id != 0) {
+    BootSymbol* entry = boot_symbol_get(table, id);
+    usize bucket = boot_symbol_bucket(table, entry->hash, entry->space);
+    table->buckets[bucket] = entry->previous_bucket;
+    id = entry->previous_local;
+  }
+  frame->active = false;
+  table->current = frame->parent;
+  return true;
+}
+
+usize boot_symbol_find(BootSymbols* table, BootName name, u32 space, u32 hash, bool local_only) {
+  usize id = table->buckets[boot_symbol_bucket(table, hash, space)];
+  while (id != 0) {
+    BootSymbol* entry = boot_symbol_get(table, id);
+    if (local_only && entry->scope != table->current) return 0;
+    if (entry->hash == hash && entry->space == space && boot_name_equal(entry->name, name)) return id;
+    id = entry->previous_bucket;
+  }
+  return 0;
+}
+
+bool boot_symbol_valid_key(BootSymbols* table, BootName name, u32 space) {
+  return table != null && table->current != 0 && name.bytes != null && name.length != 0 && space >= BOOT_NAME_VALUE && space <= BOOT_NAME_LABEL;
+}
+
+usize boot_symbol_lookup(BootSymbols* table, BootName name, u32 space, bool local_only) {
+  if (!boot_symbol_valid_key(table, name, space)) return 0;
+  return boot_symbol_find(table, name, space, boot_name_hash(name), local_only);
+}
+
+// Unique insertion only. Overload grouping, prototypes and alias policy are
+// the responsibility of a later declaration pass. Output is unchanged on failure.
+i32 boot_symbol_insert(BootSymbols* table, BootName name, u32 space, u32 kind, usize file, usize node, usize* out) {
+  if (!boot_symbol_valid_key(table, name, space) || kind == 0 || file == 0 || node == 0 || out == null) return BOOT_SYMBOL_INVALID;
+  u32 hash = boot_name_hash(name);
+  if (boot_symbol_find(table, name, space, hash, true) != 0) return BOOT_SYMBOL_DUPLICATE;
+  if (table->symbol_count >= table->symbol_capacity) return BOOT_SYMBOL_SPACE;
+  usize bucket = boot_symbol_bucket(table, hash, space);
+  usize id = table->symbol_count + 1;
+  BootSymbol* entry = table->symbols + (id - 1);
+  BootScope* frame = boot_scope_get(table, table->current);
+  entry->name = name;
+  entry->hash = hash;
+  entry->space = space;
+  entry->kind = kind;
+  entry->scope = table->current;
+  entry->file = file;
+  entry->node = node;
+  entry->previous_bucket = table->buckets[bucket];
+  entry->previous_local = frame->last;
+  table->buckets[bucket] = id;
+  frame->last = id;
+  table->symbol_count = id;
+  *out = id;
+  return BOOT_SYMBOL_OK;
+}

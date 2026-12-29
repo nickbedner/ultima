@@ -68,7 +68,7 @@ struct Point alias Point {
   Point operator +(Point rhs) @expression {
     {x + rhs.x, y + rhs.y};
   }
-}
+};
 
 Point origin() {
   return {.x = 0, .y = 0};

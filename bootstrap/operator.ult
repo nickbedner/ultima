@@ -1,0 +1,75 @@
+include "statement.ult";
+
+const i32 BOOT_OPERATOR_NAME = 32;
+const i32 BOOT_OPERATOR_SIGNATURE = 33;
+
+bool boot_operator_word(BootTokenStream* stream, BootToken* token) {
+  u8[8] spelling = {111,112,101,114,97,116,111,114};
+  return token->kind == BOOT_TOK_IDENT && boot_token_text_equal(stream->buffer, token, spelling, 8);
+}
+
+bool boot_operator_comparison(u32 op) {
+  return op == BOOT_TOK_EQUAL_EQUAL || op == BOOT_TOK_BANG_EQUAL || op == BOOT_TOK_LESS || op == BOOT_TOK_LESS_EQUAL || op == BOOT_TOK_GREATER || op == BOOT_TOK_GREATER_EQUAL;
+}
+
+// The name span includes the contextual word and the complete operator.
+// A setter anchors at '='; a getter at '['. Arity distinguishes unary '-'.
+usize boot_operator_name(BootAst* ast, BootTokenStream* stream, BootExprError* error, usize first) {
+  usize anchor = stream->cursor;
+  u32 op = boot_stream_peek(stream, 0)->kind;
+  if (op != BOOT_TOK_PLUS && op != BOOT_TOK_MINUS && op != BOOT_TOK_STAR && op != BOOT_TOK_SLASH && op != BOOT_TOK_BANG && op != BOOT_TOK_TILDE && op != BOOT_TOK_LBRACKET && !boot_operator_comparison(op)) {
+    boot_expr_fail(stream, error, BOOT_OPERATOR_NAME, 0);
+    return 0;
+  }
+  boot_stream_advance(stream);
+  if (op == BOOT_TOK_LBRACKET) {
+    if (!boot_expr_expect(stream, error, BOOT_TOK_RBRACKET)) return 0;
+    if (boot_stream_peek(stream, 0)->kind == BOOT_TOK_EQUAL) {
+      anchor = stream->cursor;
+      boot_stream_advance(stream);
+    }
+  }
+  return boot_expr_node(ast, stream, error, BOOT_AST_OPERATOR_NAME, first, anchor);
+}
+
+bool boot_operator_integer(u32 kind) {
+  return (kind >= BOOT_TOK_I32 && kind <= BOOT_TOK_U64) || kind == BOOT_TOK_USIZE || kind == BOOT_TOK_ISIZE;
+}
+
+// Named aliases require later semantic resolution. Never assume an unresolved
+// name is a numeric scalar, callback or bool; accept it provisionally.
+bool boot_operator_param(BootAst* ast, usize param, bool integer, bool numeric) {
+  BootAstNode* node = boot_ast_get(ast, boot_ast_get(ast, param)->first_child);
+  if (node->kind == BOOT_AST_TYPE_SIMD || node->kind == BOOT_AST_TYPE_MASK) return !integer && !numeric;
+  if (node->kind != BOOT_AST_TYPE) return false;
+  u32 kind = ast->buffer->tokens[node->anchor].kind;
+  if (kind == BOOT_TOK_IDENT) return true;
+  if (integer) return boot_operator_integer(kind);
+  if (numeric) return boot_operator_integer(kind) || kind == BOOT_TOK_R32 || kind == BOOT_TOK_R64;
+  return kind != BOOT_TOK_VOID;
+}
+
+bool boot_operator_signature(BootAst* ast, usize result, usize params, u32 op) {
+  BootAstNode* type_node = boot_ast_get(ast, result);
+  u32 kind = ast->buffer->tokens[type_node->anchor].kind;
+  if (op == BOOT_TOK_EQUAL) {
+    if (type_node->kind != BOOT_AST_TYPE || (kind != BOOT_TOK_VOID && kind != BOOT_TOK_IDENT)) return false;
+  } else if (op == BOOT_TOK_BANG || boot_operator_comparison(op)) {
+    if (type_node->kind != BOOT_AST_TYPE || (kind != BOOT_TOK_BOOL && kind != BOOT_TOK_IDENT)) return false;
+  } else if (type_node->kind == BOOT_AST_TYPE_POINTER && op == BOOT_TOK_LBRACKET) {
+    BootAstNode* base = boot_ast_get(ast, type_node->first_child);
+    if ((base->kind != BOOT_AST_TYPE && base->kind != BOOT_AST_TYPE_SIMD && base->kind != BOOT_AST_TYPE_MASK) || ast->buffer->tokens[base->anchor].kind == BOOT_TOK_VOID) return false;
+  } else if ((type_node->kind != BOOT_AST_TYPE && type_node->kind != BOOT_AST_TYPE_SIMD && type_node->kind != BOOT_AST_TYPE_MASK) || kind == BOOT_TOK_VOID) return false;
+  usize first = boot_ast_get(ast, params)->first_child;
+  if (op == BOOT_TOK_BANG || op == BOOT_TOK_TILDE || (op == BOOT_TOK_MINUS && first == 0)) return first == 0;
+  if (first == 0 || !boot_operator_param(ast, first, op == BOOT_TOK_LBRACKET || op == BOOT_TOK_EQUAL, false)) return false;
+  usize second = boot_ast_get(ast, first)->next_sibling;
+  if (op != BOOT_TOK_EQUAL) return second == 0;
+  return second != 0 && boot_operator_param(ast, second, false, false) && boot_ast_get(ast, second)->next_sibling == 0;
+}
+
+bool boot_operator_symmetric(BootAst* ast, usize params, u32 op) {
+  if (op != BOOT_TOK_PLUS && op != BOOT_TOK_STAR) return false;
+  usize first = boot_ast_get(ast, params)->first_child;
+  return first != 0 && boot_ast_get(ast, first)->next_sibling == 0 && boot_operator_param(ast, first, false, true);
+}

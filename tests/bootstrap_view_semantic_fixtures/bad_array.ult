@@ -1,0 +1,2 @@
+struct P alias P { i32[2] values; };
+struct H alias H { view aosoa(4) P[] value; };

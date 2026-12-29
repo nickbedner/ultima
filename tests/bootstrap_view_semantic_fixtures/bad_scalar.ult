@@ -1,0 +1,2 @@
+alias str Text;
+struct H alias H { view Text[] value; };

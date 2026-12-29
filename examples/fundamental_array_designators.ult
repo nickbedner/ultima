@@ -1,6 +1,6 @@
 enum Material : u8 { ICE, WOOD, ROCK, SAND }
-struct Point alias Point { i32 x, y; }
-struct Table alias Table { i32[4] values; Point[3] points; }
+struct Point alias Point { i32 x, y; };
+struct Table alias Table { i32[4] values; Point[3] points; };
 const INDEX = 2;
 const i32[5] LUT = {[INDEX] = 22, [0] = 7};
 const f32[4] FRICTION = {[Material.ROCK] = 0.75, [Material.ICE] = 0.125};

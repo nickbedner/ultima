@@ -1,0 +1,2 @@
+void take(i32* value) {}
+i64 main() { u32[4] data = 0; take(data); return 0; }

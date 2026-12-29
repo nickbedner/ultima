@@ -14,6 +14,9 @@ set(link_args)
 if(DEFINED LINK_FILE)
   list(APPEND link_args --link "${LINK_FILE}")
 endif()
+if(DEFINED EXTRA_LINK_FILE)
+  list(APPEND link_args --link "${EXTRA_LINK_FILE}")
+endif()
 if(DEFINED LINK_LIBRARY)
   list(APPEND link_args --library "${LINK_LIBRARY}")
 endif()
@@ -63,7 +66,7 @@ execute_process(
   ENCODING UTF-8)
 
 if(NOT "${run_result}" STREQUAL "0")
-  message(FATAL_ERROR "Program failed (exit ${run_result})\n${run_error}")
+  message(FATAL_ERROR "Program failed (exit ${run_result})\nstdout:\n${actual_output}\nstderr:\n${run_error}")
 endif()
 
 if(NOT DEFINED EXPECTED_FILE)

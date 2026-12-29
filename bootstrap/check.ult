@@ -1,0 +1,56 @@
+include "unit.ult";
+
+extern void boot_host_diagnostic_node(u32 node_kind, u32 token_kind, u8* preview, usize preview_length, usize token_length);
+
+extern usize boot_host_check_path(u8* out, usize capacity);
+extern void boot_host_print_path(u8* path, usize length);
+
+// Experimental semantic-only frontend. Exit codes distinguish a checked
+// subset from an incomplete check, an input failure, usage and OS failures.
+i64 main() {
+  u8[4096] path = uninitialized;
+  usize length = boot_host_check_path(path, 4096);
+  if (length == 0) {
+    print("Set ULTIMA_BOOTSTRAP_SOURCE to one source file path.");
+    return 3;
+  }
+  BootArena arena = {null,0,0,0,0};
+  usize page = memory_page_size();
+  if (page == 0) return 4;
+  usize bytes = 64 * 1024 * 1024;
+  usize pages = bytes / page;
+  if (bytes % page != 0) pages++;
+  if (!boot_arena_init(&arena, pages)) {
+    boot_arena_dispose(&arena);
+    print("Unable to initialize checker arena.");
+    return 4;
+  }
+  BootUnitLimits limits = {128,512,8192,16384,4093,32768,16384,8192,4096,2048,(u32)(size(usize) * 8),(usize)alignment(u64)};
+  BootUnitReport report = uninitialized;
+  i32 result = boot_unit_check(&arena,path,length,&limits,&report);
+  if (!boot_arena_dispose(&arena)) {
+    print("Unable to release checker arena.");
+    return 4;
+  }
+  if (result == BOOT_UNIT_OK) print("CHECKED SUBSET");
+  else if (result == BOOT_UNIT_PARTIAL) print("PARTIAL");
+  else print("FAILED");
+  print("stage:"); print(report.stage);
+  print("detail:"); print(report.detail);
+  print("cause:"); print(report.cause);
+  print("path:"); boot_host_print_path(report.path,report.path_length);
+  print("line:"); print(report.line);
+  print("column:"); print(report.column);
+  print("files:"); print(report.files);
+  print("edges:"); print(report.edges);
+  print("declarations:"); print(report.declarations);
+  print("types:"); print(report.types);
+  print("globals deferred:"); print(report.globals_deferred);
+  print("functions seen:"); print(report.functions_seen);
+  print("unchecked nodes:"); print(report.unchecked_nodes);
+  print("deferred branches:"); print(report.deferred_branches);
+  print("functions checked:"); print(report.functions_checked);
+  print("functions deferred:"); print(report.functions_deferred);
+  if (result != BOOT_UNIT_OK && report.node_kind != 0) boot_host_diagnostic_node(report.node_kind,report.token_kind,report.token_preview,report.preview_length,report.token_length);
+  return (i64)result;
+}

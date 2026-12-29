@@ -1,0 +1,1 @@
+void work() { const N = true; u8[N] a = 0; }

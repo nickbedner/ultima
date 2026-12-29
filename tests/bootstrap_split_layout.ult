@@ -1,0 +1,100 @@
+include "../bootstrap/split_layout.ult";
+
+usize boot_test_phys_name(BootDeclarations* declarations, BootTypeResolution* result, u8* name, usize length) {
+  BootName key = {name,length};
+  return boot_resolved_type(result, boot_symbol_lookup(&declarations->table, key, BOOT_NAME_TYPE, false));
+}
+
+bool boot_test_phys_load(BootArena* arena, u8* path, usize length, u32 width, BootFiles* graph, BootDeclarations* declarations, BootTypeResolution* result) {
+  BootFileError file_error = uninitialized;
+  BootCollectError collect_error = uninitialized;
+  BootResolveError resolve_error = uninitialized;
+  if (!boot_files_build(arena, path, length, 8, 8, graph, &file_error)) return false;
+  if (!boot_collect_build(arena, graph, 64, 64, 7, declarations, &collect_error)) return false;
+  return boot_resolve_build(arena, graph, declarations, 128, 1, width, result, &resolve_error);
+}
+
+bool boot_test_phys_shape(BootPhysicalLayouts* layouts, usize id, usize bytes, usize align_bytes, usize fields) {
+  BootPhysicalType* layout = boot_phys_get(layouts, id);
+  return layout != null && layout->bytes == bytes && layout->align_bytes == align_bytes && layout->field_count == fields && boot_phys_field(layouts, id, fields) == null;
+}
+
+bool boot_test_phys_offset(BootPhysicalLayouts* layouts, usize id, usize index, usize offset_bytes, usize align_bytes) {
+  BootPhysicalField* field = boot_phys_field(layouts, id, index);
+  return field != null && field->owner == id && field->offset_bytes == offset_bytes && field->align_bytes == align_bytes && field->file != 0 && field->node != 0;
+}
+
+bool boot_test_split(BootArena* arena, u32 width) {
+  usize start = boot_arena_mark(arena);
+  BootFiles graph = {null,null,0,0,0,0,0};
+  BootDeclarations declarations = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+  BootTypeResolution result = {{null,null,0,0,0,0},null,0};
+  u8[8] path = {114,111,111,116,46,117,108,116};
+  u8[8] particle_name = {80,97,114,116,105,99,108,101};
+  u8[6] nested_name = {78,101,115,116,101,100};
+  u8[3] bad_name = {66,97,100};
+  u8[13] pointer_name = {80,111,105,110,116,101,114,82,101,99,111,114,100};
+  u8[7] aligned_name = {65,108,105,103,110,101,100};
+  if (!boot_test_phys_load(arena, path, 8, width, &graph, &declarations, &result)) return false;
+  usize particle = boot_test_phys_name(&declarations, &result, particle_name, 8);
+  usize nested = boot_test_phys_name(&declarations, &result, nested_name, 6);
+  usize bad = boot_test_phys_name(&declarations, &result, bad_name, 3);
+  usize pointer_record = boot_test_phys_name(&declarations, &result, pointer_name, 13);
+  usize aligned = boot_test_phys_name(&declarations, &result, aligned_name, 7);
+  if (particle == 0 || nested == 0 || bad == 0 || pointer_record == 0 || aligned == 0) return false;
+  BootPhysicalLayouts physical = {null,null,0,0,0};
+  BootPhysicalError physical_error = uninitialized;
+  if (!boot_phys_build(arena, &graph, &declarations, &result, 64, 8, &physical, &physical_error)) return false;
+  BootTypes* types = &result.types;
+  usize mark = boot_arena_mark(arena);
+  usize type_count = types->count;
+  BootSplitLayout soa = {null,0,0,0,0,0,0,0,0,0,0};
+  i32 error = -1;
+  usize offset_bytes = 0;
+  if (!boot_split_build(arena, &graph, types, &physical, particle, BOOT_SEM_VIEW_SOA, 5, 0, 8, &soa, &error)) return false;
+  if (error != BOOT_PHYS_OK || soa.column_count != 3 || soa.bytes != 112 || soa.align_bytes != 16 || soa.block_stride != 112 || soa.block_count != 1 || soa.tail_unused != 0) return false;
+  if (soa.columns[0].offset_bytes != 0 || soa.columns[1].offset_bytes != 16 || soa.columns[2].offset_bytes != 96 || soa.columns[1].element_stride != 16) return false;
+  if (!boot_split_offset(&soa, 2, 4, &offset_bytes) || offset_bytes != 80) return false;
+  BootSplitLayout blocks = {null,0,0,0,0,0,0,0,0,0,0};
+  if (!boot_split_build(arena, &graph, types, &physical, particle, BOOT_SEM_VIEW_AOSOA, 5, 4, 8, &blocks, &error)) return false;
+  if (blocks.bytes != 192 || blocks.block_count != 2 || blocks.block_stride != 96 || blocks.tail_unused != 3 || blocks.align_bytes != 16) return false;
+  if (!boot_split_offset(&blocks, 3, 4, &offset_bytes) || offset_bytes != 176) return false;
+  BootSplitLayout components = {null,0,0,0,0,0,0,0,0,0,0};
+  if (!boot_split_build(arena, &graph, types, &physical, particle, BOOT_SEM_VIEW_COMPONENTS, 5, 4, 8, &components, &error)) return false;
+  if (components.column_count != 6 || components.bytes != 120 || components.block_stride != 60 || components.align_bytes != 4 || components.tail_unused != 3) return false;
+  if (components.columns[1].element_stride != 0 || components.columns[2].parent != 2 || components.columns[2].lane != 1 || components.columns[4].lane != 3) return false;
+  if (!boot_split_offset(&components, 5, 4, &offset_bytes) || offset_bytes != 96) return false;
+  if (boot_split_offset(&components, 2, 0, &offset_bytes) || boot_split_offset(&components, 5, 5, &offset_bytes) || offset_bytes != 96) return false;
+  BootSplitLayout deep = {null,0,0,0,0,0,0,0,0,0,0};
+  if (!boot_split_build(arena, &graph, types, &physical, nested, BOOT_SEM_VIEW_COMPONENTS, 5, 4, 12, &deep, &error)) return false;
+  if (deep.column_count != 9 || deep.block_stride != 96 || deep.bytes != 192 || deep.align_bytes != 8) return false;
+  if (!boot_split_offset(&deep, 7, 4, &offset_bytes) || offset_bytes != 136) return false;
+  BootSplitLayout empty = {null,0,0,0,0,0,0,0,0,0,0};
+  if (!boot_split_build(arena, &graph, types, &physical, particle, BOOT_SEM_VIEW_AOSOA, 0, 4, 8, &empty, &error) || empty.bytes != 0 || empty.block_count != 0 || empty.block_stride != 96 || boot_split_offset(&empty, 1, 0, &offset_bytes)) return false;
+  BootSplitLayout empty_soa = {null,0,0,0,0,0,0,0,0,0,0};
+  if (!boot_split_build(arena, &graph, types, &physical, particle, BOOT_SEM_VIEW_SOA, 0, 0, 8, &empty_soa, &error) || empty_soa.bytes != 0 || empty_soa.align_bytes != 16 || boot_split_offset(&empty_soa, 1, 0, &offset_bytes)) return false;
+  if (!boot_arena_rewind(arena, mark)) return false;
+  BootSplitLayout invalid = {null,0,0,0,0,0,0,0,0,0,0};
+  if (boot_split_build(arena, &graph, types, &physical, particle, BOOT_SEM_VIEW_COMPONENTS, 5, 4, 2, &invalid, &error) || error != BOOT_PHYS_SPACE) return false;
+  if (boot_split_build(arena, &graph, types, &physical, nested, BOOT_SEM_VIEW_SOA, 5, 0, 12, &invalid, &error) || error != BOOT_PHYS_TYPE) return false;
+  if (boot_split_build(arena, &graph, types, &physical, bad, BOOT_SEM_VIEW_COMPONENTS, 5, 4, 12, &invalid, &error) || error != BOOT_PHYS_TYPE) return false;
+  if (boot_split_build(arena, &graph, types, &physical, pointer_record, BOOT_SEM_VIEW_SOA, 5, 0, 12, &invalid, &error) || error != BOOT_PHYS_TYPE) return false;
+  if (boot_split_build(arena, &graph, types, &physical, aligned, BOOT_SEM_VIEW_SOA, 5, 0, 12, &invalid, &error) || error != BOOT_PHYS_TYPE) return false;
+  if (boot_split_build(arena, &graph, types, &physical, particle, BOOT_SEM_VIEW_AOSOA, 5, 3, 12, &invalid, &error) || error != BOOT_PHYS_TYPE) return false;
+  usize huge = 2147483647;
+  if (width == 64) huge = (~((usize)0)) >> 1;
+  if (boot_split_build(arena, &graph, types, &physical, particle, BOOT_SEM_VIEW_SOA, huge, 0, 12, &invalid, &error) || error != BOOT_PHYS_OVERFLOW) return false;
+  if (boot_split_build(arena, &graph, types, &physical, particle, BOOT_SEM_VIEW_AOSOA, huge, 4, 12, &invalid, &error) || error != BOOT_PHYS_OVERFLOW) return false;
+  if (invalid.columns != null || boot_arena_mark(arena) != mark || types->count != type_count) return false;
+  return boot_arena_rewind(arena, start);
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena, 128)) return 100;
+  if (!boot_test_split(&arena, 64)) return 1;
+  if (!boot_test_split(&arena, 32)) return 2;
+  if (!boot_arena_dispose(&arena)) return 99;
+  print("bootstrap split layout ok");
+  return 0;
+}

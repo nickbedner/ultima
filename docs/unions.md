@@ -1,13 +1,13 @@
 # Untagged unions
 
-A union is a nominal aggregate whose members overlap at offset zero. The syntax follows struct declarations, including an optional alias and a semicolon after the closing brace.
+A union is a nominal aggregate whose members overlap at offset zero. The syntax follows struct declarations, including an optional alias and a required semicolon after the closing brace.
 
 ```c
 union value alias value {
   u32 integer;
   f32 real;
   u8[4] bytes;
-}
+};
 
 global value data = {1065353216};
 ```

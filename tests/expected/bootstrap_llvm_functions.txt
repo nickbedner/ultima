@@ -1,0 +1,1 @@
+bootstrap llvm functions ok

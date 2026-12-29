@@ -1,0 +1,151 @@
+include "enum_callback.ult";
+
+// File-scope inactive branches are token spans, not parsed declarations.
+// Nonliteral conditions retain both spans until prefix semantic evaluation.
+usize boot_raw_branch(BootAst* ast, BootTokenStream* stream, BootExprError* error) {
+  usize first = stream->cursor;
+  if (!boot_expr_expect(stream, error, BOOT_TOK_LBRACE)) return 0;
+  usize braces = 1;
+  while (braces != 0) {
+    u32 kind = boot_stream_peek(stream, 0)->kind;
+    if (kind == BOOT_TOK_EOF) {
+      boot_expr_fail(stream, error, BOOT_EXPR_EXPECTED, BOOT_TOK_RBRACE);
+      return 0;
+    }
+    if (kind == BOOT_TOK_LBRACE) braces++;
+    if (kind == BOOT_TOK_RBRACE) braces--;
+    boot_stream_advance(stream);
+  }
+  return boot_expr_node(ast, stream, error, BOOT_AST_RAW_BRANCH, first, first);
+}
+
+// Return the literal boolean token kind, or EOF for a deferred condition.
+u32 boot_comptime_literal(BootAst* ast, usize condition) {
+  BootAstNode* node = boot_ast_get(ast, condition);
+  while (node->kind == BOOT_AST_GROUP) node = boot_ast_get(ast, node->first_child);
+  if (node->kind == BOOT_AST_LITERAL) {
+    u32 kind = ast->buffer->tokens[node->anchor].kind;
+    if (kind == BOOT_TOK_TRUE || kind == BOOT_TOK_FALSE) return kind;
+  }
+  return BOOT_TOK_EOF;
+}
+
+usize boot_top_inner(BootAst* ast, BootTokenStream* stream, BootExprError* error, usize depth) {
+  if (depth >= BOOT_STMT_MAX_DEPTH) {
+    boot_expr_fail(stream, error, BOOT_EXPR_DEPTH, 0);
+    return 0;
+  }
+  u32 kind = boot_stream_peek(stream, 0)->kind;
+  usize first = stream->cursor;
+  if (boot_comptime_if_start(stream)) {
+    usize condition = boot_comptime_condition(ast, stream, error);
+    if (condition == 0) return 0;
+    u32 literal = boot_comptime_literal(ast, condition);
+    usize root = boot_expr_node(ast, stream, error, BOOT_AST_COMPTIME_TOP, first, first);
+    if (root == 0 || !boot_expr_attach(ast, stream, error, root, condition)) return 0;
+    for (usize branch = 0; branch < 2; branch++) {
+      if (branch == 1 && !boot_stream_match(stream, BOOT_TOK_ELSE)) break;
+      bool selected = (branch == 0 && literal == BOOT_TOK_TRUE) || (branch == 1 && literal == BOOT_TOK_FALSE);
+      usize body = 0;
+      if (!selected) body = boot_raw_branch(ast, stream, error);
+      else {
+        usize begin = stream->cursor;
+        if (!boot_expr_expect(stream, error, BOOT_TOK_LBRACE)) return 0;
+        body = boot_expr_node(ast, stream, error, BOOT_AST_DECL_BLOCK, begin, begin);
+        if (body == 0) return 0;
+        while (boot_stream_peek(stream, 0)->kind != BOOT_TOK_RBRACE) {
+          if (boot_stream_peek(stream, 0)->kind == BOOT_TOK_EOF) {
+            boot_expr_fail(stream, error, BOOT_EXPR_EXPECTED, BOOT_TOK_RBRACE);
+            return 0;
+          }
+          usize child = boot_top_inner(ast, stream, error, depth + 1);
+          if (!boot_parse_child(ast, stream, error, body, child)) return 0;
+        }
+        boot_stream_advance(stream);
+        if (!boot_ast_extend(ast, body, stream->cursor)) return 0;
+      }
+      if (!boot_parse_child(ast, stream, error, root, body)) return 0;
+    }
+    return root;
+  }
+  if (kind == BOOT_TOK_ENUM) return boot_enum_inner(ast, stream, error);
+  if (boot_callback_start(stream)) return boot_callback_inner(ast, stream, error);
+  if (boot_align_start(stream)) {
+    usize align_id = boot_alignment_inner(ast, stream, error, true);
+    if (align_id == 0) return 0;
+    if (!boot_record_start(stream) || boot_stream_peek(stream, 0)->kind != BOOT_TOK_STRUCT) {
+      boot_expr_fail(stream, error, BOOT_ALIGN_TARGET, 0);
+      return 0;
+    }
+    usize record = boot_record_inner(ast, stream, error);
+    if (record == 0) return 0;
+    usize prefix = boot_expr_node(ast, stream, error, BOOT_AST_DECL_PREFIX, first, boot_ast_no_token());
+    if (prefix == 0 || !boot_expr_attach(ast, stream, error, prefix, align_id) || !boot_expr_attach(ast, stream, error, prefix, record)) return 0;
+    return prefix;
+  }
+  if (boot_record_start(stream)) return boot_record_inner(ast, stream, error);
+  if (kind == BOOT_TOK_ALIAS || boot_distinct_start(stream)) return boot_alias_inner(ast, stream, error);
+  if (kind == BOOT_TOK_CONST) return boot_decl_inner(ast, stream, error);
+  if (kind == BOOT_TOK_GLOBAL || kind == BOOT_TOK_PERSIST || kind == BOOT_TOK_THREAD_LOCAL) {
+    boot_stream_advance(stream);
+    if ((!boot_decl_start(stream) && !boot_align_start(stream) && !boot_view_start(stream) && boot_layout_start(stream) == 0 && !boot_storage_start(stream)) || boot_stream_peek(stream, 0)->kind == BOOT_TOK_CONST) {
+      boot_expr_fail(stream, error, BOOT_TOP_FORM, 0);
+      return 0;
+    }
+    usize decl = 0;
+    if (boot_align_start(stream) || boot_storage_start(stream)) decl = boot_prefixed_decl(ast, stream, error, false);
+    else if (boot_view_start(stream)) decl = boot_view_decl(ast, stream, error);
+    else if (boot_layout_start(stream) != 0) decl = boot_layout_inner(ast, stream, error, boot_layout_start(stream));
+    else decl = boot_decl_inner(ast, stream, error);
+    if (decl == 0) return 0;
+    usize storage = boot_expr_node(ast, stream, error, BOOT_AST_STORAGE, first, first);
+    if (storage == 0 || !boot_expr_attach(ast, stream, error, storage, decl)) return 0;
+    return storage;
+  }
+  u8[7] spelling = {105,110,99,108,117,100,101};
+  if (kind == BOOT_TOK_IDENT && boot_token_text_equal(stream->buffer, boot_stream_peek(stream, 0), spelling, 7)) {
+    boot_stream_advance(stream);
+    usize anchor = stream->cursor;
+    if (!boot_expr_expect(stream, error, BOOT_TOK_STRING_LITERAL)) return 0;
+    usize path = boot_expr_node(ast, stream, error, BOOT_AST_LITERAL, anchor, anchor);
+    if (path == 0 || !boot_expr_expect(stream, error, BOOT_TOK_SEMI)) return 0;
+    usize node = boot_expr_node(ast, stream, error, BOOT_AST_INCLUDE, first, first);
+    if (node == 0 || !boot_expr_attach(ast, stream, error, node, path)) return 0;
+    return node;
+  }
+  return boot_fn_inner(ast, stream, error, false);
+}
+
+// Parse a single token buffer through EOF. Empty units are valid syntax;
+// entry-point and linkage checks belong to later compilation stages.
+// Includes are recorded, not expanded. A failure rolls back the whole unit.
+usize boot_program_parse(BootAst* ast, BootTokenStream* stream, BootExprError* error) {
+  error->status = BOOT_EXPR_OK;
+  error->expected = 0;
+  error->actual = 0;
+  error->offset = 0;
+  error->line = 0;
+  error->column = 0;
+  if (ast->nodes == null || stream->buffer == null || ast->buffer != stream->buffer || stream->cursor >= stream->buffer->count) {
+    error->status = BOOT_EXPR_BAD_STATE;
+    return 0;
+  }
+  usize mark = stream->cursor;
+  usize count = ast->count;
+  usize root = boot_expr_node(ast, stream, error, BOOT_AST_PROGRAM, mark, boot_ast_no_token());
+  if (root != 0) {
+    while (boot_stream_peek(stream, 0)->kind != BOOT_TOK_EOF) {
+      usize child = boot_top_inner(ast, stream, error, 0);
+      if (!boot_parse_child(ast, stream, error, root, child)) {
+        root = 0;
+        break;
+      }
+    }
+  }
+  if (root == 0) {
+    boot_expr_fail(stream, error, BOOT_EXPR_BAD_STATE, 0);
+    stream->cursor = mark;
+    ast->count = count;
+  }
+  return root;
+}

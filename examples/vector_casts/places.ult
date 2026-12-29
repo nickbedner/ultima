@@ -1,4 +1,4 @@
-struct packet alias packet { simd i32[4] lanes; }
+struct packet alias packet { simd i32[4] lanes; };
 i64 main() {
   packet a = {{1, 2, 3, 4}};
   simd i32[4]* ptr = &a.lanes;

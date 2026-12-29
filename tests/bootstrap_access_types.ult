@@ -1,0 +1,92 @@
+include "../bootstrap/expression_types.ult";
+
+bool boot_test_sig_load(BootArena* arena, u8* path, usize length, BootFiles* graph, BootDeclarations* declarations, BootTypeResolution* result) {
+  BootFileError file_error = uninitialized;
+  BootCollectError collect_error = uninitialized;
+  BootResolveError resolve_error = uninitialized;
+  if (!boot_files_build(arena, path, length, 8, 8, graph, &file_error)) return false;
+  if (!boot_collect_build(arena, graph, 64, 64, 7, declarations, &collect_error)) return false;
+  return boot_resolve_build(arena, graph, declarations, 128, 1, 64, result, &resolve_error);
+}
+
+usize boot_test_sig_find(BootDeclarations* declarations, u8* name, usize length, u32 space) {
+  BootName key = {name,length};
+  usize symbol = boot_symbol_lookup(&declarations->table, key, space, false);
+  if (symbol == 0) return 0;
+  return declarations->groups[symbol - 1].first;
+}
+
+bool boot_test_access(BootArena* arena, u32 width) {
+  usize mark = boot_arena_mark(arena);
+  u8[8] path = {114,111,111,116,46,117,108,116};
+  BootFiles graph = {null,null,0,0,0,0,0};
+  BootDeclarations declarations = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+  BootTypeResolution result = {{null,null,0,0,0,0},null,0};
+  BootFileError file_error = uninitialized;
+  BootCollectError collect_error = uninitialized;
+  BootResolveError resolve_error = uninitialized;
+  if (!boot_files_build(arena, path, 8, 8, 8, &graph, &file_error)) return false;
+  if (!boot_collect_build(arena, &graph, 64, 64, 7, &declarations, &collect_error)) return false;
+  if (!boot_resolve_build(arena, &graph, &declarations, 256, 7, width, &result, &resolve_error)) return false;
+  BootSignatures sigs = {null,null,0,0,0};
+  BootSignatureError sig_error = uninitialized;
+  if (!boot_sig_build(arena, &graph, &declarations, &result, 64, &sigs, &sig_error)) return false;
+  u8[4] name = {119,111,114,107};
+  usize occurrence = boot_test_sig_find(&declarations, name, 4, BOOT_NAME_VALUE);
+  BootBindings bindings = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+  BootBindError bind_error = uninitialized;
+  if (!boot_bind_build(arena, &graph, &declarations, &result, &sigs, occurrence, 128, 128, 7, &bindings, &bind_error)) return false;
+  BootPhysicalLayouts layouts = {null,null,0,0,0};
+  BootPhysicalError physical_error = uninitialized;
+  if (!boot_phys_build(arena, &graph, &declarations, &result, 64, 8, &layouts, &physical_error)) return false;
+  BootExprAccess access = {&graph,&layouts,null,null,0,null,null,null,null,null};
+  BootSignature* sig = boot_sig_get(&sigs, occurrence);
+  BootFile* file = graph.files + (sig->file - 1);
+  BootTypes* types = &result.types;
+  usize found = 0;
+  usize skipped = 0;
+  i32[40] expected = {BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_RANGE,BOOT_EXPR_TYPE_RANGE,BOOT_EXPR_TYPE_RANGE,BOOT_EXPR_TYPE_RANGE,BOOT_EXPR_TYPE_RANGE,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_DEFERRED,BOOT_EXPR_TYPE_DEFERRED,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID};
+  for (usize i = 0; i < file->ast.count; i++) {
+    BootAstNode* n = file->ast.nodes + i;
+    if (n->kind != BOOT_AST_VAR_DECL) continue;
+    if (skipped < 2) { skipped++; continue; }
+    if (found >= 40) return false;
+    usize name_node = boot_ast_get(&file->ast, n->first_child)->next_sibling;
+    usize init = boot_ast_get(&file->ast, name_node)->next_sibling;
+    BootBindingRef binding = bindings.refs[i];
+    if (binding.kind != BOOT_BIND_LOCAL || binding.id == 0) return false;
+    usize dest = bindings.info[binding.id - 1].type_id;
+    usize count = types->count;
+    usize used = arena->used;
+    BootExprTypeError error = uninitialized;
+    bool ok = boot_expr_check_access(types, &file->ast, &bindings, &access, init, dest, &error);
+    if (ok != (expected[found] == BOOT_EXPR_TYPE_OK) || error.status != expected[found] || arena->used != used) { print(found); print(error.status); return false; }
+    if (!ok && types->count != count) return false;
+    if (ok) {
+      BootExprValue value = uninitialized;
+      if (!boot_expr_infer_access(types, &file->ast, &bindings, &access, init, &value, &error) || boot_expr_conversion(types, value, dest) != BOOT_EXPR_TYPE_OK) { print(found); return false; }
+    }
+    if (found < 13 || found == 19 || found == 38) {
+      usize place_type = 0;
+      if (!boot_expr_check_place(types, &file->ast, &bindings, &access, init, &place_type, &error) || place_type == 0) return false;
+      if (found == 38 && place_type != boot_sem_primitive(types, BOOT_TOK_I32)) return false;
+    }
+    if ((found >= 13 && found <= 18) || found == 20 || (found >= 21 && found <= 33)) {
+      usize place_type = 0;
+      usize type_mark = types->count;
+      if (boot_expr_check_place(types, &file->ast, &bindings, &access, init, &place_type, &error) || place_type != 0 || types->count != type_mark) return false;
+    }
+    found++;
+  }
+  return found == 40 && boot_arena_rewind(arena, mark);
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena, 256)) return 100;
+  if (!boot_test_access(&arena, 64)) return 1;
+  if (!boot_test_access(&arena, 32)) return 2;
+  if (!boot_arena_dispose(&arena)) return 99;
+  print("bootstrap access types ok");
+  return 0;
+}

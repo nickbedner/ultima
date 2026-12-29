@@ -6,8 +6,8 @@ struct Table alias Table {
     items[index] = value + 1;
     writes++;
   }
-}
-struct Container alias Container { Table table; }
+};
+struct Container alias Container { Table table; };
 global i32 order = 0;
 usize receiver_index() { order = order * 10 + 1; return 0; }
 usize element_index() { order = order * 10 + 2; return 1; }

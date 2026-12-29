@@ -1,5 +1,5 @@
 enum state : u16 { NONE, LIVE, DEAD }
-struct entity alias entity { state kind; u64 id; const ZERO = {state.NONE, 0}; }
+struct entity alias entity { state kind; u64 id; const ZERO = {state.NONE, 0}; };
 const entity ZERO = entity.ZERO;
 state[3] generate() {
   state[3] states = state.NONE;

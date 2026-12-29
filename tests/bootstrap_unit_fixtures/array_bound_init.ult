@@ -1,0 +1,1 @@
+void work() { const N = 2; i32[N] a = {1,2,3}; }

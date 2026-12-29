@@ -1,0 +1,77 @@
+include "../bootstrap/flow_types.ult";
+
+bool boot_test_flow(BootArena* arena, u32 width) {
+  usize mark = boot_arena_mark(arena);
+  u8[8] path = {114,111,111,116,46,117,108,116};
+  BootFiles graph = {null,null,0,0,0,0,0};
+  BootDeclarations declarations = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+  BootTypeResolution result = {{null,null,0,0,0,0},null,0};
+  BootFileError file_error = uninitialized;
+  BootCollectError collect_error = uninitialized;
+  BootResolveError resolve_error = uninitialized;
+  if (!boot_files_build(arena, path, 8, 8, 8, &graph, &file_error)) return false;
+  if (!boot_collect_build(arena, &graph, 256, 256, 7, &declarations, &collect_error)) return false;
+  if (!boot_resolve_build(arena, &graph, &declarations, 512, 7, width, &result, &resolve_error)) return false;
+  BootSignatures sigs = {null,null,0,0,0};
+  BootSignatureError sig_error = uninitialized;
+  if (!boot_sig_build(arena, &graph, &declarations, &result, 256, &sigs, &sig_error)) return false;
+  BootPhysicalLayouts layouts = {null,null,0,0,0};
+  BootPhysicalError physical_error = uninitialized;
+  if (!boot_phys_build(arena, &graph, &declarations, &result, 64, 8, &layouts, &physical_error)) return false;
+  BootOverloads overloads = {null,null,null,0,0,0};
+  BootOverloadError overload_error = uninitialized;
+  if (!boot_overload_build(arena, &graph, &declarations, &result.types, &sigs, &overloads, &overload_error)) return false;
+  BootExprAccess access = {&graph,&layouts,&declarations,&result,0,&sigs,&overloads,arena,null,null};
+  BootTypes* types = &result.types;
+  i32[56] expected = {BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_RANGE,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_FLOW_MISSING_RETURN,BOOT_EXPR_TYPE_OK,BOOT_FLOW_MISSING_RETURN,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_OK,BOOT_FLOW_MISSING_RETURN,BOOT_FLOW_MISSING_RETURN,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_RANGE,BOOT_EXPR_TYPE_RANGE,BOOT_EXPR_TYPE_OK,BOOT_FLOW_DISCARDED_RESULT,BOOT_EXPR_TYPE_OK,BOOT_FLOW_DISCARDED_RESULT,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_ARITY,BOOT_EXPR_TYPE_OK,BOOT_FLOW_DISCARDED_RESULT,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_RANGE,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_DEFERRED,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_RANGE,BOOT_EXPR_TYPE_DEFERRED,BOOT_EXPR_TYPE_DEFERRED,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_FLOW_MISSING_RETURN,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_RANGE};
+  usize found = 0;
+  for (usize i = 1; i <= sigs.count; i++) {
+    BootSignature* sig = boot_sig_get(&sigs, i);
+    if (sig == null || !sig->definition || sig->callback_type != 0) continue;
+    BootFile* file = graph.files + (sig->file - 1);
+    BootAstNode* fn = boot_ast_get(&file->ast, sig->node);
+    u8[5] prefix = {99,97,115,101,95};
+    BootToken* name = file->tokens.tokens + fn->anchor;
+    if (!sig->entry_point && (name->length < 6 || file->tokens.source[name->start] != prefix[0] || file->tokens.source[name->start + 1] != prefix[1] || file->tokens.source[name->start + 2] != prefix[2] || file->tokens.source[name->start + 3] != prefix[3] || file->tokens.source[name->start + 4] != prefix[4])) continue;
+    if (found >= 56) return false;
+    usize local_mark = boot_arena_mark(arena);
+    BootBindings bindings = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+    BootBindError bind_error = uninitialized;
+    if (!boot_bind_build(arena, &graph, &declarations, &result, &sigs, i, 128, 128, 7, &bindings, &bind_error)) { print(found); print(bind_error.status); return false; }
+    access.file = sig->file;
+    usize count = types->count;
+    usize used = arena->used;
+    usize[7] heads = 0;
+    for (usize bucket = 0; bucket < 7; bucket++) heads[bucket] = types->buckets[bucket];
+    BootExprTypeError error = uninitialized;
+    if (found == 51) {
+      usize capacity = arena->capacity;
+      arena->capacity = used;
+      bool space_ok = boot_flow_check_function(types, &file->ast, &bindings, &access, &error);
+      arena->capacity = capacity;
+      if (space_ok || error.status != BOOT_EXPR_TYPE_SPACE || types->count != count || arena->used != used) return false;
+    }
+    bool ok = boot_flow_check_function(types, &file->ast, &bindings, &access, &error);
+    if (ok != (expected[found] == BOOT_EXPR_TYPE_OK) || error.status != expected[found] || arena->used != used) { print(found); print(error.status); return false; }
+    if (!ok) {
+      if (types->count != count || error.node == 0) return false;
+      for (usize local = 0; local < bindings.locals.symbol_count; local++) {
+        if (bindings.info[local].constant_type != 0 || bindings.info[local].constant_bits != 0 || bindings.info[local].late_type != 0 || bindings.info[local].explicit_align != 0) return false;
+      }
+      for (usize bucket = 0; bucket < 7; bucket++) if (heads[bucket] != types->buckets[bucket]) return false;
+    }
+    if (!boot_arena_rewind(arena, local_mark)) return false;
+    found++;
+  }
+  return found == 56 && boot_arena_rewind(arena, mark);
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena, 512)) return 100;
+  if (!boot_test_flow(&arena, 64)) return 1;
+  if (!boot_test_flow(&arena, 32)) return 2;
+  if (!boot_arena_dispose(&arena)) return 99;
+  print("bootstrap flow types ok");
+  return 0;
+}

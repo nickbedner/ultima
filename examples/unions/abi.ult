@@ -1,5 +1,5 @@
-union data alias data { u8 first; u64 wide; u8[13] bytes; }
-struct envelope alias envelope { u8 tag; data payload; u8 tail; }
+union data alias data { u8 first; u64 wide; u8[13] bytes; };
+struct envelope alias envelope { u8 tag; data payload; u8 tail; };
 extern u64 c_union_size();
 extern u64 c_union_align();
 extern u64 c_envelope_size();

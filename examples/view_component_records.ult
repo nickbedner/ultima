@@ -1,6 +1,6 @@
 include "../lib/vector_aliases.hult";
 
-struct P alias P {u8 tag;vec3 pos;dvec2 d;ivec4 ids;bool active;i32 length;vec2 blocks;f32 mass;}
+struct P alias P {u8 tag;vec3 pos;dvec2 d;ivec4 ids;bool active;i32 length;vec2 blocks;f32 mass;};
 global i32 calls=0;
 i32 next(){calls+=1;return 4;}
 P update(P a){a.pos+=vec3(1,2,3);a.mass=a.mass+2.0;return a;}

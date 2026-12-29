@@ -1,6 +1,6 @@
 include "../lib/vector_aliases.hult";
 
-struct T alias T{vec3 pos;f64 mass;} struct M alias M{T t;dvec2 uv;bool active;} struct E alias E{M m;u32 tag;ivec4 ids;}
+struct T alias T{vec3 pos;f64 mass;}; struct M alias M{T t;dvec2 uv;bool active;}; struct E alias E{M m;u32 tag;ivec4 ids;};
 global i32 calls=0;
 i32 next(){calls+=1;return 4;}
 i64 main(){

@@ -1,0 +1,4 @@
+struct Item alias Item { i32 x; };
+global soa Item[8] columns;
+global aosoa(4) Item[8] blocks;
+global aosoa_components(4) Item[8] components;

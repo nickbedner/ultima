@@ -1,4 +1,4 @@
-struct Pair alias Pair { i32 x, y; }
+struct Pair alias Pair { i32 x, y; };
 const N = 3;
 i64 main() {
   i32[N] a = {10,20,30};

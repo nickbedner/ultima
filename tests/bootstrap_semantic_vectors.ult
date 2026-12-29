@@ -1,0 +1,144 @@
+include "../bootstrap/physical_layout.ult";
+
+usize boot_test_phys_name(BootDeclarations* declarations, BootTypeResolution* result, u8* name, usize length) {
+  BootName key = {name,length};
+  return boot_resolved_type(result, boot_symbol_lookup(&declarations->table, key, BOOT_NAME_TYPE, false));
+}
+
+bool boot_test_phys_load(BootArena* arena, u8* path, usize length, u32 width, BootFiles* graph, BootDeclarations* declarations, BootTypeResolution* result) {
+  BootFileError file_error = uninitialized;
+  BootCollectError collect_error = uninitialized;
+  BootResolveError resolve_error = uninitialized;
+  if (!boot_files_build(arena, path, length, 8, 8, graph, &file_error)) return false;
+  if (!boot_collect_build(arena, graph, 64, 64, 7, declarations, &collect_error)) return false;
+  return boot_resolve_build(arena, graph, declarations, 128, 1, width, result, &resolve_error);
+}
+
+bool boot_test_phys_shape(BootPhysicalLayouts* layouts, usize id, usize bytes, usize align_bytes, usize fields) {
+  BootPhysicalType* layout = boot_phys_get(layouts, id);
+  return layout != null && layout->bytes == bytes && layout->align_bytes == align_bytes && layout->field_count == fields && boot_phys_field(layouts, id, fields) == null;
+}
+
+bool boot_test_phys_offset(BootPhysicalLayouts* layouts, usize id, usize index, usize offset_bytes, usize align_bytes) {
+  BootPhysicalField* field = boot_phys_field(layouts, id, index);
+  return field != null && field->owner == id && field->offset_bytes == offset_bytes && field->align_bytes == align_bytes && field->file != 0 && field->node != 0;
+}
+
+bool boot_test_vectors(BootArena* arena, u32 width) {
+  usize start = boot_arena_mark(arena);
+  BootFiles graph = {null,null,0,0,0,0,0};
+  BootDeclarations declarations = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+  BootTypeResolution result = {{null,null,0,0,0,0},null,0};
+  u8[8] path = {114,111,111,116,46,117,108,116};
+  if (!boot_test_phys_load(arena, path, 8, width, &graph, &declarations, &result)) return false;
+  BootTypes* types = &result.types;
+  u8[2] nameV3 = {86,51};
+  usize idV3 = boot_test_phys_name(&declarations, &result, nameV3, 2);
+  if (idV3 == 0) return false;
+  u8[5] nameAgain = {65,103,97,105,110};
+  usize idAgain = boot_test_phys_name(&declarations, &result, nameAgain, 5);
+  if (idAgain == 0) return false;
+  u8[2] nameV4 = {86,52};
+  usize idV4 = boot_test_phys_name(&declarations, &result, nameV4, 2);
+  if (idV4 == 0) return false;
+  u8[2] nameM3 = {77,51};
+  usize idM3 = boot_test_phys_name(&declarations, &result, nameM3, 2);
+  if (idM3 == 0) return false;
+  u8[3] nameM64 = {77,54,52};
+  usize idM64 = boot_test_phys_name(&declarations, &result, nameM64, 3);
+  if (idM64 == 0) return false;
+  u8[4] nameU64x = {85,54,52,120};
+  usize idU64x = boot_test_phys_name(&declarations, &result, nameU64x, 4);
+  if (idU64x == 0) return false;
+  u8[6] nameNative = {78,97,116,105,118,101};
+  usize idNative = boot_test_phys_name(&declarations, &result, nameNative, 6);
+  if (idNative == 0) return false;
+  u8[5] nameArray = {65,114,114,97,121};
+  usize idArray = boot_test_phys_name(&declarations, &result, nameArray, 5);
+  if (idArray == 0) return false;
+  u8[7] namePointer = {80,111,105,110,116,101,114};
+  usize idPointer = boot_test_phys_name(&declarations, &result, namePointer, 7);
+  if (idPointer == 0) return false;
+  u8[6] nameRecord = {82,101,99,111,114,100};
+  usize idRecord = boot_test_phys_name(&declarations, &result, nameRecord, 6);
+  if (idRecord == 0) return false;
+  u8[6] nameChoice = {67,104,111,105,99,101};
+  usize idChoice = boot_test_phys_name(&declarations, &result, nameChoice, 6);
+  if (idChoice == 0) return false;
+  usize real = boot_sem_primitive(types, BOOT_TOK_R32);
+  usize native_type = boot_sem_primitive(types, BOOT_TOK_USIZE);
+  if (idV3 != idAgain || idV3 == idV4 || idV3 != boot_sem_simd(types, real, 3) || idM3 != boot_sem_mask(types, 3) || idM3 == idV3 || idNative != boot_sem_simd(types, native_type, 2)) return false;
+  if (idArray != boot_sem_array(types, idV3, 3) || idPointer != boot_sem_pointer(types, idV3)) return false;
+  if (boot_sem_type_get(types, idM3)->key.element != boot_sem_primitive(types, BOOT_TOK_BOOL) || boot_sem_type_get(types, idV3)->key.extent != 3) return false;
+  usize count = types->count;
+  if (boot_sem_simd(types, real, 5) != 0 || boot_sem_simd(types, real, 32) != 0 || boot_sem_simd(types, idV3, 4) != 0 || boot_sem_mask(types, 1) != 0 || boot_sem_mask(types, 128) != 0 || types->count != count) return false;
+  BootPhysicalLayouts layouts = {null,null,0,0,0};
+  BootPhysicalError error = uninitialized;
+  if (!boot_phys_build(arena, &graph, &declarations, &result, 64, 8, &layouts, &error)) return false;
+  if (!boot_test_phys_shape(&layouts, idV3, 16, 16, 0) || !boot_test_phys_shape(&layouts, idV4, 16, 16, 0) || !boot_test_phys_shape(&layouts, idM3, 4, 4, 0) || !boot_test_phys_shape(&layouts, idM64, 64, 64, 0) || !boot_test_phys_shape(&layouts, idU64x, 64, 64, 0)) return false;
+  usize ptr = (usize)(width / 8);
+  if (!boot_test_phys_shape(&layouts, idNative, ptr * 2, ptr * 2, 0) || !boot_test_phys_shape(&layouts, idPointer, ptr, ptr, 0) || !boot_test_phys_shape(&layouts, idArray, 48, 16, 0)) return false;
+  if (!boot_test_phys_shape(&layouts, idRecord, 48, 16, 4) || !boot_test_phys_offset(&layouts, idRecord, 1, 16, 16) || !boot_test_phys_offset(&layouts, idRecord, 2, 32, 4) || !boot_test_phys_offset(&layouts, idRecord, 3, 36, 1)) return false;
+  if (!boot_test_phys_shape(&layouts, idChoice, 64, 64, 2) || !boot_test_phys_offset(&layouts, idChoice, 1, 0, 64)) return false;
+  return boot_arena_rewind(arena, start);
+}
+
+bool boot_test_vector_file(BootArena* arena, u8* path, usize length, u32 width, bool valid) {
+  usize start = boot_arena_mark(arena);
+  BootFiles graph = {null,null,0,0,0,0,0};
+  BootDeclarations declarations = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+  BootTypeResolution result = {{null,null,0,0,0,0},null,0};
+  BootFileError file_error = uninitialized;
+  BootCollectError collect_error = uninitialized;
+  BootResolveError error = uninitialized;
+  if (!boot_files_build(arena, path, length, 8, 8, &graph, &file_error) || !boot_collect_build(arena, &graph, 64, 64, 7, &declarations, &collect_error)) return false;
+  usize mark = boot_arena_mark(arena);
+  bool ok = boot_resolve_build(arena, &graph, &declarations, 128, 1, width, &result, &error);
+  if (ok != valid) return false;
+  if (!ok && (error.status != BOOT_RESOLVE_BASE || error.file == 0 || error.node == 0 || arena->used != mark || result.types.entries != null)) return false;
+  if (ok) {
+    BootPhysicalLayouts layouts = {null,null,0,0,0};
+    BootPhysicalError physical_error = uninitialized;
+    usize vector = boot_sem_simd(&result.types, boot_sem_primitive(&result.types, BOOT_TOK_U32), 16);
+    if (vector == 0 || !boot_phys_build(arena, &graph, &declarations, &result, 8, 4, &layouts, &physical_error) || !boot_test_phys_shape(&layouts, vector, 64, 64, 0)) return false;
+  }
+  return boot_arena_rewind(arena, start);
+}
+
+bool boot_test_vector_bad_field(BootArena* arena) {
+  usize start = boot_arena_mark(arena);
+  BootFiles graph = {null,null,0,0,0,0,0};
+  BootDeclarations declarations = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+  BootTypeResolution result = {{null,null,0,0,0,0},null,0};
+  u8[13] path = {98,97,100,95,102,105,101,108,100,46,117,108,116};
+  if (!boot_test_phys_load(arena, path, 13, 64, &graph, &declarations, &result)) return false;
+  BootPhysicalLayouts layouts = {null,null,0,0,0};
+  BootPhysicalError error = uninitialized;
+  usize mark = boot_arena_mark(arena);
+  usize count = result.types.count;
+  usize bucket = result.types.buckets[0];
+  if (boot_phys_build(arena, &graph, &declarations, &result, 8, 8, &layouts, &error) || error.status != BOOT_PHYS_RESOLVE || error.resolution.status != BOOT_RESOLVE_BASE || arena->used != mark || result.types.count != count || result.types.buckets[0] != bucket || layouts.entries != null) return false;
+  return boot_arena_rewind(arena, start);
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena, 128)) return 100;
+  if (!boot_test_vectors(&arena, 64)) return 1;
+  if (!boot_test_vectors(&arena, 32)) return 2;
+  u8[10] native_path = {110,97,116,105,118,101,46,117,108,116};
+  if (!boot_test_vector_file(&arena, native_path, 10, 32, true)) return 3;
+  if (!boot_test_vector_file(&arena, native_path, 10, 64, false)) return 4;
+  u8[12] bad_bool = {98,97,100,95,98,111,111,108,46,117,108,116};
+  if (!boot_test_vector_file(&arena, bad_bool, 12, 64, false)) return 5;
+  u8[13] bad_width = {98,97,100,95,119,105,100,116,104,46,117,108,116};
+  if (!boot_test_vector_file(&arena, bad_width, 13, 64, false)) return 6;
+  u8[16] bad_distinct = {98,97,100,95,100,105,115,116,105,110,99,116,46,117,108,116};
+  if (!boot_test_vector_file(&arena, bad_distinct, 16, 64, false)) return 7;
+  u8[14] bad_nested = {98,97,100,95,110,101,115,116,101,100,46,117,108,116};
+  if (!boot_test_vector_file(&arena, bad_nested, 14, 64, false)) return 8;
+  if (!boot_test_vector_bad_field(&arena)) return 9;
+  if (!boot_arena_dispose(&arena)) return 99;
+  print("bootstrap semantic vectors ok");
+  return 0;
+}

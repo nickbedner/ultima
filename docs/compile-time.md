@@ -95,7 +95,7 @@ struct entity alias entity {
   u64 id;
   f32 x, y;
   const ZERO = {0, 0, 0.0, 0.0};
-}
+};
 const PAGE_SIZE = 4096;
 const ENTITY_SIZE = size(entity);
 const CAPACITY = (u64)PAGE_SIZE / ENTITY_SIZE;

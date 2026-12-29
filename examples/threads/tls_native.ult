@@ -1,6 +1,6 @@
 include "../../lib/thread.hult";
 
-struct state alias state { u32 value; u64 other; }
+struct state alias state { u32 value; u64 other; };
 thread_local align(64) u32 index = 7;
 thread_local u32[3] buffer = {1,2,3};
 thread_local state local_state = {9, 12};

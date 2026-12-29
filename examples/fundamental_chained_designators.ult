@@ -2,14 +2,14 @@ include "../lib/vector_aliases.hult";
 
 struct Point alias Point {
   i32 x, y;
-}
+};
 struct Entity alias Entity {
   Point position;
   i32 health;
   i32[4] inventory;
   Point[3] children;
   vec3 scale;
-}
+};
 enum Slot : u8 { A, B, C }
 i32 record_order(i32[1] trace, i32 n) {
   trace[0] = trace[0] * 10 + n;
@@ -37,7 +37,7 @@ bool verify() {
 const VERIFIED = verify();
 global Entity stored = {.position.x = 10, .inventory[3] = 99, .position.y = 20};
 global i32[2][3] sparse = {[1][2] = 13, [1][0] = 19};
-struct Refs alias Refs { i32*[3] pointers; }
+struct Refs alias Refs { i32*[3] pointers; };
 global i32 target = 42;
 global Refs refs = {.pointers[1] = &target};
 i64 main() {

@@ -1,0 +1,1 @@
+i32 work() { while (true) { escape absent; } return 0; }

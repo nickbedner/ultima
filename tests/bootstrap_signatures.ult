@@ -1,0 +1,111 @@
+include "../bootstrap/signatures.ult";
+
+bool boot_test_sig_load(BootArena* arena, u8* path, usize length, BootFiles* graph, BootDeclarations* declarations, BootTypeResolution* result) {
+  BootFileError file_error = uninitialized;
+  BootCollectError collect_error = uninitialized;
+  BootResolveError resolve_error = uninitialized;
+  if (!boot_files_build(arena, path, length, 8, 8, graph, &file_error)) return false;
+  if (!boot_collect_build(arena, graph, 64, 64, 7, declarations, &collect_error)) return false;
+  return boot_resolve_build(arena, graph, declarations, 128, 1, 64, result, &resolve_error);
+}
+
+usize boot_test_sig_find(BootDeclarations* declarations, u8* name, usize length, u32 space) {
+  BootName key = {name,length};
+  usize symbol = boot_symbol_lookup(&declarations->table, key, space, false);
+  if (symbol == 0) return 0;
+  return declarations->groups[symbol - 1].first;
+}
+
+bool boot_test_sig_good(BootArena* arena) {
+  usize start = boot_arena_mark(arena);
+  BootFiles graph = {null,null,0,0,0,0,0};
+  BootDeclarations declarations = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+  BootTypeResolution result = {{null,null,0,0,0,0},null,0};
+  u8[8] path = {114,111,111,116,46,117,108,116};
+  if (!boot_test_sig_load(arena, path, 8, &graph, &declarations, &result)) return false;
+  BootSignatures table = {null,null,0,0,0};
+  BootSignatureError error = uninitialized;
+  usize mark = boot_arena_mark(arena);
+  usize count = result.types.count;
+  usize bucket = result.types.buckets[0];
+  if (boot_sig_build(arena, &graph, &declarations, &result, 1, &table, &error) || error.status != BOOT_SIG_SPACE || arena->used != mark || result.types.count != count || result.types.buckets[0] != bucket || table.entries != null) return false;
+  if (!boot_sig_build(arena, &graph, &declarations, &result, 32, &table, &error)) return false;
+  u8[9] op_name = {79,112,101,114,97,116,105,111,110};
+  usize op = boot_test_sig_find(&declarations, op_name, 9, BOOT_NAME_TYPE);
+  if (op == 0) return false;
+  u8[7] check_name = {67,104,101,99,107,101,100};
+  usize check = boot_test_sig_find(&declarations, check_name, 7, BOOT_NAME_TYPE);
+  if (check == 0) return false;
+  u8[5] wrong_name = {87,114,111,110,103};
+  usize wrong = boot_test_sig_find(&declarations, wrong_name, 5, BOOT_NAME_TYPE);
+  if (wrong == 0) return false;
+  u8[3] run_name = {114,117,110};
+  usize run = boot_test_sig_find(&declarations, run_name, 3, BOOT_NAME_VALUE);
+  if (run == 0) return false;
+  u8[7] checked_name = {99,104,101,99,107,101,100};
+  usize checked = boot_test_sig_find(&declarations, checked_name, 7, BOOT_NAME_VALUE);
+  if (checked == 0) return false;
+  u8[4] send_name = {115,101,110,100};
+  usize send = boot_test_sig_find(&declarations, send_name, 4, BOOT_NAME_VALUE);
+  if (send == 0) return false;
+  u8[7] bounded_name = {98,111,117,110,100,101,100};
+  usize bounded = boot_test_sig_find(&declarations, bounded_name, 7, BOOT_NAME_VALUE);
+  if (bounded == 0) return false;
+  u8[9] unbounded_name = {117,110,98,111,117,110,100,101,100};
+  usize unbounded = boot_test_sig_find(&declarations, unbounded_name, 9, BOOT_NAME_VALUE);
+  if (unbounded == 0) return false;
+  u8[4] make_name = {109,97,107,101};
+  usize make = boot_test_sig_find(&declarations, make_name, 4, BOOT_NAME_VALUE);
+  if (make == 0) return false;
+  u8[4] main_fn_name = {109,97,105,110};
+  usize main_fn = boot_test_sig_find(&declarations, main_fn_name, 4, BOOT_NAME_VALUE);
+  if (main_fn == 0) return false;
+  u8[5] entry_name = {69,110,116,114,121};
+  usize entry = boot_test_sig_find(&declarations, entry_name, 5, BOOT_NAME_TYPE);
+  if (entry == 0 || boot_sig_callback_matches(&table, main_fn, entry)) return false;
+  if (!boot_sig_callback_matches(&table, run, op) || !boot_sig_callback_matches(&table, run, check) || !boot_sig_callback_matches(&table, checked, check)) return false;
+  if (boot_sig_callback_matches(&table, checked, op) || boot_sig_callback_matches(&table, run, wrong) || boot_sig_callback_matches(&table, op, check) || boot_sig_callback_matches(&table, main_fn, op)) return false;
+  usize proto = declarations.entries[run - 1].next;
+  BootSignature* definition = boot_sig_get(&table, run);
+  BootSignature* prototype = boot_sig_get(&table, proto);
+  if (prototype == null || !definition->definition || prototype->definition || !boot_sig_same_params(&table, definition, prototype) || prototype->result != definition->result) return false;
+  BootSignature* foreign = boot_sig_get(&table, send);
+  if (!foreign->external || foreign->definition || foreign->count != 2 || table.params[foreign->first].shape != BOOT_SIG_UNSIZED) return false;
+  BootSignature* fixed = boot_sig_get(&table, bounded);
+  BootSignature* open = boot_sig_get(&table, unbounded);
+  if (table.params[fixed->first].shape != BOOT_SIG_BORROW || table.params[open->first].shape != BOOT_SIG_UNSIZED || boot_sig_same_params(&table, fixed, open)) return false;
+  BootSemanticType* arr = boot_sem_type_get(&result.types, boot_sig_get(&table, make)->result);
+  if (arr == null || arr->key.kind != BOOT_SEM_ARRAY || arr->key.extent != 4 || !boot_sig_get(&table, main_fn)->entry_point) return false;
+  return boot_arena_rewind(arena, start);
+}
+
+bool boot_test_sig_bad(BootArena* arena, u8* path, usize length, i32 expected) {
+  usize start = boot_arena_mark(arena);
+  BootFiles graph = {null,null,0,0,0,0,0};
+  BootDeclarations declarations = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+  BootTypeResolution result = {{null,null,0,0,0,0},null,0};
+  if (!boot_test_sig_load(arena, path, length, &graph, &declarations, &result)) return false;
+  BootSignatures table = {null,null,0,0,0};
+  BootSignatureError error = uninitialized;
+  usize mark = boot_arena_mark(arena);
+  usize count = result.types.count;
+  usize bucket = result.types.buckets[0];
+  if (boot_sig_build(arena, &graph, &declarations, &result, 32, &table, &error)) return false;
+  if (error.status != expected || error.file == 0 || error.node == 0 || result.types.count != count || result.types.buckets[0] != bucket || arena->used != mark || table.entries != null) return false;
+  return boot_arena_rewind(arena, start);
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena, 128)) return 100;
+  if (!boot_test_sig_good(&arena)) return 1;
+  u8[7] path2 = {98,97,100,46,117,108,116};
+  if (!boot_test_sig_bad(&arena, path2, 7, BOOT_SIG_ABI)) return 2;
+  u8[11] path3 = {117,110,107,110,111,119,110,46,117,108,116};
+  if (!boot_test_sig_bad(&arena, path3, 11, BOOT_SIG_RESOLVE)) return 3;
+  u8[8] path4 = {118,111,105,100,46,117,108,116};
+  if (!boot_test_sig_bad(&arena, path4, 8, BOOT_SIG_TYPE)) return 4;
+  if (!boot_arena_dispose(&arena)) return 99;
+  print("bootstrap signatures ok");
+  return 0;
+}

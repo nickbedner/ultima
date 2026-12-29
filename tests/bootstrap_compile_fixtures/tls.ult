@@ -1,0 +1,5 @@
+global i32 ordinary = 4;
+thread_local i32 per_thread = 2;
+i32 read_value() { return ordinary; }
+
+i64 main() { return 0; }

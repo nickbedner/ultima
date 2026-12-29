@@ -1,0 +1,6 @@
+struct Pair alias Pair { i32 x, y; };
+struct Other alias Other { i32 x, y; };
+struct Holder alias Holder { Pair pair; i32[3] data; i32* ptr; };
+struct ViewHolder alias ViewHolder { view i32[] data; };
+struct NestedView alias NestedView { ViewHolder holder; };
+union Value alias Value { i32 number; f32 real; };

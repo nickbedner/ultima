@@ -37,7 +37,7 @@ Pointer values support only load, store, exchange, and compare-and-exchange. The
 struct node alias node {
   u32 value;
   node* next;
-}
+};
 
 global node* head = null;
 

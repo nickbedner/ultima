@@ -1,0 +1,2 @@
+global i32[7]* pointer = null;
+const u8 A = 256;

@@ -10,7 +10,7 @@ import tempfile
 def workloads():
     for count in (4, 64):
         fields = ','.join(f'field{i}' for i in range(count))
-        text = f'struct Wide alias Wide {{ u32 {fields}; }}\n'
+        text = f'struct Wide alias Wide {{ u32 {fields}; }};\n'
         for i in range(12):
             text += f'u32 use{i}(Wide* a) {{ u32 sum = 0;\n'
             text += ''.join(f'sum += a->field{count - 1 - j % min(4, count)};\n' for j in range(180))
@@ -19,20 +19,20 @@ def workloads():
     for count in (4, 100):
         text = 'struct Item alias Item { u32 x;\n'
         text += ''.join(f'u32 method{i}() @expression {{ x + {i}; }}\n' for i in range(count))
-        text += '}\n'
+        text += '};\n'
         for i in range(12):
             text += f'u32 use{i}(Item* a) {{ u32 sum = 0;\n'
             text += ''.join(f'sum += a->method{count - 1 - j % min(4,count)}();\n' for j in range(180))
             text += 'return sum; }\n'
         yield f'methods_{count}', text + 'i64 main() { return 0; }\n'
     for count in (4, 256):
-        text = 'enum E : u16 { ' + ','.join(f'M{i}' for i in range(count)) + ' }\n'
+        text = 'enum E : u16 { ' + ','.join(f'M{i}' for i in range(count)) + ' };\n'
         for i in range(12):
             text += f'u32 use{i}(u32 sum) {{\n'
             text += ''.join(f'sum += (u32)E.M{count - 1 - j % min(4,count)};\n' for j in range(180))
             text += 'return sum; }\n'
         yield f'enum_{count}', text + 'i64 main() { return 0; }\n'
-    text = 'struct T alias T { u32 x; ' + ''.join(f'const C{i} = {{{i}}};' for i in range(64)) + ' }\n'
+    text = 'struct T alias T { u32 x; ' + ''.join(f'const C{i} = {{{i}}};' for i in range(64)) + ' };\n'
     text += 'u32 read(T a) { return a.x; }\n'
     for i in range(12):
         text += f'u32 use{i}(u32 sum) {{\n'

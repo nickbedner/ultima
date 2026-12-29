@@ -1,0 +1,381 @@
+include "../bootstrap/llvm_scalar.ult";
+
+internal bool boot_test_contains(u8* ir, u8* needle, usize length) {
+  for (usize i = 0; ir[i] != 0; i++) {
+    usize j = 0;
+    while (j < length && ir[i+j] != 0 && ir[i+j] == needle[j]) j++;
+    if (j == length) return true;
+  }
+  return false;
+}
+internal bool boot_test_ir(u8* ir, u32 width) {
+  u8[7] part0 = {97, 100, 100, 32, 105, 51, 50};
+  u8[7] part1 = {109, 117, 108, 32, 105, 51, 50};
+  u8[7] part2 = {115, 117, 98, 32, 105, 51, 50};
+  u8[8] part3 = {115, 101, 120, 116, 32, 105, 51, 50};
+  u8[8] part4 = {122, 101, 120, 116, 32, 105, 51, 50};
+  u8[11] part5 = {114, 101, 116, 32, 105, 51, 50, 32, 45, 52, 50};
+  u8[11] part6 = {114, 101, 116, 32, 105, 49, 32, 116, 114, 117, 101};
+  u8[8] part7 = {114, 101, 116, 32, 118, 111, 105, 100};
+  u8[9] part8 = {114, 101, 116, 32, 105, 54, 52, 32, 48};
+  u8[10] part9 = {97,108,108,111,99,97,32,105,51,50};
+  u8[8] part10 = {108,111,97,100,32,105,51,50};
+  u8[9] part11 = {115,116,111,114,101,32,105,51,50};
+  u8[9] part12 = {97,108,108,111,99,97,32,105,49};
+  if (!boot_test_contains(ir,part9,10) || !boot_test_contains(ir,part10,8) || !boot_test_contains(ir,part11,9) || !boot_test_contains(ir,part12,9)) return false;
+  u8[12] part13 = {105,99,109,112,32,115,108,116,32,105,51,50};
+  if (!boot_test_contains(ir,part13,12)) return false;
+  u8[12] part14 = {105,99,109,112,32,117,103,116,32,105,51,50};
+  if (!boot_test_contains(ir,part14,12)) return false;
+  u8[11] part15 = {105,99,109,112,32,101,113,32,105,49,54};
+  if (!boot_test_contains(ir,part15,11)) return false;
+  u8[10] part16 = {105,99,109,112,32,110,101,32,105,49};
+  if (!boot_test_contains(ir,part16,10)) return false;
+  u8[12] part17 = {105,99,109,112,32,115,103,101,32,105,54,52};
+  if (!boot_test_contains(ir,part17,12)) return false;
+  u8[11] part18 = {105,99,109,112,32,117,108,101,32,105,56};
+  if (!boot_test_contains(ir,part18,11)) return false;
+  u8[6] part19 = {120,111,114,32,105,56};
+  if (!boot_test_contains(ir,part19,6)) return false;
+  u8[6] part20 = {97,110,100,32,105,56};
+  if (!boot_test_contains(ir,part20,6)) return false;
+  u8[5] part21 = {111,114,32,105,56};
+  if (!boot_test_contains(ir,part21,5)) return false;
+  u8[7] part22 = {97,110,100,32,105,51,50};
+  if (!boot_test_contains(ir,part22,7)) return false;
+  u8[6] part23 = {111,114,32,105,51,50};
+  if (!boot_test_contains(ir,part23,6)) return false;
+  u8[7] part24 = {120,111,114,32,105,51,50};
+  if (!boot_test_contains(ir,part24,7)) return false;
+  u8[8] part25 = {97,115,104,114,32,105,51,50};
+  if (!boot_test_contains(ir,part25,8)) return false;
+  u8[8] part26 = {108,115,104,114,32,105,51,50};
+  if (!boot_test_contains(ir,part26,8)) return false;
+  u8[7] part27 = {115,104,108,32,105,51,50};
+  if (!boot_test_contains(ir,part27,7)) return false;
+  u8[11] part28 = {114,101,116,32,105,56,32,45,49,50,56};
+  if (!boot_test_contains(ir,part28,11)) return false;
+  u8[5] part29 = {98,114,32,105,49};
+  u8[8] part30 = {98,114,32,108,97,98,101,108};
+  if (!boot_test_contains(ir,part29,5) || !boot_test_contains(ir,part30,8)) return false;
+  u8[20] guard = {114,116,95,97,114,105,116,104,109,101,116,105,99,95,101,114,114,111,114,0};
+  if (!boot_test_contains(ir,guard,19)) return false;
+  u8[6] extra0 = {112,104,105,32,105,49};
+  if (!boot_test_contains(ir,extra0,6)) return false;
+  u8[8] extra1 = {115,100,105,118,32,105,51,50};
+  if (!boot_test_contains(ir,extra1,8)) return false;
+  u8[8] extra2 = {115,114,101,109,32,105,51,50};
+  if (!boot_test_contains(ir,extra2,8)) return false;
+  u8[8] extra3 = {117,100,105,118,32,105,51,50};
+  if (!boot_test_contains(ir,extra3,8)) return false;
+  u8[8] extra4 = {117,114,101,109,32,105,51,50};
+  if (!boot_test_contains(ir,extra4,8)) return false;
+  u8[12] extra5 = {105,99,109,112,32,117,103,101,32,105,54,52};
+  if (!boot_test_contains(ir,extra5,12)) return false;
+  u8[9] extra6 = {116,114,117,110,99,32,105,54,52};
+  if (!boot_test_contains(ir,extra6,9)) return false;
+  u8[11] extra7 = {117,110,114,101,97,99,104,97,98,108,101};
+  if (!boot_test_contains(ir,extra7,11)) return false;
+  u8[9] extra8 = {115,101,108,101,99,116,32,105,49};
+  if (!boot_test_contains(ir,extra8,9)) return false;
+  u8[13] call0 = {99,97,108,108,32,105,51,50,32,64,97,100,100};
+  if (!boot_test_contains(ir,call0,13)) return false;
+  u8[18] call1 = {99,97,108,108,32,118,111,105,100,32,64,110,111,116,104,105,110,103};
+  if (!boot_test_contains(ir,call1,18)) return false;
+  u8[24] call2 = {99,97,108,108,32,105,51,50,32,64,114,101,99,117,114,115,105,118,101,95,99,97,108,108};
+  if (!boot_test_contains(ir,call2,24)) return false;
+  u8[13] call3 = {99,97,108,108,32,105,51,50,32,64,97,98,115};
+  if (!boot_test_contains(ir,call3,13)) return false;
+  u8[20] call4 = {99,97,108,108,32,105,51,50,32,64,108,97,116,101,114,95,99,97,108,108};
+  if (!boot_test_contains(ir,call4,20)) return false;
+  u8[33] call5 = {99,97,108,108,32,105,51,50,32,64,34,36,111,118,101,114,108,111,97,100,36,99,104,111,111,115,101,95,99,97,108,108,36};
+  if (!boot_test_contains(ir,call5,33)) return false;
+  u8[33] call6 = {99,97,108,108,32,105,54,52,32,64,34,36,111,118,101,114,108,111,97,100,36,99,104,111,111,115,101,95,99,97,108,108,36};
+  if (!boot_test_contains(ir,call6,33)) return false;
+  u8[8] cast0 = {115,101,120,116,32,105,49,54};
+  if (!boot_test_contains(ir,cast0,8)) return false;
+  u8[8] cast1 = {122,101,120,116,32,105,49,54};
+  if (!boot_test_contains(ir,cast1,8)) return false;
+  u8[9] cast2 = {116,114,117,110,99,32,105,54,52};
+  if (!boot_test_contains(ir,cast2,9)) return false;
+  u8[9] cast3 = {116,114,117,110,99,32,105,51,50};
+  if (!boot_test_contains(ir,cast3,9)) return false;
+  u8[9] cast4 = {114,101,116,32,105,56,32,52,52};
+  if (!boot_test_contains(ir,cast4,9)) return false;
+  u8[48] cast5 = {100,101,102,105,110,101,32,105,54,52,32,64,108,97,121,111,117,116,95,97,114,114,97,121,40,41,32,123,10,101,110,116,114,121,58,10,32,32,114,101,116,32,105,54,52,32,49,50};
+  if (!boot_test_contains(ir,cast5,48)) return false;
+  u8[47] cast6 = {100,101,102,105,110,101,32,105,54,52,32,64,108,97,121,111,117,116,95,97,108,105,103,110,40,41,32,123,10,101,110,116,114,121,58,10,32,32,114,101,116,32,105,54,52,32,50};
+  if (!boot_test_contains(ir,cast6,47)) return false;
+  u8[49] cast7 = {100,101,102,105,110,101,32,105,51,50,32,64,108,97,121,111,117,116,95,110,97,114,114,111,119,40,41,32,123,10,101,110,116,114,121,58,10,32,32,114,101,116,32,105,51,50,32,49,50};
+  if (!boot_test_contains(ir,cast7,49)) return false;
+  u8[49] cast8 = {100,101,102,105,110,101,32,105,54,52,32,64,108,97,121,111,117,116,95,112,111,105,110,116,101,114,40,41,32,123,10,101,110,116,114,121,58,10,32,32,114,101,116,32,105,54,52,32,56};
+  if (width == 32) cast8[48] = 52;
+  if (!boot_test_contains(ir,cast8,49)) return false;
+  u8[10] pointer0 = {97,108,108,111,99,97,32,112,116,114};
+  if (!boot_test_contains(ir,pointer0,10)) return false;
+  u8[8] pointer1 = {108,111,97,100,32,112,116,114};
+  if (!boot_test_contains(ir,pointer1,8)) return false;
+  u8[9] pointer2 = {115,116,111,114,101,32,112,116,114};
+  if (!boot_test_contains(ir,pointer2,9)) return false;
+  u8[12] pointer3 = {112,116,114,116,111,105,110,116,32,112,116,114};
+  if (!boot_test_contains(ir,pointer3,12)) return false;
+  u8[12] pointer4 = {105,110,116,116,111,112,116,114,32,105,54,52};
+  if (!boot_test_contains(ir,pointer4,12)) return false;
+  u8[12] pointer5 = {105,99,109,112,32,117,108,101,32,112,116,114};
+  if (!boot_test_contains(ir,pointer5,12)) return false;
+  u8[12] pointer6 = {114,101,116,32,112,116,114,32,110,117,108,108};
+  if (!boot_test_contains(ir,pointer6,12)) return false;
+  u8[26] pointer7 = {99,97,108,108,32,112,116,114,32,64,112,111,105,110,116,101,114,95,105,100,101,110,116,105,116,121};
+  if (!boot_test_contains(ir,pointer7,26)) return false;
+  u8[22] gep0 = {103,101,116,101,108,101,109,101,110,116,112,116,114,32,105,51,50,44,32,112,116,114};
+  if (!boot_test_contains(ir,gep0,22)) return false;
+  u8[22] gep1 = {103,101,116,101,108,101,109,101,110,116,112,116,114,32,112,116,114,44,32,112,116,114};
+  if (!boot_test_contains(ir,gep1,22)) return false;
+  u8[8] gep2 = {117,100,105,118,32,105,51,50};
+  u8[8] gep3 = {117,100,105,118,32,105,54,52};
+  if (width == 32 && !boot_test_contains(ir,gep2,8)) return false;
+  if (width == 64 && !boot_test_contains(ir,gep3,8)) return false;
+  u8[16] arr0 = {97,108,108,111,99,97,32,91,52,32,120,32,105,51,50,93};
+  if (!boot_test_contains(ir,arr0,16)) return false;
+  u8[29] arr1 = {103,101,116,101,108,101,109,101,110,116,112,116,114,32,91,50,32,120,32,91,50,32,120,32,105,51,50,93,93};
+  if (!boot_test_contains(ir,arr1,29)) return false;
+  u8[16] arr2 = {64,114,116,95,98,111,117,110,100,115,95,101,114,114,111,114};
+  if (!boot_test_contains(ir,arr2,16)) return false;
+  u8[10] arr3 = {97,114,114,97,121,46,102,105,108,108};
+  if (!boot_test_contains(ir,arr3,10)) return false;
+  u8[12] arr4 = {105,99,109,112,32,117,103,101,32,105,54,52};
+  if (!boot_test_contains(ir,arr4,12)) return false;
+  u8[28] borrow_ir0 = {100,101,102,105,110,101,32,105,51,50,32,64,98,111,114,114,111,119,95,102,105,120,101,100,40,112,116,114};
+  if (!boot_test_contains(ir,borrow_ir0,28)) return false;
+  u8[30] borrow_ir1 = {100,101,102,105,110,101,32,105,51,50,32,64,98,111,114,114,111,119,95,117,110,115,105,122,101,100,40,112,116,114};
+  if (!boot_test_contains(ir,borrow_ir1,30)) return false;
+  u8[26] borrow_ir2 = {99,97,108,108,32,105,51,50,32,64,98,111,114,114,111,119,95,102,105,120,101,100,40,112,116,114};
+  if (!boot_test_contains(ir,borrow_ir2,26)) return false;
+  u8[28] borrow_ir3 = {99,97,108,108,32,105,51,50,32,64,98,111,114,114,111,119,95,117,110,115,105,122,101,100,40,112,116,114};
+  if (!boot_test_contains(ir,borrow_ir3,28)) return false;
+  u8[31] borrow_ir4 = {100,101,102,105,110,101,32,91,51,32,120,32,105,51,50,93,32,64,97,114,114,97,121,95,114,101,116,117,114,110,40};
+  if (!boot_test_contains(ir,borrow_ir4,31)) return false;
+  u8[29] borrow_ir5 = {99,97,108,108,32,91,51,32,120,32,105,51,50,93,32,64,97,114,114,97,121,95,114,101,116,117,114,110,40};
+  if (!boot_test_contains(ir,borrow_ir5,29)) return false;
+  u8[13] borrow_ir6 = {114,101,116,32,91,51,32,120,32,105,51,50,93};
+  if (!boot_test_contains(ir,borrow_ir6,13)) return false;
+  u8[26] record_ir0 = {103,101,116,101,108,101,109,101,110,116,112,116,114,32,37,98,111,111,116,46,114,101,99,111,114,100};
+  if (!boot_test_contains(ir,record_ir0,26)) return false;
+  u8[15] record_ir1 = {64,114,101,99,111,114,100,95,114,101,116,117,114,110,40};
+  if (!boot_test_contains(ir,record_ir1,15)) return false;
+  u8[14] record_ir2 = {64,114,101,99,111,114,100,95,118,97,108,117,101,40};
+  if (!boot_test_contains(ir,record_ir2,14)) return false;
+  u8[15] record_ir3 = {64,114,101,99,111,114,100,95,98,111,114,114,111,119,40};
+  if (!boot_test_contains(ir,record_ir3,15)) return false;
+  u8[18] text_ir0 = {112,114,105,118,97,116,101,32,99,111,110,115,116,97,110,116,32,91};
+  if (!boot_test_contains(ir,text_ir0,18)) return false;
+  u8[17] text_ir1 = {64,114,116,95,112,114,105,110,116,95,115,116,114,40,112,116,114};
+  if (!boot_test_contains(ir,text_ir1,17)) return false;
+  u8[18] text_ir2 = {64,114,116,95,112,114,105,110,116,95,99,104,97,114,40,105,51,50};
+  if (!boot_test_contains(ir,text_ir2,18)) return false;
+  u8[18] text_ir3 = {64,114,116,95,112,114,105,110,116,95,98,111,111,108,40,105,51,50};
+  if (!boot_test_contains(ir,text_ir3,18)) return false;
+  u8[17] text_ir4 = {64,114,116,95,112,114,105,110,116,95,105,51,50,40,105,51,50};
+  if (!boot_test_contains(ir,text_ir4,17)) return false;
+  u8[17] text_ir5 = {64,114,116,95,112,114,105,110,116,95,105,54,52,40,105,54,52};
+  if (!boot_test_contains(ir,text_ir5,17)) return false;
+  u8[17] text_ir6 = {64,114,116,95,112,114,105,110,116,95,117,54,52,40,105,54,52};
+  if (!boot_test_contains(ir,text_ir6,17)) return false;
+  u8[11] text_ir7 = {99,34,104,101,108,108,111,92,48,48,34};
+  if (!boot_test_contains(ir,text_ir7,11)) return false;
+  u8[12] text_ir8 = {99,34,108,105,110,101,92,48,65,92,48,57};
+  if (!boot_test_contains(ir,text_ir8,12)) return false;
+  return boot_test_contains(ir,part0,7) && boot_test_contains(ir,part1,7) && boot_test_contains(ir,part2,7) && boot_test_contains(ir,part3,8) && boot_test_contains(ir,part4,8) && boot_test_contains(ir,part5,11) && boot_test_contains(ir,part6,11) && boot_test_contains(ir,part7,8) && boot_test_contains(ir,part8,9);
+}
+
+// Verify actual source lowering, not manually constructed bodies.
+i32 boot_test_scalar(BootArena* arena, BootLLVMBackend* backend, u32 width, u8* path, usize length, bool supported) {
+  BootUnitLimits limits = {16,32,192,256,31,512,256,128,128,128,width,8};
+  BootUnitState unit = uninitialized;
+  boot_unit_state_init(&unit);
+  BootUnitReport report = uninitialized;
+  if (boot_unit_open(arena,path,length,&limits,&unit,&report) != BOOT_UNIT_OK) { print(report.stage); print(report.detail); return 1; }
+  usize mark = arena->used;
+  void*[512] cache = uninitialized;
+  void*[32] record_scratch = uninitialized;
+  void*[16] params = uninitialized;
+  u8[128] name = uninitialized;
+  BootLLVMRecordState records = uninitialized;
+  if (!boot_llvm_records_init(&records,backend,&unit.resolution,&unit.layouts,&cache[0],512,&record_scratch[0],32)) return 2;
+  BootLLVMFunctions registry = uninitialized;
+  boot_llvm_functions_init(&registry);
+  BootLLVMFunction[256] slots = uninitialized;
+  BootLLVMFunctionError error = uninitialized;
+  if (!boot_llvm_functions_build(&registry,&unit,&records,&slots[0],256,&params[0],16,name,128,&error)) return 2;
+  BootLLVMBodyError body_error = {BOOT_LLVM_BODY_STATE,1,0};
+  // Propagating a nested failure must not replace its original node or
+  // convert capacity exhaustion into an unsupported-syntax error.
+  BootLLVMScalarBody probe_body = uninitialized;
+  probe_body.error = &body_error;
+  boot_llvm_scalar_fail(&probe_body,11);
+  boot_llvm_scalar_fail(&probe_body,22);
+  if (body_error.status != BOOT_LLVM_BODY_UNSUPPORTED || body_error.node != 11) return 31;
+  body_error.status = BOOT_LLVM_BODY_SPACE;
+  body_error.node = 33;
+  boot_llvm_scalar_fail(&probe_body,44);
+  if (body_error.status != BOOT_LLVM_BODY_SPACE || body_error.node != 33) return 32;
+  usize count = unit.declarations.count;
+  if (supported && count != 146) return 3;
+  if (!supported && count != 22) return 4;
+  // Leave exactly enough space for semantic analysis but no lowering slots.
+  BootFunctionState probe = uninitialized;
+  boot_function_state_init(&probe);
+  if (boot_function_open(&unit,&limits,1,&probe,&report) != BOOT_UNIT_OK) return 15;
+  usize semantic_end = arena->used;
+  if (!boot_function_close(&probe)) return 16;
+  usize capacity = arena->capacity;
+  arena->capacity = semantic_end;
+  bool exhausted = boot_llvm_scalar_body(&registry,&limits,1,&body_error,&report);
+  arena->capacity = capacity;
+  if (exhausted || body_error.status != BOOT_LLVM_BODY_SPACE || arena->used != mark || unit.active_function != null) return 17;
+  if (LLVMCountBasicBlocks(boot_llvm_function_get(&registry,1)->value) != 0 || LLVMGetInsertBlock(backend->builder) != null) return 18;
+  // A scalar call needs a temporary vector in addition to local slots.
+  // Leave enough space for the semantic session and slots, but not the call.
+  if (supported) {
+    boot_function_state_init(&probe);
+    if (boot_function_open(&unit,&limits,57,&probe,&report) != BOOT_UNIT_OK) return 27;
+    usize locals = probe.bindings.locals.symbol_count;
+    usize align_bytes = (usize)alignment(BootLLVMValue);
+    usize slot_end = arena->used + (align_bytes - arena->used % align_bytes) % align_bytes + locals * (usize)size(BootLLVMValue);
+    if (!boot_function_close(&probe) || slot_end >= capacity) return 28;
+    arena->capacity = slot_end;
+    bool call_exhausted = boot_llvm_scalar_body(&registry,&limits,57,&body_error,&report);
+    arena->capacity = capacity;
+    if (call_exhausted || body_error.status != BOOT_LLVM_BODY_SPACE || body_error.node == 0 || arena->used != mark || unit.active_function != null) return 29;
+    if (LLVMCountBasicBlocks(boot_llvm_function_get(&registry,57)->value) != 0 || LLVMGetInsertBlock(backend->builder) != null || !boot_llvm_verify(backend,null)) return 30;
+  }
+  u8[23] copy_name = {108,108,118,109,46,109,101,109,109,111,118,101,46,112,48,46,112,48,46,105,54,52,0};
+  u8[16] bounds_name = {114,116,95,98,111,117,110,100,115,95,101,114,114,111,114,0};
+  u8[20] guard_name = {114,116,95,97,114,105,116,104,109,101,116,105,99,95,101,114,114,111,114,0};
+  for (usize i = 1; i <= count; i++) {
+    if (boot_overload_canonical(&unit.overloads,i) != i) continue;
+    BootLLVMFunction* declared = boot_llvm_function_get(&registry,i);
+    if (declared == null) return 24;
+    if (!declared->definition) {
+      if (LLVMCountBasicBlocks(declared->value) != 0 || declared->finished || boot_llvm_scalar_body(&registry,&limits,i,&body_error,&report)) return 25;
+      continue;
+    }
+    // The mixed rollback fixture also contains a supported scalar
+    // uninitialized declaration (occurrence 7, enabled in Part 89).
+    bool expected = supported || i == 1 || i == 4 || i == 7;
+    bool ok = boot_llvm_scalar_body(&registry,&limits,i,&body_error,&report);
+    if (ok != expected || arena->used != mark || unit.active_function != null || LLVMGetInsertBlock(backend->builder) != null) {
+      print("body mismatch: width, supported fixture, occurrence, expected, actual, status, node");
+      print(width); print(supported); print(i); print(expected); print(ok);
+      print(body_error.status); print(body_error.node); return 5;
+    }
+    BootLLVMFunction* item = boot_llvm_function_get(&registry,i);
+    if (item == null || item->finished != expected) return 6;
+    if (expected) {
+      u32 blocks = LLVMCountBasicBlocks(item->value);
+      if (body_error.status != BOOT_LLVM_BODY_OK) return 7;
+      // Every stack allocation must be in the entry block, including locals
+      // declared inside nested loops and conditionals.
+      BootLLVMBlock entry_block = LLVMGetFirstBasicBlock(item->value);
+      BootLLVMBlock cursor = LLVMGetNextBasicBlock(entry_block);
+      while (cursor != null) {
+        BootLLVMValue instruction = LLVMGetFirstInstruction(cursor);
+        while (instruction != null) {
+          if (LLVMIsAAllocaInst(instruction) != null) return 20;
+          instruction = LLVMGetNextInstruction(instruction);
+        }
+        cursor = LLVMGetNextBasicBlock(cursor);
+      }
+      if (supported && i > 56) {
+        if (blocks == 0) return 26;
+      } else if (supported && i > 43) {
+        if (blocks < 3) return 22;
+      } else if (supported && i > 35) {
+        if (blocks < 4) return 21;
+      } else if (supported && i > 27) {
+        u32 wanted = 3;
+        if (i == 29 || i == 34 || i == 35) wanted = 4;
+        if (i == 32) wanted = 9;
+        if (i == 33) wanted = 5;
+        if (blocks != wanted) { print(blocks); return 7; }
+      } else if (blocks != 1) return 7;
+    }
+    if (!expected && (LLVMCountBasicBlocks(item->value) != 0 || body_error.status != BOOT_LLVM_BODY_UNSUPPORTED || body_error.node == 0)) return 8;
+    if (boot_llvm_scalar_body(&registry,&limits,i,&body_error,&report)) return 9;
+    if (arena->used != mark || unit.active_function != null || LLVMGetInsertBlock(backend->builder) != null) return 10;
+    if (!expected && (LLVMCountBasicBlocks(item->value) != 0 || item->finished || !boot_llvm_verify(backend,null))) return 19;
+    if (!supported && LLVMGetNamedFunction(backend->module,guard_name) != null) return 23;
+    if (!supported && LLVMGetNamedFunction(backend->module,bounds_name) != null) return 31;
+    if (!supported && LLVMGetNamedFunction(backend->module,copy_name) != null) return 32;
+    if (!supported && LLVMGetFirstGlobal(backend->module) != null) return 33;
+    u8[13] print_name0 = {114,116,95,112,114,105,110,116,95,115,116,114,0};
+    if (!supported && LLVMGetNamedFunction(backend->module,print_name0) != null) return 34;
+    u8[13] print_name1 = {114,116,95,112,114,105,110,116,95,105,51,50,0};
+    if (!supported && LLVMGetNamedFunction(backend->module,print_name1) != null) return 35;
+    u8[14] print_name2 = {114,116,95,112,114,105,110,116,95,98,111,111,108,0};
+    if (!supported && LLVMGetNamedFunction(backend->module,print_name2) != null) return 36;
+    u8[14] print_name3 = {114,116,95,112,114,105,110,116,95,99,104,97,114,0};
+    if (!supported && LLVMGetNamedFunction(backend->module,print_name3) != null) return 37;
+  }
+  if (boot_llvm_functions_complete(&registry) != supported || !boot_llvm_verify(backend,null)) return 11;
+  if (supported) {
+    u8* ir = boot_llvm_verified_ir(backend,null);
+    if (ir == null) return 12;
+    bool valid = boot_test_ir(ir,width);
+    boot_llvm_message_close(&ir);
+    if (!valid) return 13;
+  }
+  boot_llvm_functions_init(&registry);
+  if (!boot_unit_close(&unit)) return 14;
+  return 0;
+}
+
+internal bool boot_test_quoted() {
+  u8[6] bytes = {34,97,92,110,98,34};
+  BootToken token = {BOOT_TOK_STRING_LITERAL,0,6,1,1};
+  BootTokenBuffer buffer = {&token,1,&bytes[0],6};
+  usize length = 0;
+  u8[3] decoded = 0;
+  if (!boot_quoted_decode(&buffer,0,null,&length) || length != 3) return false;
+  if (!boot_quoted_decode(&buffer,0,&decoded[0],&length) || decoded[0] != 97 || decoded[1] != 10 || decoded[2] != 98) return false;
+  bytes[3] = 120;
+  if (boot_quoted_decode(&buffer,0,null,&length)) return false;
+  bytes[3] = 48;
+  if (boot_quoted_decode(&buffer,0,null,&length)) return false;
+  u8[4] character = {39,92,48,39};
+  buffer.source = &character[0]; buffer.source_length = 4;
+  token.kind = BOOT_TOK_CHAR_LITERAL; token.length = 4;
+  if (!boot_quoted_decode(&buffer,0,&decoded[0],&length) || length != 1 || decoded[0] != 0) return false;
+  character[1] = 97; character[2] = 98;
+  if (boot_quoted_decode(&buffer,0,null,&length)) return false;
+  token.length = 3; character[1] = 128; character[2] = 39;
+  if (boot_quoted_decode(&buffer,0,null,&length)) return false;
+  return true;
+}
+
+i64 main() {
+  if (!boot_test_quoted()) return 104;
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena,512)) return 100;
+  BootLLVMBackend backend = uninitialized;
+  boot_llvm_init(&backend);
+  u8[7] name = {115,99,97,108,97,114,0};
+  u8[29] layout64 = {101,45,112,58,54,52,58,54,52,45,105,54,52,58,54,52,45,118,49,50,56,58,49,50,56,0,0,0,0};
+  u8[29] layout32 = {101,45,112,58,51,50,58,51,50,45,105,54,52,58,54,52,45,118,49,50,56,58,49,50,56,0,0,0,0};
+  u8[10] good = {115,99,97,108,97,114,46,117,108,116};
+  u8[15] bad = {117,110,115,117,112,112,111,114,116,101,100,46,117,108,116};
+  i32 result = 0;
+  for (u32 i = 0; i < 4 && result == 0; i++) {
+    u32 width = 64;
+    u8* layout = &layout64[0];
+    if (i >= 2) { width = 32; layout = &layout32[0]; }
+    if (!boot_llvm_open(&backend,name) || !boot_llvm_set_layout(&backend,layout)) result = 101;
+    else if (i % 2 == 0) result = boot_test_scalar(&arena,&backend,width,good,10,true);
+    else result = boot_test_scalar(&arena,&backend,width,bad,15,false);
+    boot_llvm_close(&backend);
+  }
+  if (!boot_arena_dispose(&arena)) return 103;
+  if (result != 0) return (i64)result;
+  print("bootstrap llvm scalar ok");
+  return 0;
+}

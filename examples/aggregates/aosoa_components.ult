@@ -4,7 +4,7 @@ struct Body alias Body {
   vec3 position;
   vec3 velocity;
   f32 lifetime;
-}
+};
 
 void advance(f32[4] positions, f32[4] velocities) {
   simd f32[4] p = vector_load_unaligned(positions, 4);

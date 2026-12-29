@@ -2,7 +2,7 @@
 include "../../lib/math.hult";
 
 mat2 fixture_mat2(f32 a, f32 b, f32 c, f32 d) { return {{vec2(a,b),vec2(c,d)}}; }
-struct Holder alias Holder { mat3 matrix; }
+struct Holder alias Holder { mat3 matrix; };
 global i32 calls = 0;
 global mat3 output = @comptime matrix3_diagonal(7);
 mat3 make_input() { calls += 1; return matrix3_diagonal(2); }

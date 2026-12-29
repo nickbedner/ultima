@@ -6,15 +6,15 @@ struct Number alias Number {
   Number operator -(i32 rhs) { Number r={value-rhs}; return r; }
   Number operator *(i32 rhs) { Number r={value*rhs}; return r; }
   Number operator /(i32 rhs) { Number r={value/rhs}; return r; }
-}
+};
 struct Matrix alias Matrix {
   V2[2] columns;
   Matrix operator *(f32 rhs) { Matrix r={{columns[0]*rhs,columns[1]*rhs}}; return r; }
   Matrix operator *(Matrix rhs) { Matrix r={{columns[0]*rhs.columns[0].x+columns[1]*rhs.columns[0].y,columns[0]*rhs.columns[1].x+columns[1]*rhs.columns[1].y}}; return r; }
   V2 operator *(V2 rhs) @expression { columns[0]*rhs.x+columns[1]*rhs.y; }
-}
-struct Holder alias Holder { Number n; }
-struct Table alias Table { Number[2] items; Number* operator [](usize i) { return &items[i]; } }
+};
+struct Holder alias Holder { Number n; };
+struct Table alias Table { Number[2] items; Number* operator [](usize i) { return &items[i]; } };
 i32 verify() {
   Number n={10}; Number other={5}; n+=other; n+=2; n-=3; n*=3; n/=2;
   if(n.value!=21 || other.value!=5)return 1;

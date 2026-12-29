@@ -1,0 +1,118 @@
+include "type.ult";
+
+const i32 BOOT_DECL_UNINITIALIZED = 12;
+
+// Until the name table exists, recognize named declarations by their shape.
+// A bracketed expression followed by an assignment is still an index place.
+// Lookahead only: no speculative AST allocation or diagnostic mutation.
+bool boot_decl_start(BootTokenStream* stream) {
+  u32 kind = boot_stream_peek(stream, 0)->kind;
+  if (boot_type_start(kind) || kind == BOOT_TOK_STRUCT || kind == BOOT_TOK_UNION || kind == BOOT_TOK_CONST) return true;
+  if (kind != BOOT_TOK_IDENT) return false;
+  usize ahead = 1;
+  while (true) {
+    kind = boot_stream_peek(stream, ahead)->kind;
+    if (kind == BOOT_TOK_STAR) {
+      ahead++;
+    } else if (kind == BOOT_TOK_LBRACKET) {
+      usize brackets = 1;
+      ahead++;
+      while (brackets != 0) {
+        kind = boot_stream_peek(stream, ahead)->kind;
+        if (kind == BOOT_TOK_EOF || kind == BOOT_TOK_SEMI || kind == BOOT_TOK_RBRACE) return false;
+        if (kind == BOOT_TOK_LBRACKET) brackets++;
+        if (kind == BOOT_TOK_RBRACKET) brackets--;
+        ahead++;
+      }
+    } else {
+      return kind == BOOT_TOK_IDENT;
+    }
+  }
+  return false;
+}
+
+bool boot_decl_uninitialized(BootTokenStream* stream) {
+  if (boot_stream_peek(stream, 0)->kind != BOOT_TOK_IDENT || boot_stream_peek(stream, 1)->kind != BOOT_TOK_SEMI) return false;
+  u8[13] spelling = {117,110,105,110,105,116,105,97,108,105,122,101,100};
+  return boot_token_text_equal(stream->buffer, boot_stream_peek(stream, 0), spelling, 13);
+}
+
+// All declarations have an initializer. An inferred constant has no type
+// child; otherwise children are type, name and initializer in written order.
+// The enclosing statement transaction owns rollback.
+usize boot_decl_inner(BootAst* ast, BootTokenStream* stream, BootExprError* error) {
+  usize first = stream->cursor;
+  bool constant = boot_stream_match(stream, BOOT_TOK_CONST);
+  usize type_id = 0;
+  if (!constant || boot_stream_peek(stream, 0)->kind != BOOT_TOK_IDENT || boot_stream_peek(stream, 1)->kind != BOOT_TOK_EQUAL) {
+    type_id = boot_type_inner(ast, stream, error, false);
+    if (type_id == 0) return 0;
+  }
+  usize name = stream->cursor;
+  if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+  usize name_id = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, name, name);
+  if (name_id == 0 || !boot_expr_expect(stream, error, BOOT_TOK_EQUAL)) return 0;
+  usize value = 0;
+  if (boot_decl_uninitialized(stream)) {
+    if (constant) {
+      boot_expr_fail(stream, error, BOOT_DECL_UNINITIALIZED, 0);
+      return 0;
+    }
+    usize anchor = stream->cursor;
+    boot_stream_advance(stream);
+    value = boot_expr_node(ast, stream, error, BOOT_AST_UNINITIALIZED, anchor, anchor);
+  } else {
+    value = boot_init_inner(ast, stream, error, 0);
+  }
+  if (value == 0 || !boot_expr_expect(stream, error, BOOT_TOK_SEMI)) return 0;
+  u32 kind = BOOT_AST_VAR_DECL;
+  if (constant) kind = BOOT_AST_CONST_DECL;
+  usize node = boot_expr_node(ast, stream, error, kind, first, name);
+  if (node == 0) return 0;
+  if (type_id != 0 && !boot_expr_attach(ast, stream, error, node, type_id)) return 0;
+  if (!boot_expr_attach(ast, stream, error, node, name_id) || !boot_expr_attach(ast, stream, error, node, value)) return 0;
+  return node;
+}
+
+const i32 BOOT_ALIGN_VALUE = 53;
+const i32 BOOT_ALIGN_TARGET = 54;
+const i32 BOOT_STORAGE_DUPLICATE = 55;
+
+bool boot_align_start(BootTokenStream* stream) {
+  BootToken* token = boot_stream_peek(stream, 0);
+  u8[5] spelling = {97,108,105,103,110};
+  return token->kind == BOOT_TOK_IDENT && boot_stream_peek(stream, 1)->kind == BOOT_TOK_LPAREN && boot_token_text_equal(stream->buffer, token, spelling, 5);
+}
+
+// Aggregate and field alignment require a literal <= 4096. Local storage
+// also permits a constant expression; its evaluation belongs to semantics.
+// The AST retains the expression even for the validated literal form.
+usize boot_alignment_inner(BootAst* ast, BootTokenStream* stream, BootExprError* error, bool aggregate) {
+  usize first = stream->cursor;
+  boot_stream_advance(stream);
+  if (!boot_expr_expect(stream, error, BOOT_TOK_LPAREN)) return 0;
+  u32 kind = boot_stream_peek(stream, 0)->kind;
+  bool literal = kind == BOOT_TOK_INT && boot_stream_peek(stream, 1)->kind == BOOT_TOK_RPAREN;
+  if (aggregate || literal) {
+    u64 amount = 0;
+    u64 maximum = 536870912;
+    if (aggregate) maximum = 4096;
+    if (!literal || !boot_type_extent_value(stream, &amount) || amount > maximum || (amount & (amount - 1)) != 0) {
+      boot_expr_fail(stream, error, BOOT_ALIGN_VALUE, BOOT_TOK_INT);
+      return 0;
+    }
+  } else if (kind == BOOT_TOK_RPAREN) {
+    boot_expr_fail(stream, error, BOOT_ALIGN_VALUE, 0);
+    return 0;
+  }
+  usize value = boot_expr_climb(ast, stream, error, 1, 0);
+  if (value == 0 || !boot_expr_expect(stream, error, BOOT_TOK_RPAREN)) return 0;
+  usize node = boot_expr_node(ast, stream, error, BOOT_AST_ALIGNMENT, first, first);
+  if (node == 0 || !boot_expr_attach(ast, stream, error, node, value)) return 0;
+  return node;
+}
+
+bool boot_storage_start(BootTokenStream* stream) {
+  u32 kind = boot_stream_peek(stream, 0)->kind;
+  return kind == BOOT_TOK_PERSIST || kind == BOOT_TOK_THREAD_LOCAL;
+}

@@ -1,0 +1,108 @@
+include "../bootstrap/globals.ult";
+include "../bootstrap/flow_types.ult";
+
+bool boot_test_global_case(BootArena* arena, u32 width, u8* path, usize length, i32 expected) {
+  usize mark = boot_arena_mark(arena);
+  BootFiles graph = {null,null,0,0,0,0,0};
+  BootDeclarations declarations = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+  BootTypeResolution resolution = {{null,null,0,0,0,0},null,0};
+  BootFileError file_error = uninitialized;
+  BootCollectError collect_error = uninitialized;
+  BootResolveError resolve_error = uninitialized;
+  if (!boot_files_build(arena, path, length, 8, 8, &graph, &file_error)) return false;
+  if (!boot_collect_build(arena, &graph, 128, 128, 7, &declarations, &collect_error)) return false;
+  if (!boot_resolve_build(arena, &graph, &declarations, 256, 7, width, &resolution, &resolve_error)) return false;
+  BootSignatures sigs = {null,null,0,0,0};
+  BootSignatureError sig_error = uninitialized;
+  if (!boot_sig_build(arena, &graph, &declarations, &resolution, 128, &sigs, &sig_error)) return false;
+  BootPhysicalLayouts layouts = {null,null,0,0,0};
+  BootPhysicalError physical_error = uninitialized;
+  if (!boot_phys_build(arena, &graph, &declarations, &resolution, 64, 8, &layouts, &physical_error)) return false;
+  BootOverloads overloads = {null,null,null,0,0,0};
+  BootOverloadError overload_error = uninitialized;
+  if (!boot_overload_build(arena, &graph, &declarations, &resolution.types, &sigs, &overloads, &overload_error)) return false;
+  BootExprAccess access = {&graph,&layouts,&declarations,&resolution,0,&sigs,&overloads,arena,null,null};
+  BootGlobals globals = {null,0,999};
+  BootGlobalError error = uninitialized;
+  usize used = arena->used;
+  usize count = resolution.types.count;
+  usize[7] heads = 0;
+  for (usize i = 0; i < 7; i++) heads[i] = resolution.types.buckets[i];
+  usize capacity = arena->capacity;
+  arena->capacity = used;
+  bool space_ok = boot_globals_build(arena, &access, &globals, &error);
+  arena->capacity = capacity;
+  if (space_ok || error.status != BOOT_EXPR_TYPE_SPACE || arena->used != used || globals.deferred != 999) return false;
+  bool ok = boot_globals_build(arena, &access, &globals, &error);
+  if (ok != (expected == BOOT_EXPR_TYPE_OK) || error.status != expected) { print(error.status); return false; }
+  if (!ok) {
+    if (globals.deferred != 999 || arena->used != used || resolution.types.count != count || error.node == 0) return false;
+    for (usize i = 0; i < 7; i++) if (resolution.types.buckets[i] != heads[i]) return false;
+    return boot_arena_rewind(arena, mark);
+  }
+  access.globals = &globals;
+  u64[8] bits = {21,42,255,1,42,0,42,1};
+  u32[8] tokens = {BOOT_TOK_I32,BOOT_TOK_I32,BOOT_TOK_U8,BOOT_TOK_BOOL,BOOT_TOK_I64,BOOT_TOK_U8,BOOT_TOK_I32,BOOT_TOK_BOOL};
+  usize ready = 0;
+  if (globals.deferred != 3) { print(globals.deferred); return false; }
+  for (usize i = 1; i <= globals.count; i++) {
+    BootGlobalValue* entry = boot_global_get(&access, i);
+    if (entry->state != BOOT_GLOBAL_READY) continue;
+    if (ready == 8) {
+      BootSemanticType* t = boot_sem_type_get(&resolution.types, entry->type_id);
+      if (t == null || t->key.kind != BOOT_SEM_ARRAY || t->key.extent != 4 || t->key.element != boot_sem_primitive(&resolution.types, BOOT_TOK_I32) || entry->constant || entry->explicit_align != 32) return false;
+      ready++;
+      continue;
+    }
+    if (ready > 8 || entry->bits != bits[ready] || entry->type_id != boot_sem_primitive(&resolution.types, tokens[ready]) || entry->constant != (ready < 6)) { print(ready); print(entry->bits); return false; }
+    ready++;
+  }
+  if (ready != 9) return false;
+  usize functions = 0;
+  for (usize i = 1; i <= sigs.count; i++) {
+    BootSignature* sig = boot_sig_get(&sigs, i);
+    if (sig == null || !sig->definition || sig->callback_type != 0) continue;
+    BootBindings bindings = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+    BootBindError bind_error = uninitialized;
+    usize local_mark = boot_arena_mark(arena);
+    if (!boot_bind_build(arena, &graph, &declarations, &resolution, &sigs, i, 128, 128, 7, &bindings, &bind_error)) return false;
+    access.file = sig->file;
+    BootExprTypeError flow_error = uninitialized;
+    bool valid = boot_flow_check_function(&resolution.types, &graph.files[sig->file - 1].ast, &bindings, &access, &flow_error);
+    if (valid != (functions == 0)) { print(flow_error.status); return false; }
+    if (!valid && flow_error.status != BOOT_EXPR_TYPE_INVALID) return false;
+    if (!boot_arena_rewind(arena, local_mark)) return false;
+    functions++;
+  }
+  return functions == 2 && boot_arena_rewind(arena, mark);
+}
+
+bool boot_test_globals(BootArena* arena, u32 width) {
+  u8[8] root = {114,111,111,116,46,117,108,116};
+  u8[9] cycle = {99,121,99,108,101,46,117,108,116};
+  u8[8] self = {115,101,108,102,46,117,108,116};
+  u8[11] forward = {102,111,114,119,97,114,100,46,117,108,116};
+  u8[9] range = {114,97,110,103,101,46,117,108,116};
+  u8[11] mutable = {109,117,116,97,98,108,101,46,117,108,116};
+  u8[11] unknown = {117,110,107,110,111,119,110,46,117,108,116};
+  u8[12] rollback = {114,111,108,108,98,97,99,107,46,117,108,116};
+  if (!boot_test_global_case(arena,width,root,8,BOOT_EXPR_TYPE_OK)) { print(1); return false; }
+  if (!boot_test_global_case(arena,width,cycle,9,BOOT_GLOBAL_CYCLE)) { print(2); return false; }
+  if (!boot_test_global_case(arena,width,self,8,BOOT_GLOBAL_CYCLE)) { print(3); return false; }
+  if (!boot_test_global_case(arena,width,forward,11,BOOT_GLOBAL_FORWARD)) { print(4); return false; }
+  if (!boot_test_global_case(arena,width,range,9,BOOT_EXPR_TYPE_RANGE)) { print(5); return false; }
+  if (!boot_test_global_case(arena,width,mutable,11,BOOT_EXPR_TYPE_INVALID)) { print(6); return false; }
+  if (!boot_test_global_case(arena,width,unknown,11,BOOT_EXPR_TYPE_INVALID)) { print(7); return false; }
+  if (!boot_test_global_case(arena,width,rollback,12,BOOT_EXPR_TYPE_RANGE)) { print(8); return false; }
+  return true;
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena,512)) return 100;
+  if (!boot_test_globals(&arena,64)) return 1;
+  if (!boot_test_globals(&arena,32)) return 2;
+  if (!boot_arena_dispose(&arena)) return 99;
+  print("bootstrap global types ok");
+  return 0;
+}

@@ -8,15 +8,15 @@ struct Matrix alias Matrix {
   Matrix operator *(Matrix rhs) {
     Matrix r={{columns[0]*rhs.columns[0].x+columns[1]*rhs.columns[0].y,columns[0]*rhs.columns[1].x+columns[1]*rhs.columns[1].y}}; return r;
   }
-}
+};
 struct Number alias Number {
   i32 value;
   Number operator +(i32 rhs) @symmetric { Number n={value+rhs}; return n; }
   Number operator +(i64 rhs) { Number n={value+(i32)rhs+100}; return n; }
   Number operator *(i32 rhs) @symmetric { Number n={value*rhs}; return n; }
-}
+};
 alias Number N;
-struct Holder alias Holder { Number n; }
+struct Holder alias Holder { Number n; };
 i32 ct_scalar(i32[1] state) { state[0]=state[0]*10+1; return 2; }
 Number ct_record(i32[1] state) { state[0]=state[0]*10+2; Number n={5}; return n; }
 i32 verify() {

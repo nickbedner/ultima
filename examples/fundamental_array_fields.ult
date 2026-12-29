@@ -1,14 +1,14 @@
 include "../lib/vector_aliases.hult";
 
-struct Sample alias Sample { i32 x; i32 y; }
+struct Sample alias Sample { i32 x; i32 y; };
 struct Chunk alias Chunk {
   i32[4] blocks;
   vec3[2] points;
   Sample[2] samples;
   i32 flag;
   const ZERO = {0, { {0.0,0.0,0.0}, {0.0,0.0,0.0} }, {{0,0},{0,0}}, 0};
-}
-struct Outer alias Outer { Chunk data; }
+};
+struct Outer alias Outer { Chunk data; };
 Chunk make_chunk(i32 n) {
   Chunk c = {{n, 2, 3, 4}, {vec3(1,2,3), vec3(4,5,6)}, {{7,8},{9,10}}, 11};
   return c;

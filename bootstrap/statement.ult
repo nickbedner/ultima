@@ -1,0 +1,796 @@
+include "layout.ult";
+
+// Extend the shared parser diagnostic codes; expression errors propagate intact.
+const i32 BOOT_STMT_FORM = 6;
+const i32 BOOT_STMT_PLACE = 7;
+const i32 BOOT_STMT_LOOP = 8;
+const i32 BOOT_STMT_FOR_CLAUSE = 34;
+const i32 BOOT_STMT_HINT_CONFLICT = 35;
+const i32 BOOT_STMT_HINT_COUNT = 36;
+const i32 BOOT_STMT_HINT_TARGET = 37;
+const i32 BOOT_STMT_FALLTHROUGH = 40;
+const i32 BOOT_STMT_DEFER_ACTION = 41;
+const i32 BOOT_STMT_LABEL_TARGET = 42;
+const i32 BOOT_STMT_ESCAPE_NUMERIC = 43;
+const usize BOOT_STMT_MAX_DEPTH = 128;
+
+bool boot_stmt_assignment(u32 kind) {
+  return kind == BOOT_TOK_EQUAL || kind == BOOT_TOK_PLUS_EQUAL || kind == BOOT_TOK_MINUS_EQUAL || kind == BOOT_TOK_STAR_EQUAL || kind == BOOT_TOK_SLASH_EQUAL || kind == BOOT_TOK_PERCENT_EQUAL || kind == BOOT_TOK_AND_EQUAL || kind == BOOT_TOK_OR_EQUAL || kind == BOOT_TOK_XOR_EQUAL || kind == BOOT_TOK_SHIFT_LEFT_EQUAL || kind == BOOT_TOK_SHIFT_RIGHT_EQUAL;
+}
+
+bool boot_stmt_update(u32 kind) {
+  return kind == BOOT_TOK_PLUS_PLUS || kind == BOOT_TOK_MINUS_MINUS;
+}
+
+// Syntax only. Mutability, pointer types and addressability of a base are
+// semantic checks. Grouping is transparent for destination classification.
+bool boot_stmt_place(BootAst* ast, usize id) {
+  BootAstNode* node = boot_ast_get(ast, id);
+  while (node->kind == BOOT_AST_GROUP) node = boot_ast_get(ast, node->first_child);
+  if (node->kind == BOOT_AST_IDENT || node->kind == BOOT_AST_MEMBER || node->kind == BOOT_AST_INDEX) return true;
+  return node->kind == BOOT_AST_UNARY && ast->buffer->tokens[node->anchor].kind == BOOT_TOK_STAR;
+}
+
+// Shared statement assignment tail. A for update leaves ')' to its caller.
+usize boot_stmt_assign_tail(BootAst* ast, BootTokenStream* stream, BootExprError* error, usize left, usize first, bool semicolon) {
+  usize anchor = stream->cursor;
+  u32 op = boot_stream_peek(stream, 0)->kind;
+  bool update = boot_stmt_update(op);
+  u32 kind = ast->buffer->tokens[first].kind;
+  if (!boot_stmt_place(ast, left) || (update && kind == BOOT_TOK_STAR)) {
+    boot_expr_fail(stream, error, BOOT_STMT_PLACE, 0);
+    return 0;
+  }
+  boot_stream_advance(stream);
+  usize right = 0;
+  u32 node_kind = BOOT_AST_UPDATE;
+  if (!update) {
+    node_kind = BOOT_AST_ASSIGN;
+    right = boot_expr_climb(ast, stream, error, 1, 0);
+    if (right == 0) return 0;
+  }
+  if (semicolon && !boot_expr_expect(stream, error, BOOT_TOK_SEMI)) return 0;
+  usize node = boot_expr_node(ast, stream, error, node_kind, first, anchor);
+  if (node == 0 || !boot_expr_attach(ast, stream, error, node, left)) return 0;
+  if (right != 0 && !boot_expr_attach(ast, stream, error, node, right)) return 0;
+  return node;
+}
+
+bool boot_stmt_do_start(BootTokenStream* stream) {
+  if (boot_stream_peek(stream, 0)->kind != BOOT_TOK_IDENT || boot_stream_peek(stream, 1)->kind != BOOT_TOK_LBRACE) return false;
+  u8[2] spelling = {100,111};
+  return boot_token_text_equal(stream->buffer, boot_stream_peek(stream, 0), spelling, 2);
+}
+
+// Stage 0 permits scalar declarations and simple-name assignments in the
+// initializer. Aliases are still unresolved; reject known aggregate shapes.
+bool boot_stmt_for_init_allowed(BootAst* ast, usize id) {
+  BootAstNode* node = boot_ast_get(ast, id);
+  BootAstNode* child = boot_ast_get(ast, node->first_child);
+  if (node->kind == BOOT_AST_DECL_PREFIX) {
+    node = boot_ast_get(ast, node->last_child);
+    child = boot_ast_get(ast, node->first_child);
+  }
+  if (node->kind == BOOT_AST_VAR_DECL) {
+    if (child->kind != BOOT_AST_TYPE) return false;
+    u32 kind = ast->buffer->tokens[child->anchor].kind;
+    return kind != BOOT_TOK_STRUCT && kind != BOOT_TOK_UNION && kind != BOOT_TOK_VOID;
+  }
+  if (node->kind != BOOT_AST_ASSIGN && node->kind != BOOT_AST_UPDATE) return false;
+  while (child->kind == BOOT_AST_GROUP) child = boot_ast_get(ast, child->first_child);
+  return child->kind == BOOT_AST_IDENT;
+}
+
+// Each clause has a stable slot even when omitted. Delimiter anchors identify
+// the two semicolons and the closing parenthesis, including empty clauses.
+usize boot_stmt_for_clause(BootAst* ast, BootTokenStream* stream, BootExprError* error, u32 kind, usize first, usize value) {
+  usize node = boot_expr_node(ast, stream, error, kind, first, stream->cursor - 1);
+  if (node == 0 || (value != 0 && !boot_expr_attach(ast, stream, error, node, value))) return 0;
+  return node;
+}
+
+// Match only Stage 0's contextual range header, not classic for clauses.
+bool boot_stmt_range_start(BootTokenStream* stream) {
+  usize look = 0;
+  if (boot_stream_peek(stream, look)->kind == BOOT_TOK_STAR) look++;
+  if (boot_stream_peek(stream, look)->kind != BOOT_TOK_IDENT) return false;
+  look++;
+  if (boot_stream_peek(stream, look)->kind == BOOT_TOK_COMMA) {
+    look++;
+    if (boot_stream_peek(stream, look)->kind != BOOT_TOK_IDENT) return false;
+    look++;
+  }
+  return boot_stream_peek(stream, look)->kind == BOOT_TOK_COLON;
+}
+
+// Source paths are named storage only, with zero or more inline fields.
+usize boot_stmt_range_source(BootAst* ast, BootTokenStream* stream, BootExprError* error) {
+  usize first = stream->cursor;
+  if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+  usize source = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, first, first);
+  if (source == 0) return 0;
+  while (boot_stream_peek(stream, 0)->kind == BOOT_TOK_DOT) {
+    usize dot = stream->cursor;
+    boot_stream_advance(stream);
+    usize name_at = stream->cursor;
+    if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+    usize name = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, name_at, name_at);
+    if (name == 0) return 0;
+    usize field = boot_expr_node(ast, stream, error, BOOT_AST_MEMBER, first, dot);
+    if (field == 0 || !boot_expr_attach(ast, stream, error, field, source) || !boot_expr_attach(ast, stream, error, field, name)) return 0;
+    source = field;
+  }
+  return source;
+}
+
+// IDs are private to hint recognition; syntax nodes retain the original name
+// and literal token, rather than prematurely lowering to LLVM metadata.
+u32 boot_stmt_hint_kind(BootTokenStream* stream) {
+  if (boot_stream_peek(stream, 0)->kind != BOOT_TOK_AT) return 0;
+  BootToken* token = boot_stream_peek(stream, 1);
+  if (token->kind != BOOT_TOK_IDENT) return 0;
+  u8[6] unroll = {117,110,114,111,108,108};
+  u8[8] nounroll = {110,111,117,110,114,111,108,108};
+  u8[9] vectorize = {118,101,99,116,111,114,105,122,101};
+  u8[11] novectorize = {110,111,118,101,99,116,111,114,105,122,101};
+  if (boot_token_text_equal(stream->buffer, token, unroll, 6)) return 1;
+  if (boot_token_text_equal(stream->buffer, token, nounroll, 8)) return 2;
+  if (boot_token_text_equal(stream->buffer, token, vectorize, 9)) return 3;
+  if (boot_token_text_equal(stream->buffer, token, novectorize, 11)) return 4;
+  return 0;
+}
+
+// The keyword is contextual: fallthrough() and variables named fallthrough
+// are ordinary identifiers. Only the bare statement is special.
+bool boot_stmt_fallthrough_start(BootTokenStream* stream) {
+  if (boot_stream_peek(stream, 0)->kind != BOOT_TOK_IDENT || boot_stream_peek(stream, 1)->kind != BOOT_TOK_SEMI) return false;
+  u8[11] spelling = {102,97,108,108,116,104,114,111,117,103,104};
+  return boot_token_text_equal(stream->buffer, boot_stream_peek(stream, 0), spelling, 11);
+}
+
+// Defer permits only assignments, calls and blocks of those actions.
+// The parsed statement depth already bounds this recursive walk.
+bool boot_stmt_defer_allowed(BootAst* ast, usize id) {
+  BootAstNode* node = boot_ast_get(ast, id);
+  if (node->kind == BOOT_AST_ASSIGN || node->kind == BOOT_AST_UPDATE || node->kind == BOOT_AST_EXPR_STMT) return true;
+  if (node->kind != BOOT_AST_BLOCK) return false;
+  usize child = node->first_child;
+  while (child != 0) {
+    if (!boot_stmt_defer_allowed(ast, child)) return false;
+    child = boot_ast_get(ast, child)->next_sibling;
+  }
+  return true;
+}
+
+bool boot_stmt_label_allowed(BootAst* ast, usize id) {
+  BootAstNode* node = boot_ast_get(ast, id);
+  if (node->kind == BOOT_AST_HINTED_LOOP) node = boot_ast_get(ast, node->last_child);
+  return node->kind == BOOT_AST_FOR || node->kind == BOOT_AST_ARRAY_FOR || node->kind == BOOT_AST_WHILE || node->kind == BOOT_AST_DO_WHILE;
+}
+
+// Local prefixes are retained in written order, followed by the declaration.
+// File-scope storage already has its own BOOT_AST_STORAGE wrapper; do not
+// allow a second storage modifier inside that wrapper.
+usize boot_prefixed_decl(BootAst* ast, BootTokenStream* stream, BootExprError* error, bool allow_storage) {
+  usize first = stream->cursor;
+  usize prefix = boot_expr_node(ast, stream, error, BOOT_AST_DECL_PREFIX, first, boot_ast_no_token());
+  if (prefix == 0) return 0;
+  bool aligned = false;
+  bool stored = false;
+  while (boot_align_start(stream) || boot_storage_start(stream)) {
+    usize item = 0;
+    if (boot_align_start(stream)) {
+      if (aligned) {
+        boot_expr_fail(stream, error, BOOT_ALIGN_TARGET, 0);
+        return 0;
+      }
+      aligned = true;
+      item = boot_alignment_inner(ast, stream, error, false);
+    } else {
+      if (stored || !allow_storage) {
+        boot_expr_fail(stream, error, BOOT_STORAGE_DUPLICATE, 0);
+        return 0;
+      }
+      stored = true;
+      usize anchor = stream->cursor;
+      boot_stream_advance(stream);
+      item = boot_expr_node(ast, stream, error, BOOT_AST_MODIFIER, anchor, anchor);
+    }
+    if (item == 0 || !boot_ast_extend(ast, prefix, stream->cursor) || !boot_expr_attach(ast, stream, error, prefix, item)) return 0;
+  }
+  usize decl = 0;
+  u32 layout = boot_layout_start(stream);
+  if (boot_view_start(stream)) decl = boot_view_decl(ast, stream, error);
+  else if (layout != 0) decl = boot_layout_inner(ast, stream, error, layout);
+  else if (boot_stream_peek(stream, 0)->kind != BOOT_TOK_CONST && boot_decl_start(stream)) decl = boot_decl_inner(ast, stream, error);
+  else {
+    boot_expr_fail(stream, error, BOOT_ALIGN_TARGET, 0);
+    return 0;
+  }
+  if (decl == 0 || !boot_ast_extend(ast, prefix, stream->cursor) || !boot_expr_attach(ast, stream, error, prefix, decl)) return 0;
+  return prefix;
+}
+
+const i32 BOOT_ASM_FORM = 56;
+const i32 BOOT_ASM_BINDING = 57;
+const i32 BOOT_ASM_LIMIT = 58;
+const i32 BOOT_ASM_PLACEHOLDER = 59;
+const i32 BOOT_ASM_NAKED = 60;
+
+bool boot_asm_word(BootTokenStream* stream, usize look, u32 word) {
+  BootToken* token = boot_stream_peek(stream, look);
+  if (token->kind != BOOT_TOK_IDENT) return false;
+  u8[3] word_asm = {97,115,109};
+  if (word == 1) return boot_token_text_equal(stream->buffer, token, word_asm, 3);
+  u8[4] word_pure = {112,117,114,101};
+  if (word == 2) return boot_token_text_equal(stream->buffer, token, word_pure, 4);
+  u8[7] word_outputs = {111,117,116,112,117,116,115};
+  if (word == 3) return boot_token_text_equal(stream->buffer, token, word_outputs, 7);
+  u8[6] word_inputs = {105,110,112,117,116,115};
+  if (word == 4) return boot_token_text_equal(stream->buffer, token, word_inputs, 6);
+  u8[8] word_clobbers = {99,108,111,98,98,101,114,115};
+  if (word == 5) return boot_token_text_equal(stream->buffer, token, word_clobbers, 8);
+  return false;
+}
+
+bool boot_asm_start(BootTokenStream* stream) {
+  if (boot_asm_word(stream, 0, 1) && boot_stream_peek(stream, 1)->kind == BOOT_TOK_LBRACE) return true;
+  return boot_stream_peek(stream, 0)->kind == BOOT_TOK_AT && boot_asm_word(stream, 1, 2) && boot_asm_word(stream, 2, 1) && boot_stream_peek(stream, 3)->kind == BOOT_TOK_LBRACE;
+}
+
+bool boot_asm_class(BootTokenBuffer* buffer, BootToken* token) {
+  if (token->length != 1) return false;
+  u8 c = buffer->source[token->start];
+  return c == 114 || c == 120 || c == 107 || c == 105 || c == 109 || c == 119;
+}
+
+bool boot_asm_same(BootTokenBuffer* buffer, usize a, usize b) {
+  BootToken* token = buffer->tokens + a;
+  return boot_token_text_equal(buffer, buffer->tokens + b, buffer->source + token->start, token->length);
+}
+
+// Keep raw instruction tokens and exact source span, not a generated LLVM
+// string. Target instruction checking and constraint lowering are later passes.
+// The fixed local tables mirror Stage 0's operand and output limits.
+usize boot_asm_inner(BootAst* ast, BootTokenStream* stream, BootExprError* error, bool naked) {
+  usize first = stream->cursor;
+  usize attribute = 0;
+  if (boot_stream_match(stream, BOOT_TOK_AT)) {
+    if (!boot_asm_word(stream, 0, 2) || naked) {
+      boot_expr_fail(stream, error, BOOT_ASM_FORM, 0);
+      return 0;
+    }
+    boot_stream_advance(stream);
+    attribute = boot_expr_node(ast, stream, error, BOOT_AST_ATTRIBUTE, first, first);
+    if (attribute == 0) return 0;
+  }
+  usize anchor = stream->cursor;
+  if (!boot_asm_word(stream, 0, 1)) {
+    boot_expr_fail(stream, error, BOOT_ASM_FORM, 0);
+    return 0;
+  }
+  boot_stream_advance(stream);
+  usize open = stream->cursor;
+  if (!boot_expr_expect(stream, error, BOOT_TOK_LBRACE)) return 0;
+  usize raw_first = stream->cursor;
+  usize level = 1;
+  while (level != 0) {
+    u32 kind = boot_stream_peek(stream, 0)->kind;
+    if (kind == BOOT_TOK_EOF) {
+      boot_expr_fail(stream, error, BOOT_ASM_FORM, BOOT_TOK_RBRACE);
+      return 0;
+    }
+    if (kind == BOOT_TOK_LBRACE) level++;
+    if (kind == BOOT_TOK_RBRACE) level--;
+    if (level != 0) boot_stream_advance(stream);
+  }
+  usize raw_end = stream->cursor;
+  if (raw_first == raw_end) {
+    boot_expr_fail(stream, error, BOOT_ASM_FORM, 0);
+    return 0;
+  }
+  boot_stream_advance(stream);
+  usize raw = boot_expr_node(ast, stream, error, BOOT_AST_ASM_TEXT, open, open);
+  usize root = boot_expr_node(ast, stream, error, BOOT_AST_ASM, first, anchor);
+  if (raw == 0 || root == 0) return 0;
+  if (attribute != 0 && !boot_expr_attach(ast, stream, error, root, attribute)) return 0;
+  if (!boot_expr_attach(ast, stream, error, root, raw)) return 0;
+  usize[30] names = 0;
+  bool[30] memory = {false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false};
+  bool[30] tied = {false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false};
+  usize count = 0;
+  usize outputs = 0;
+  for (u32 group = 0; group < 3; group++) {
+    if (!boot_asm_word(stream, 0, group + 3)) continue;
+    if (naked) {
+      boot_expr_fail(stream, error, BOOT_ASM_NAKED, 0);
+      return 0;
+    }
+    usize clause_first = stream->cursor;
+    boot_stream_advance(stream);
+    if (!boot_expr_expect(stream, error, BOOT_TOK_LPAREN)) return 0;
+    u32 clause_kind = BOOT_AST_ASM_OUTPUTS + group;
+    usize clause = boot_expr_node(ast, stream, error, clause_kind, clause_first, clause_first);
+    if (clause == 0) return 0;
+    usize clobbers = 0;
+    do {
+      if ((group != 2 && (count == 30 || (group == 0 && outputs == 8))) || (group == 2 && clobbers == 64)) {
+        boot_expr_fail(stream, error, BOOT_ASM_LIMIT, 0);
+        return 0;
+      }
+      usize begin = stream->cursor;
+      bool readwrite = false;
+      if (group != 2) readwrite = boot_stream_match(stream, BOOT_TOK_PLUS);
+      usize reg = stream->cursor;
+      if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+      usize reg_node = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, reg, reg);
+      if (reg_node == 0) return 0;
+      usize binding = reg_node;
+      if (group == 2) clobbers++;
+      else {
+        BootToken* reg_token = ast->buffer->tokens + reg;
+        bool generic = boot_asm_class(ast->buffer, reg_token) && boot_stream_peek(stream, 0)->kind != BOOT_TOK_COLON;
+        bool mem = reg_token->length == 1 && ast->buffer->source[reg_token->start] == 109;
+        bool immediate = reg_token->length == 1 && ast->buffer->source[reg_token->start] == 105;
+        if ((readwrite && (group != 0 || !mem)) || (group == 0 && immediate)) {
+          boot_expr_fail(stream, error, BOOT_ASM_BINDING, 0);
+          return 0;
+        }
+        usize name = reg;
+        usize name_node = 0;
+        if (generic) {
+          name = stream->cursor;
+          if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+          name_node = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, name, name);
+          if (name_node == 0) return 0;
+        }
+        usize prior = count;
+        for (usize i = 0; i < count; i++) {
+          if (names[i] != boot_ast_no_token() && boot_asm_same(ast->buffer, names[i], name)) {
+            prior = i;
+            break;
+          }
+        }
+        if (prior != count) {
+          if (group == 0 || generic || prior >= outputs || memory[prior] || tied[prior]) {
+            boot_expr_fail(stream, error, BOOT_ASM_BINDING, 0);
+            return 0;
+          }
+          tied[prior] = true;
+          names[count] = boot_ast_no_token();
+        } else {
+          names[count] = name;
+          memory[count] = generic && mem;
+        }
+        if (!boot_expr_expect(stream, error, BOOT_TOK_COLON)) return 0;
+        usize value = boot_expr_climb(ast, stream, error, 1, 0);
+        if (value == 0) return 0;
+        // Addressability and type compatibility are semantic checks.
+        binding = boot_expr_node(ast, stream, error, BOOT_AST_ASM_BINDING, begin, reg);
+        if (binding == 0 || !boot_expr_attach(ast, stream, error, binding, reg_node)) return 0;
+        if (name_node != 0 && !boot_expr_attach(ast, stream, error, binding, name_node)) return 0;
+        if (!boot_expr_attach(ast, stream, error, binding, value)) return 0;
+        count++;
+        if (group == 0) outputs++;
+      }
+      if (!boot_ast_extend(ast, clause, stream->cursor) || !boot_expr_attach(ast, stream, error, clause, binding)) return 0;
+    } while (boot_stream_match(stream, BOOT_TOK_COMMA));
+    if (!boot_expr_expect(stream, error, BOOT_TOK_RPAREN) || !boot_ast_extend(ast, clause, stream->cursor) || !boot_ast_extend(ast, root, stream->cursor) || !boot_expr_attach(ast, stream, error, root, clause)) return 0;
+  }
+  if (boot_asm_word(stream, 0, 3) || boot_asm_word(stream, 0, 4) || boot_asm_word(stream, 0, 5)) {
+    boot_expr_fail(stream, error, BOOT_ASM_FORM, 0);
+    return 0;
+  }
+  // Validate tokenized $name references, requiring adjacency. Quoted text
+  // and target-specific spelling modifiers are retained for later lowering.
+  for (usize i = raw_first; i < raw_end; i++) {
+    BootToken* dollar = ast->buffer->tokens + i;
+    if (dollar->kind != BOOT_TOK_DOLLAR) continue;
+    usize name = i + 1;
+    BootToken* token = ast->buffer->tokens + name;
+    bool found = false;
+    if (name < raw_end && token->start == dollar->start + dollar->length) {
+      for (usize j = 0; j < count; j++) {
+        if (names[j] != boot_ast_no_token() && boot_asm_same(ast->buffer, names[j], name)) found = true;
+      }
+    }
+    if (!found) {
+      usize saved = stream->cursor;
+      stream->cursor = i;
+      boot_expr_fail(stream, error, BOOT_ASM_PLACEHOLDER, 0);
+      stream->cursor = saved;
+      return 0;
+    }
+  }
+  if (!boot_expr_expect(stream, error, BOOT_TOK_SEMI) || !boot_ast_extend(ast, root, stream->cursor)) return 0;
+  return root;
+}
+
+// All nodes created here belong to the current transaction. The public entry
+// point rolls back the whole statement, including successfully parsed children.
+// Only this exact prefix is conditional; @comptime calls remain expressions.
+bool boot_comptime_if_start(BootTokenStream* stream) {
+  return boot_stream_peek(stream, 0)->kind == BOOT_TOK_AT && boot_stream_peek(stream, 1)->kind == BOOT_TOK_COMPTIME && boot_stream_peek(stream, 2)->kind == BOOT_TOK_IF;
+}
+
+usize boot_comptime_condition(BootAst* ast, BootTokenStream* stream, BootExprError* error) {
+  boot_stream_advance(stream);
+  boot_stream_advance(stream);
+  boot_stream_advance(stream);
+  if (!boot_expr_expect(stream, error, BOOT_TOK_LPAREN)) return 0;
+  usize condition = boot_expr_climb(ast, stream, error, 1, 0);
+  if (condition == 0 || !boot_expr_expect(stream, error, BOOT_TOK_RPAREN)) return 0;
+  return condition;
+}
+
+usize boot_stmt_inner(BootAst* ast, BootTokenStream* stream, BootExprError* error, usize depth, usize loops, usize switches) {
+  if (depth >= BOOT_STMT_MAX_DEPTH) {
+    boot_expr_fail(stream, error, BOOT_EXPR_DEPTH, 0);
+    return 0;
+  }
+  usize first = stream->cursor;
+  u32 kind = boot_stream_peek(stream, 0)->kind;
+  if (boot_comptime_if_start(stream)) {
+    usize condition = boot_comptime_condition(ast, stream, error);
+    if (condition == 0) return 0;
+    if (boot_stream_peek(stream, 0)->kind != BOOT_TOK_LBRACE) {
+      boot_expr_fail(stream, error, BOOT_EXPR_EXPECTED, BOOT_TOK_LBRACE);
+      return 0;
+    }
+    usize body = boot_stmt_inner(ast, stream, error, depth + 1, loops, switches);
+    if (body == 0) return 0;
+    usize otherwise = 0;
+    if (boot_stream_match(stream, BOOT_TOK_ELSE)) {
+      if (boot_stream_peek(stream, 0)->kind != BOOT_TOK_LBRACE) {
+        boot_expr_fail(stream, error, BOOT_EXPR_EXPECTED, BOOT_TOK_LBRACE);
+        return 0;
+      }
+      otherwise = boot_stmt_inner(ast, stream, error, depth + 1, loops, switches);
+      if (otherwise == 0) return 0;
+    }
+    usize node = boot_expr_node(ast, stream, error, BOOT_AST_COMPTIME_IF, first, first);
+    if (node == 0 || !boot_expr_attach(ast, stream, error, node, condition) || !boot_expr_attach(ast, stream, error, node, body)) return 0;
+    if (otherwise != 0 && !boot_expr_attach(ast, stream, error, node, otherwise)) return 0;
+    return node;
+  }
+  if (boot_asm_start(stream)) return boot_asm_inner(ast, stream, error, false);
+  if (boot_align_start(stream) || boot_storage_start(stream)) return boot_prefixed_decl(ast, stream, error, true);
+  // Contextual forms: calls and variables named defer or escape are legal.
+  if (kind == BOOT_TOK_IDENT) {
+    u32 next = boot_stream_peek(stream, 1)->kind;
+    u8[5] defer_name = {100,101,102,101,114};
+    u8[6] escape_name = {101,115,99,97,112,101};
+    if ((next == BOOT_TOK_IDENT || next == BOOT_TOK_STAR || next == BOOT_TOK_LBRACE) && boot_token_text_equal(stream->buffer, boot_stream_peek(stream, 0), defer_name, 5)) {
+      boot_stream_advance(stream);
+      usize action = boot_stmt_inner(ast, stream, error, depth + 1, loops, switches);
+      if (action == 0) return 0;
+      if (!boot_stmt_defer_allowed(ast, action)) {
+        boot_expr_fail(stream, error, BOOT_STMT_DEFER_ACTION, 0);
+        return 0;
+      }
+      usize node = boot_expr_node(ast, stream, error, BOOT_AST_DEFER, first, first);
+      if (node == 0 || !boot_expr_attach(ast, stream, error, node, action)) return 0;
+      return node;
+    }
+    if (next == BOOT_TOK_COLON) {
+      boot_stream_advance(stream);
+      boot_stream_advance(stream);
+      usize loop = boot_stmt_inner(ast, stream, error, depth + 1, loops, switches);
+      if (loop == 0) return 0;
+      if (!boot_stmt_label_allowed(ast, loop)) {
+        boot_expr_fail(stream, error, BOOT_STMT_LABEL_TARGET, 0);
+        return 0;
+      }
+      usize node = boot_expr_node(ast, stream, error, BOOT_AST_LOOP_LABEL, first, first);
+      if (node == 0 || !boot_expr_attach(ast, stream, error, node, loop)) return 0;
+      return node;
+    }
+    if (boot_token_text_equal(stream->buffer, boot_stream_peek(stream, 0), escape_name, 6)) {
+      if (next == BOOT_TOK_INT) {
+        boot_expr_fail(stream, error, BOOT_STMT_ESCAPE_NUMERIC, 0);
+        return 0;
+      }
+      if (next == BOOT_TOK_IDENT && boot_stream_peek(stream, 2)->kind == BOOT_TOK_SEMI) {
+        boot_stream_advance(stream);
+        usize target_at = stream->cursor;
+        boot_stream_advance(stream);
+        usize target = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, target_at, target_at);
+        if (target == 0 || !boot_expr_expect(stream, error, BOOT_TOK_SEMI)) return 0;
+        usize node = boot_expr_node(ast, stream, error, BOOT_AST_ESCAPE, first, first);
+        if (node == 0 || !boot_expr_attach(ast, stream, error, node, target)) return 0;
+        return node;
+      }
+    }
+  }
+  u32 hint_kind = boot_stmt_hint_kind(stream);
+  if (hint_kind != 0) {
+    bool seen_unroll = false;
+    bool seen_vectorize = false;
+    usize wrapper = 0;
+    while (hint_kind != 0) {
+      usize hint_first = stream->cursor;
+      boot_stream_advance(stream);
+      usize name_at = stream->cursor;
+      bool vector = hint_kind >= 3;
+      if ((vector && seen_vectorize) || (!vector && seen_unroll)) {
+        boot_expr_fail(stream, error, BOOT_STMT_HINT_CONFLICT, 0);
+        return 0;
+      }
+      if (vector) seen_vectorize = true;
+      else seen_unroll = true;
+      boot_stream_advance(stream);
+      usize amount = 0;
+      if (hint_kind == 1 || hint_kind == 3) {
+        if (!boot_expr_expect(stream, error, BOOT_TOK_LPAREN)) return 0;
+        u64 count = 0;
+        if (!boot_type_extent_value(stream, &count) || count < 2 || (!vector && count > 1024) || (vector && (count > 64 || (count & (count - 1)) != 0))) {
+          boot_expr_fail(stream, error, BOOT_STMT_HINT_COUNT, BOOT_TOK_INT);
+          return 0;
+        }
+        usize literal = stream->cursor;
+        boot_stream_advance(stream);
+        amount = boot_expr_node(ast, stream, error, BOOT_AST_LITERAL, literal, literal);
+        if (amount == 0 || !boot_expr_expect(stream, error, BOOT_TOK_RPAREN)) return 0;
+      }
+      usize hint = boot_expr_node(ast, stream, error, BOOT_AST_LOOP_HINT, hint_first, name_at);
+      if (hint == 0 || (amount != 0 && !boot_expr_attach(ast, stream, error, hint, amount))) return 0;
+      if (wrapper == 0) wrapper = boot_expr_node(ast, stream, error, BOOT_AST_HINTED_LOOP, first, first);
+      if (wrapper == 0 || !boot_ast_extend(ast, wrapper, stream->cursor) || !boot_expr_attach(ast, stream, error, wrapper, hint)) return 0;
+      hint_kind = boot_stmt_hint_kind(stream);
+    }
+    u32 target = boot_stream_peek(stream, 0)->kind;
+    if (target != BOOT_TOK_FOR && target != BOOT_TOK_WHILE && !boot_stmt_do_start(stream)) {
+      boot_expr_fail(stream, error, BOOT_STMT_HINT_TARGET, 0);
+      return 0;
+    }
+    // At most two unique hints precede this loop. The body consumes its
+    // usual depth budget; attributes do not create a new control-flow scope.
+    usize loop = boot_stmt_inner(ast, stream, error, depth, loops, switches);
+    if (loop == 0 || !boot_ast_extend(ast, wrapper, stream->cursor) || !boot_expr_attach(ast, stream, error, wrapper, loop)) return 0;
+    return wrapper;
+  }
+  if (kind == BOOT_TOK_SWITCH) {
+    boot_stream_advance(stream);
+    if (!boot_expr_expect(stream, error, BOOT_TOK_LPAREN)) return 0;
+    usize selector = boot_expr_climb(ast, stream, error, 1, 0);
+    if (selector == 0 || !boot_expr_expect(stream, error, BOOT_TOK_RPAREN) || !boot_expr_expect(stream, error, BOOT_TOK_LBRACE)) return 0;
+    usize node = boot_expr_node(ast, stream, error, BOOT_AST_SWITCH, first, first);
+    if (node == 0 || !boot_expr_attach(ast, stream, error, node, selector)) return 0;
+    bool seen_default = false;
+    while (boot_stream_peek(stream, 0)->kind != BOOT_TOK_RBRACE) {
+      usize arm = boot_switch_arm_header(ast, stream, error, &seen_default, 0);
+      if (arm == 0) return 0;
+      usize colon = stream->cursor - 1;
+      usize body = boot_expr_node(ast, stream, error, BOOT_AST_SWITCH_BODY, colon, colon);
+      if (body == 0) return 0;
+      u32 next = boot_stream_peek(stream, 0)->kind;
+      while (next != BOOT_TOK_CASE && next != BOOT_TOK_DEFAULT && next != BOOT_TOK_RBRACE) {
+        if (next == BOOT_TOK_EOF) {
+          boot_expr_fail(stream, error, BOOT_EXPR_EXPECTED, BOOT_TOK_RBRACE);
+          return 0;
+        }
+        usize child = 0;
+        if (boot_stmt_fallthrough_start(stream)) {
+          usize at = stream->cursor;
+          boot_stream_advance(stream);
+          boot_stream_advance(stream);
+          next = boot_stream_peek(stream, 0)->kind;
+          if (next != BOOT_TOK_CASE && next != BOOT_TOK_DEFAULT) {
+            boot_expr_fail(stream, error, BOOT_STMT_FALLTHROUGH, 0);
+            return 0;
+          }
+          child = boot_expr_node(ast, stream, error, BOOT_AST_FALLTHROUGH, at, at);
+        } else child = boot_stmt_inner(ast, stream, error, depth + 1, loops, switches + 1);
+        if (child == 0 || !boot_ast_extend(ast, body, stream->cursor) || !boot_expr_attach(ast, stream, error, body, child)) return 0;
+        next = boot_stream_peek(stream, 0)->kind;
+      }
+      if (!boot_ast_extend(ast, arm, stream->cursor) || !boot_expr_attach(ast, stream, error, arm, body) || !boot_ast_extend(ast, node, stream->cursor) || !boot_expr_attach(ast, stream, error, node, arm)) return 0;
+    }
+    boot_stream_advance(stream);
+    if (!boot_ast_extend(ast, node, stream->cursor)) return 0;
+    return node;
+  }
+  if (boot_stmt_fallthrough_start(stream)) {
+    boot_expr_fail(stream, error, BOOT_STMT_FALLTHROUGH, 0);
+    return 0;
+  }
+  if (kind == BOOT_TOK_LBRACE) {
+    boot_stream_advance(stream);
+    usize block = boot_expr_node(ast, stream, error, BOOT_AST_BLOCK, first, first);
+    if (block == 0) return 0;
+    while (boot_stream_peek(stream, 0)->kind != BOOT_TOK_RBRACE) {
+      if (boot_stream_peek(stream, 0)->kind == BOOT_TOK_EOF) {
+        boot_expr_fail(stream, error, BOOT_EXPR_EXPECTED, BOOT_TOK_RBRACE);
+        return 0;
+      }
+      usize child = boot_stmt_inner(ast, stream, error, depth + 1, loops, switches);
+      if (child == 0 || !boot_ast_extend(ast, block, stream->cursor) || !boot_expr_attach(ast, stream, error, block, child)) return 0;
+    }
+    boot_stream_advance(stream);
+    if (!boot_ast_extend(ast, block, stream->cursor)) return 0;
+    return block;
+  }
+  if (kind == BOOT_TOK_RETURN) {
+    boot_stream_advance(stream);
+    usize value = 0;
+    if (boot_stream_peek(stream, 0)->kind != BOOT_TOK_SEMI) {
+      value = boot_init_inner(ast, stream, error, 0);
+      if (value == 0) return 0;
+    }
+    if (!boot_expr_expect(stream, error, BOOT_TOK_SEMI)) return 0;
+    usize node = boot_expr_node(ast, stream, error, BOOT_AST_RETURN, first, first);
+    if (node == 0 || (value != 0 && !boot_expr_attach(ast, stream, error, node, value))) return 0;
+    return node;
+  }
+  if (kind == BOOT_TOK_IF || kind == BOOT_TOK_WHILE) {
+    boot_stream_advance(stream);
+    if (!boot_expr_expect(stream, error, BOOT_TOK_LPAREN)) return 0;
+    usize condition = boot_expr_climb(ast, stream, error, 1, 0);
+    if (condition == 0 || !boot_expr_expect(stream, error, BOOT_TOK_RPAREN)) return 0;
+    usize body_loops = loops;
+    u32 node_kind = BOOT_AST_IF;
+    if (kind == BOOT_TOK_WHILE) {
+      body_loops++;
+      node_kind = BOOT_AST_WHILE;
+    }
+    usize body = boot_stmt_inner(ast, stream, error, depth + 1, body_loops, switches);
+    if (body == 0) return 0;
+    usize otherwise = 0;
+    if (kind == BOOT_TOK_IF && boot_stream_match(stream, BOOT_TOK_ELSE)) {
+      otherwise = boot_stmt_inner(ast, stream, error, depth + 1, loops, switches);
+      if (otherwise == 0) return 0;
+    }
+    usize node = boot_expr_node(ast, stream, error, node_kind, first, first);
+    if (node == 0 || !boot_expr_attach(ast, stream, error, node, condition) || !boot_expr_attach(ast, stream, error, node, body)) return 0;
+    if (otherwise != 0 && !boot_expr_attach(ast, stream, error, node, otherwise)) return 0;
+    return node;
+  }
+  if (kind == BOOT_TOK_FOR) {
+    boot_stream_advance(stream);
+    if (!boot_expr_expect(stream, error, BOOT_TOK_LPAREN)) return 0;
+    if (boot_stmt_range_start(stream)) {
+      usize binding_first = stream->cursor;
+      bool pointer = boot_stream_match(stream, BOOT_TOK_STAR);
+      usize name_at = stream->cursor;
+      if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+      usize binding_anchor = name_at;
+      if (pointer) binding_anchor = binding_first;
+      usize binding = boot_expr_node(ast, stream, error, BOOT_AST_ITER_VALUE, binding_first, binding_anchor);
+      if (binding == 0) return 0;
+      usize name = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, name_at, name_at);
+      if (name == 0 || !boot_expr_attach(ast, stream, error, binding, name)) return 0;
+      usize index = 0;
+      if (boot_stream_match(stream, BOOT_TOK_COMMA)) {
+        usize index_at = stream->cursor;
+        if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+        index = boot_expr_node(ast, stream, error, BOOT_AST_ITER_INDEX, index_at, index_at);
+        if (index == 0) return 0;
+      }
+      if (!boot_expr_expect(stream, error, BOOT_TOK_COLON)) return 0;
+      usize source = boot_stmt_range_source(ast, stream, error);
+      if (source == 0 || !boot_expr_expect(stream, error, BOOT_TOK_RPAREN)) return 0;
+      usize body = boot_stmt_inner(ast, stream, error, depth + 1, loops + 1, switches);
+      if (body == 0) return 0;
+      usize node = boot_expr_node(ast, stream, error, BOOT_AST_ARRAY_FOR, first, first);
+      if (node == 0 || !boot_expr_attach(ast, stream, error, node, binding)) return 0;
+      if (index != 0 && !boot_expr_attach(ast, stream, error, node, index)) return 0;
+      if (!boot_expr_attach(ast, stream, error, node, source) || !boot_expr_attach(ast, stream, error, node, body)) return 0;
+      return node;
+    }
+    usize start = stream->cursor;
+    usize value = 0;
+    if (!boot_stream_match(stream, BOOT_TOK_SEMI)) {
+      u32 init_kind = boot_stream_peek(stream, 0)->kind;
+      if (!boot_decl_start(stream) && !boot_storage_start(stream) && init_kind != BOOT_TOK_IDENT && init_kind != BOOT_TOK_LPAREN && init_kind != BOOT_TOK_STAR) {
+        boot_expr_fail(stream, error, BOOT_STMT_FOR_CLAUSE, 0);
+        return 0;
+      }
+      value = boot_stmt_inner(ast, stream, error, depth + 1, loops, switches);
+      if (value == 0) return 0;
+      if (!boot_stmt_for_init_allowed(ast, value)) {
+        boot_expr_fail(stream, error, BOOT_STMT_FOR_CLAUSE, 0);
+        return 0;
+      }
+    }
+    usize initializer = boot_stmt_for_clause(ast, stream, error, BOOT_AST_FOR_INIT, start, value);
+    if (initializer == 0) return 0;
+    start = stream->cursor;
+    value = 0;
+    if (!boot_stream_match(stream, BOOT_TOK_SEMI)) {
+      value = boot_expr_climb(ast, stream, error, 1, 0);
+      if (value == 0 || !boot_expr_expect(stream, error, BOOT_TOK_SEMI)) return 0;
+    }
+    usize condition = boot_stmt_for_clause(ast, stream, error, BOOT_AST_FOR_CONDITION, start, value);
+    if (condition == 0) return 0;
+    start = stream->cursor;
+    value = 0;
+    if (boot_stream_peek(stream, 0)->kind != BOOT_TOK_RPAREN) {
+      if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+      usize left = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, start, start);
+      if (left == 0) return 0;
+      u32 op = boot_stream_peek(stream, 0)->kind;
+      if (!boot_stmt_assignment(op) && !boot_stmt_update(op)) {
+        boot_expr_fail(stream, error, BOOT_STMT_FOR_CLAUSE, 0);
+        return 0;
+      }
+      value = boot_stmt_assign_tail(ast, stream, error, left, start, false);
+      if (value == 0) return 0;
+    }
+    if (!boot_expr_expect(stream, error, BOOT_TOK_RPAREN)) return 0;
+    usize increment = boot_stmt_for_clause(ast, stream, error, BOOT_AST_FOR_UPDATE, start, value);
+    if (increment == 0) return 0;
+    usize body = boot_stmt_inner(ast, stream, error, depth + 1, loops + 1, switches);
+    if (body == 0) return 0;
+    usize node = boot_expr_node(ast, stream, error, BOOT_AST_FOR, first, first);
+    if (node == 0 || !boot_expr_attach(ast, stream, error, node, initializer) || !boot_expr_attach(ast, stream, error, node, condition) || !boot_expr_attach(ast, stream, error, node, increment) || !boot_expr_attach(ast, stream, error, node, body)) return 0;
+    return node;
+  }
+  if (boot_stmt_do_start(stream)) {
+    boot_stream_advance(stream);
+    usize body = boot_stmt_inner(ast, stream, error, depth + 1, loops + 1, switches);
+    if (body == 0 || !boot_expr_expect(stream, error, BOOT_TOK_WHILE) || !boot_expr_expect(stream, error, BOOT_TOK_LPAREN)) return 0;
+    usize condition = boot_expr_climb(ast, stream, error, 1, 0);
+    if (condition == 0 || !boot_expr_expect(stream, error, BOOT_TOK_RPAREN) || !boot_expr_expect(stream, error, BOOT_TOK_SEMI)) return 0;
+    usize node = boot_expr_node(ast, stream, error, BOOT_AST_DO_WHILE, first, first);
+    if (node == 0 || !boot_expr_attach(ast, stream, error, node, body) || !boot_expr_attach(ast, stream, error, node, condition)) return 0;
+    return node;
+  }
+  if (kind == BOOT_TOK_BREAK || kind == BOOT_TOK_CONTINUE) {
+    if (loops == 0 && (kind == BOOT_TOK_CONTINUE || switches == 0)) {
+      boot_expr_fail(stream, error, BOOT_STMT_LOOP, 0);
+      return 0;
+    }
+    boot_stream_advance(stream);
+    if (!boot_expr_expect(stream, error, BOOT_TOK_SEMI)) return 0;
+    u32 node_kind = BOOT_AST_BREAK;
+    if (kind == BOOT_TOK_CONTINUE) node_kind = BOOT_AST_CONTINUE;
+    return boot_expr_node(ast, stream, error, node_kind, first, first);
+  }
+  if (boot_view_start(stream)) return boot_view_decl(ast, stream, error);
+  u32 layout = boot_layout_start(stream);
+  if (layout != 0) return boot_layout_inner(ast, stream, error, layout);
+  if (boot_decl_start(stream)) return boot_decl_inner(ast, stream, error);
+  // Stage 0 ordinary expression statements are calls, not arbitrary values.
+  if (kind != BOOT_TOK_IDENT && kind != BOOT_TOK_STAR && kind != BOOT_TOK_LPAREN) {
+    boot_expr_fail(stream, error, BOOT_STMT_FORM, 0);
+    return 0;
+  }
+  usize left = boot_expr_climb(ast, stream, error, 1, 0);
+  if (left == 0) return 0;
+  u32 op = boot_stream_peek(stream, 0)->kind;
+  if (boot_stmt_assignment(op) || boot_stmt_update(op)) {
+    return boot_stmt_assign_tail(ast, stream, error, left, first, true);
+  }
+  if (kind != BOOT_TOK_IDENT || boot_ast_get(ast, left)->kind != BOOT_AST_CALL) {
+    boot_expr_fail(stream, error, BOOT_STMT_FORM, 0);
+    return 0;
+  }
+  if (!boot_expr_expect(stream, error, BOOT_TOK_SEMI)) return 0;
+  usize node = boot_expr_node(ast, stream, error, BOOT_AST_EXPR_STMT, first, first);
+  if (node == 0 || !boot_expr_attach(ast, stream, error, node, left)) return 0;
+  return node;
+}
+
+// Parse one complete statement, including its terminator. Existing nodes are
+// never linked to new nodes. Failure preserves the original error location.
+usize boot_stmt_parse(BootAst* ast, BootTokenStream* stream, BootExprError* error) {
+  error->status = BOOT_EXPR_OK;
+  error->expected = 0;
+  error->actual = 0;
+  error->offset = 0;
+  error->line = 0;
+  error->column = 0;
+  if (ast->nodes == null || stream->buffer == null || ast->buffer != stream->buffer || stream->cursor >= stream->buffer->count) {
+    error->status = BOOT_EXPR_BAD_STATE;
+    return 0;
+  }
+  usize mark = stream->cursor;
+  usize count = ast->count;
+  usize id = boot_stmt_inner(ast, stream, error, 0, 0, 0);
+  if (id == 0) {
+    boot_expr_fail(stream, error, BOOT_EXPR_BAD_STATE, 0);
+    stream->cursor = mark;
+    ast->count = count;
+  }
+  return id;
+}

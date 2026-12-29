@@ -1,6 +1,6 @@
-struct node alias node { i32 value; node* next; }
-union payload alias payload { u32 bits; f32 real; }
-struct holder alias holder { node* head; payload* data; }
+struct node alias node { i32 value; node* next; };
+union payload alias payload { u32 bits; f32 real; };
+struct holder alias holder { node* head; payload* data; };
 i64 main() {
   node a = {42,null}; payload b = {1065353216}; holder h = {null,null};
   atomic_store(&h.head, &a, memory_order.RELEASE);

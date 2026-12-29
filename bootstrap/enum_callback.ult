@@ -1,0 +1,218 @@
+include "record.ult";
+
+const i32 BOOT_ENUM_BASE = 24;
+const i32 BOOT_ENUM_EMPTY = 25;
+const i32 BOOT_ENUM_DUPLICATE = 26;
+const i32 BOOT_ENUM_VALUE = 27;
+const i32 BOOT_CALLBACK_TYPE = 28;
+const i32 BOOT_CALLBACK_ATTRIBUTE = 29;
+
+bool boot_callback_start(BootTokenStream* stream) {
+  u8[8] spelling = {99,97,108,108,98,97,99,107};
+  BootToken* token = boot_stream_peek(stream, 0);
+  return token->kind == BOOT_TOK_IDENT && boot_token_text_equal(stream->buffer, token, spelling, 8);
+}
+
+// Decimal magnitude, including UINT64_MAX. Unlike an array bound, zero is valid.
+bool boot_enum_magnitude(BootTokenStream* stream, u64* out) {
+  BootToken* token = boot_stream_peek(stream, 0);
+  if (token->kind != BOOT_TOK_INT || token->length == 0) return false;
+  u64 value = 0;
+  for (usize i = 0; i < token->length; i++) {
+    u8 c = stream->buffer->source[token->start + i];
+    if (c < 48 || c > 57) return false;
+    u64 digit = (u64)(c - 48);
+    if (value > (~((u64)0) - digit) / 10) return false;
+    value = value * 10 + digit;
+  }
+  *out = value;
+  return true;
+}
+
+u32 boot_enum_width(u32 kind) {
+  if (kind == BOOT_TOK_I8 || kind == BOOT_TOK_U8) return 8;
+  if (kind == BOOT_TOK_I16 || kind == BOOT_TOK_U16) return 16;
+  if (kind == BOOT_TOK_I32 || kind == BOOT_TOK_U32) return 32;
+  if (kind == BOOT_TOK_I64 || kind == BOOT_TOK_U64) return 64;
+  if (kind == BOOT_TOK_ISIZE || kind == BOOT_TOK_USIZE) return (u32)size(usize) * 8;
+  return 0;
+}
+
+bool boot_enum_member_duplicate(BootAst* ast, usize enumeration, BootToken* name) {
+  usize child = boot_ast_get(ast, enumeration)->first_child;
+  while (child != 0) {
+    BootAstNode* node = boot_ast_get(ast, child);
+    if (node->kind == BOOT_AST_ENUM_MEMBER) {
+      BootToken* prior = ast->buffer->tokens + node->anchor;
+      if (boot_token_text_equal(ast->buffer, prior, ast->buffer->source + name->start, name->length)) return true;
+    }
+    child = node->next_sibling;
+  }
+  return false;
+}
+
+// Enum children: name, underlying type, then ordered member nodes. Member
+// anchors are names; explicit values are literal or unary-minus children.
+// Known scalar bounds are checked here; alias resolution and materializing
+// member values in a symbol table are separate semantic work.
+usize boot_enum_inner(BootAst* ast, BootTokenStream* stream, BootExprError* error) {
+  usize first = stream->cursor;
+  boot_stream_advance(stream);
+  usize name = stream->cursor;
+  if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+  usize ident = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, name, name);
+  if (ident == 0 || !boot_expr_expect(stream, error, BOOT_TOK_COLON)) return 0;
+  u32 base = boot_stream_peek(stream, 0)->kind;
+  u32 width = boot_enum_width(base);
+  if (width == 0 && base != BOOT_TOK_IDENT) {
+    boot_expr_fail(stream, error, BOOT_ENUM_BASE, 0);
+    return 0;
+  }
+  usize anchor = stream->cursor;
+  boot_stream_advance(stream);
+  usize type_id = boot_expr_node(ast, stream, error, BOOT_AST_TYPE, anchor, anchor);
+  if (type_id == 0 || !boot_expr_expect(stream, error, BOOT_TOK_LBRACE)) return 0;
+  usize enumeration = boot_expr_node(ast, stream, error, BOOT_AST_ENUM_DEF, first, name);
+  if (enumeration == 0 || !boot_expr_attach(ast, stream, error, enumeration, ident) || !boot_expr_attach(ast, stream, error, enumeration, type_id)) return 0;
+  if (boot_stream_peek(stream, 0)->kind == BOOT_TOK_RBRACE) {
+    boot_expr_fail(stream, error, BOOT_ENUM_EMPTY, 0);
+    return 0;
+  }
+  bool signed_type = (base >= BOOT_TOK_I32 && base <= BOOT_TOK_I16) || base == BOOT_TOK_ISIZE;
+  u64 bit_mask = ~((u64)0);
+  if (width != 0 && width < 64) bit_mask = ((u64)1 << width) - 1;
+  u64 maximum = bit_mask;
+  if (signed_type) maximum = bit_mask >> 1;
+  u64 previous = 0;
+  bool have_previous = false;
+  while (true) {
+    usize member_start = stream->cursor;
+    BootToken* token = boot_stream_peek(stream, 0);
+    if (token->kind == BOOT_TOK_IDENT && boot_enum_member_duplicate(ast, enumeration, token)) {
+      boot_expr_fail(stream, error, BOOT_ENUM_DUPLICATE, 0);
+      return 0;
+    }
+    if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+    usize member = boot_expr_node(ast, stream, error, BOOT_AST_ENUM_MEMBER, member_start, member_start);
+    if (member == 0) return 0;
+    if (boot_stream_match(stream, BOOT_TOK_EQUAL)) {
+      usize sign = stream->cursor;
+      bool negative = boot_stream_match(stream, BOOT_TOK_MINUS);
+      usize literal_start = stream->cursor;
+      u64 magnitude = 0;
+      if (!boot_enum_magnitude(stream, &magnitude) || (negative && magnitude > 9223372036854775808) || (width != 0 && ((!negative && magnitude > maximum) || (negative && magnitude != 0 && (!signed_type || magnitude > maximum + 1))))) {
+        boot_expr_fail(stream, error, BOOT_ENUM_VALUE, BOOT_TOK_INT);
+        return 0;
+      }
+      boot_stream_advance(stream);
+      usize value = boot_expr_node(ast, stream, error, BOOT_AST_LITERAL, literal_start, literal_start);
+      if (value == 0) return 0;
+      if (negative) {
+        usize unary = boot_expr_node(ast, stream, error, BOOT_AST_UNARY, sign, sign);
+        if (unary == 0 || !boot_expr_attach(ast, stream, error, unary, value)) return 0;
+        value = unary;
+      }
+      if (!boot_parse_child(ast, stream, error, member, value)) return 0;
+      previous = magnitude;
+      if (negative && magnitude != 0 && width != 0) previous = bit_mask - magnitude + 1;
+    } else if (have_previous && width != 0) {
+      if (previous == maximum) {
+        boot_expr_fail(stream, error, BOOT_ENUM_VALUE, 0);
+        return 0;
+      }
+      if (previous == bit_mask) previous = 0;
+      else previous++;
+    }
+    have_previous = true;
+    if (!boot_parse_child(ast, stream, error, enumeration, member)) return 0;
+    if (!boot_stream_match(stream, BOOT_TOK_COMMA) || boot_stream_peek(stream, 0)->kind == BOOT_TOK_RBRACE) break;
+  }
+  if (!boot_expr_expect(stream, error, BOOT_TOK_RBRACE)) return 0;
+  boot_stream_match(stream, BOOT_TOK_SEMI);
+  if (!boot_ast_extend(ast, enumeration, stream->cursor)) return 0;
+  return enumeration;
+}
+
+// Stage 0 callback signatures accept raw pointers and a limited set of
+// scalar ABI types. Named types are unresolved until semantic analysis.
+bool boot_callback_type_valid(BootAst* ast, usize id, bool parameter) {
+  BootAstNode* node = boot_ast_get(ast, id);
+  if (node->kind == BOOT_AST_TYPE_POINTER) {
+    while (node->kind == BOOT_AST_TYPE_POINTER) node = boot_ast_get(ast, node->first_child);
+    return node->kind == BOOT_AST_TYPE || node->kind == BOOT_AST_TYPE_SIMD || node->kind == BOOT_AST_TYPE_MASK;
+  }
+  if (node->kind != BOOT_AST_TYPE) return false;
+  u32 kind = ast->buffer->tokens[node->anchor].kind;
+  if (kind == BOOT_TOK_IDENT || kind == BOOT_TOK_I32 || kind == BOOT_TOK_U32 || kind == BOOT_TOK_I64 || kind == BOOT_TOK_U64 || kind == BOOT_TOK_USIZE || kind == BOOT_TOK_ISIZE || kind == BOOT_TOK_R32 || kind == BOOT_TOK_R64) return true;
+  if (parameter) return kind == BOOT_TOK_STR;
+  return kind == BOOT_TOK_VOID;
+}
+
+usize boot_callback_parameters(BootAst* ast, BootTokenStream* stream, BootExprError* error) {
+  usize first = stream->cursor;
+  if (!boot_expr_expect(stream, error, BOOT_TOK_LPAREN)) return 0;
+  usize params = boot_expr_node(ast, stream, error, BOOT_AST_PARAMETERS, first, first);
+  if (params == 0) return 0;
+  if (boot_stream_peek(stream, 0)->kind != BOOT_TOK_RPAREN) {
+    while (true) {
+      usize start = stream->cursor;
+      usize type_id = boot_type_inner(ast, stream, error, true);
+      if (type_id == 0) return 0;
+      if (!boot_callback_type_valid(ast, type_id, true)) {
+        boot_expr_fail(stream, error, BOOT_CALLBACK_TYPE, 0);
+        return 0;
+      }
+      usize name = boot_ast_no_token();
+      usize ident = 0;
+      if (boot_stream_peek(stream, 0)->kind == BOOT_TOK_IDENT) {
+        name = stream->cursor;
+        boot_stream_advance(stream);
+        ident = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, name, name);
+        if (ident == 0) return 0;
+      }
+      usize param = boot_expr_node(ast, stream, error, BOOT_AST_PARAMETER, start, name);
+      if (param == 0 || !boot_expr_attach(ast, stream, error, param, type_id)) return 0;
+      if (ident != 0 && !boot_expr_attach(ast, stream, error, param, ident)) return 0;
+      if (!boot_parse_child(ast, stream, error, params, param)) return 0;
+      if (!boot_stream_match(stream, BOOT_TOK_COMMA)) break;
+    }
+  }
+  if (!boot_expr_expect(stream, error, BOOT_TOK_RPAREN) || !boot_ast_extend(ast, params, stream->cursor)) return 0;
+  return params;
+}
+
+// Callback children: return type, name, parameter list, optional attribute.
+// Unnamed parameter nodes have no anchor and only a type child.
+usize boot_callback_inner(BootAst* ast, BootTokenStream* stream, BootExprError* error) {
+  usize first = stream->cursor;
+  boot_stream_advance(stream);
+  usize type_id = boot_type_inner(ast, stream, error, false);
+  if (type_id == 0) return 0;
+  if (!boot_callback_type_valid(ast, type_id, false)) {
+    boot_expr_fail(stream, error, BOOT_CALLBACK_TYPE, 0);
+    return 0;
+  }
+  usize name = stream->cursor;
+  if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+  usize ident = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, name, name);
+  usize callback_id = boot_expr_node(ast, stream, error, BOOT_AST_CALLBACK_DEF, first, name);
+  if (ident == 0 || callback_id == 0 || !boot_expr_attach(ast, stream, error, callback_id, type_id) || !boot_expr_attach(ast, stream, error, callback_id, ident)) return 0;
+  usize params = boot_callback_parameters(ast, stream, error);
+  if (!boot_parse_child(ast, stream, error, callback_id, params)) return 0;
+  if (boot_stream_peek(stream, 0)->kind == BOOT_TOK_AT) {
+    usize attr_start = stream->cursor;
+    boot_stream_advance(stream);
+    u8[9] spelling = {110,111,100,105,115,99,97,114,100};
+    BootToken* token = boot_stream_peek(stream, 0);
+    BootAstNode* node = boot_ast_get(ast, type_id);
+    if ((node->kind == BOOT_AST_TYPE && ast->buffer->tokens[node->anchor].kind == BOOT_TOK_VOID) || token->kind != BOOT_TOK_IDENT || !boot_token_text_equal(stream->buffer, token, spelling, 9)) {
+      boot_expr_fail(stream, error, BOOT_CALLBACK_ATTRIBUTE, 0);
+      return 0;
+    }
+    boot_stream_advance(stream);
+    usize attr = boot_expr_node(ast, stream, error, BOOT_AST_ATTRIBUTE, attr_start, attr_start);
+    if (!boot_parse_child(ast, stream, error, callback_id, attr)) return 0;
+  }
+  if (!boot_expr_expect(stream, error, BOOT_TOK_SEMI) || !boot_ast_extend(ast, callback_id, stream->cursor)) return 0;
+  return callback_id;
+}

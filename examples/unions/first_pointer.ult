@@ -1,4 +1,4 @@
-union data alias data { i32* ptr; usize bits; u8[16] bytes; }
+union data alias data { i32* ptr; usize bits; u8[16] bytes; };
 global i32 target = 42;
 global data g = {&target};
 i64 main() { print(g.ptr[0]); print(g.bits == (usize)&target);

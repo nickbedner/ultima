@@ -1,0 +1,28 @@
+include "types.hult";
+i32 work(Grid g, Grid* gp, Word w, i32* p, void* raw, i32 n, i32[4] borrow, i32[] unsized) {
+  i32[4] arr = 0;
+  Cell[2] cells = uninitialized;
+  i32 v0 = g.cell.value;
+  u16 v1 = g.cell.flags[3];
+  i32 v2 = gp->cell.value;
+  i32 v3 = gp->matrix[1][2];
+  i32 v4 = g.matrix[0][1];
+  i32 v5 = p[2];
+  i32 v6 = p[-1];
+  i32 v7 = arr[n];
+  i32 v8 = borrow[2];
+  i32 v9 = unsized[100];
+  u32 v10 = w.unsigned_value;
+  i32 v11 = g.next->value;
+  i32 v12 = (*gp).cell.value;
+  i32* v13 = &g.cell.value;
+  i32* v14 = &gp->matrix[1][2];
+  i32* v15 = &arr[0];
+  i32[4]* v16 = &arr;
+  i32[3]* v17 = &g.matrix[1];
+  i32* v18 = &unsized[0];
+  i32 v19 = cells[1].value;
+  u16 v20 = g.cell.flags[n] + 1;
+  return n;
+}
+i64 main() { return 0; }

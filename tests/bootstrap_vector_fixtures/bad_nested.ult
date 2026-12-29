@@ -1,0 +1,2 @@
+alias simd f32[4] Vector;
+alias simd Vector[4] Bad;

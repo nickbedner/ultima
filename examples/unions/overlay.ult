@@ -1,4 +1,4 @@
-union value alias value { u32 integer; f32 real; u8[4] bytes; }
+union value alias value { u32 integer; f32 real; u8[4] bytes; };
 global value v = {1065353216};
 i64 main() {
   print(v.real);

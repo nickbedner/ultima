@@ -1,0 +1,2 @@
+const N = 2305843009213693952;
+alias u8[N] Buffer;

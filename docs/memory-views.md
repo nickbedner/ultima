@@ -119,7 +119,7 @@ struct Particle alias Particle {
   vec3 position;
   vec3 velocity;
   f32 lifetime;
-}
+};
 view soa Particle[] particles;
 align(32) u8[4096] backing = 0;
 if (!layout_bind(&particles, backing, size(backing), 64)) return 1;
@@ -484,11 +484,11 @@ growth policies and backing allocation.
 ## Embedded views
 
 ```ult
-struct Body alias Body { vec3 position; vec3 velocity; }
+struct Body alias Body { vec3 position; vec3 velocity; };
 struct System alias System {
   view aosoa_components(8) Body[] bodies;
   usize active_count;
-}
+};
 view aosoa_components(8) Body[] empty;
 System system = {empty, 0};
 // memory, bytes and slots are supplied by the programmer.

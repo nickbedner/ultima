@@ -33,7 +33,7 @@ Callback values can be stored in variables, arrays, struct fields, and global or
 ```c
 struct dispatch alias dispatch {
   binary_op calculate;
-}
+};
 
 global dispatch api = {add};
 

@@ -1,0 +1,2 @@
+union U alias U { i32 a; f32 b; };
+struct H alias H { view U[] value; };

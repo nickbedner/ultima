@@ -9,7 +9,7 @@ case = sys.argv[2]
 
 
 def structure(name, fields, extras=''):
-    return f'struct {name} alias {name} {{ u32 ' + ', '.join(fields) + '; ' + extras + ' }\n'
+    return f'struct {name} alias {name} {{ u32 ' + ', '.join(fields) + '; ' + extras + ' };\n'
 
 
 def collision_names(count, mask):
@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory(prefix='ultima-member-symbols-') as directory:
 
     if case == 'fields':
         fields = [f'field{i}' for i in range(64)]
-        text = structure('Wide', fields) + 'struct Outer alias Outer { Wide a; Wide b; }\n'
+        text = structure('Wide', fields) + 'struct Outer alias Outer { Wide a; Wide b; };\n'
         values = ','.join(map(str, range(64)))
         text += f'''u32 calc() {{ Wide a = {{{values}}}; Wide b = a;
           a.field63 = a.field0 + a.field31; b.field0 = a.field63; return b.field0 + b.field63; }}
@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory(prefix='ultima-member-symbols-') as directory:
     elif case == 'methods':
         text = 'callback u32 op(u32); u32 plus(u32 x) { return x+1; }\n'
         for i in range(10):
-            text += f'struct T{i} alias T{i} {{ u32 value; op fn; u32 get() @expression {{ value + {i}; }} void set(u32 x) {{ value = x; }} }}\n'
+            text += f'struct T{i} alias T{i} {{ u32 value; op fn; u32 get() @expression {{ value + {i}; }} void set(u32 x) {{ value = x; }} }};\n'
         text += 'i64 main() { T0 a = {2,plus}; T9 b = {10,plus}; b.set(30); print(a.get()); print(b.get()); print(b.fn(41)); return 0; }'
         invoke(text, expected='2\n39\n42')
     elif case == 'constants':
@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory(prefix='ultima-member-symbols-') as directory:
     elif case == 'prefix':
         fields = [f'field{i}' for i in range(12)]
         header = structure('T', fields, ' '.join(f'const C{i} = {{' + ','.join([str(i)]*12) + '};' for i in range(12)) + ' ' + ' '.join(f'u32 method{i}() @expression {{ field11 + {i}; }}' for i in range(10)))
-        header += 'enum E : u16 { ' + ','.join(f'M{i}' for i in range(20)) + ' }\n'
+        header += 'enum E : u16 { ' + ','.join(f'M{i}' for i in range(20)) + ' };\n'
         (work / 'types.hult').write_text(header, encoding='utf-8')
         (work / 'cache').mkdir()
         text = '''include "types.hult";
@@ -92,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix='ultima-member-symbols-') as directory:
             invoke(text, expected='42\n11\n51', flags=('--header-cache', str(work/'cache')))
     elif case == 'union':
         fields = [f'field{i}' for i in range(12)]
-        text = 'union U alias U { u32 ' + ','.join(fields) + '; }\n'
+        text = 'union U alias U { u32 ' + ','.join(fields) + '; };\n'
         text += 'i64 main() { U u = {7}; u.field11 = 42; print(u.field0); print(u.field11); print(offset(U,field11)); return 0; }'
         invoke(text, expected='42\n42\n0')
     elif case == 'unknowns':

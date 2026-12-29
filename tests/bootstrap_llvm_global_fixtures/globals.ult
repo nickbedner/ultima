@@ -1,0 +1,22 @@
+const BASE = 3;
+const i32 NEGATIVE = -7;
+const bool ENABLED = true;
+struct Packet alias Packet {
+  i32 tag;
+  align(16) i32[2] values;
+};
+global i32 counter = BASE;
+global bool active = ENABLED;
+global align(32) i32[4] buffer = 0;
+global i32[3] filled = BASE;
+global Packet packet = {BASE,{4,5}};
+global i32* selected = null;
+i32 read_constant() { return NEGATIVE; }
+i32 update_counter() { counter += BASE; return counter; }
+i32 update_array() { buffer[1] = filled[0]; return buffer[1]; }
+i32 update_packet() { packet.values[1] += packet.tag; return packet.values[1]; }
+i32 use_pointer() { selected = &counter; *selected = 17; return *selected; }
+bool read_flag() { return active; }
+i32 shadow_global() { i32 counter = 8; return counter; }
+
+i64 main() { return 0; }

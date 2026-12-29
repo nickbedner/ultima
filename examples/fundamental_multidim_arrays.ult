@@ -1,7 +1,7 @@
 include "../lib/vector_aliases.hult";
 
-struct Cell alias Cell { i32 value; }
-struct Grid alias Grid { i32[2][3] values; vec3[2][2] points; Cell[2][2] cells; }
+struct Cell alias Cell { i32 value; };
+struct Grid alias Grid { i32[2][3] values; vec3[2][2] points; Cell[2][2] cells; };
 void update(i32[3] row) { row[2] += 10; }
 bool verify_grid() {
   i32[2][3] a = {{1,2,3},{4,5,6}};

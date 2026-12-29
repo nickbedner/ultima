@@ -4,7 +4,7 @@ struct Particle alias Particle {
   vec3 position;
   f32 lifetime;
   bool active;
-}
+};
 
 internal i32 next(i32* counter) {
   *counter = *counter + 1;

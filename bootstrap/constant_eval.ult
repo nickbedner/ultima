@@ -1,0 +1,199 @@
+include "expression_types.ult";
+
+include "constant_scalar.ult";
+
+bool boot_const_text(BootAst* ast, usize anchor, u8* text, usize length) {
+  if (anchor >= ast->buffer->count) return false;
+  return boot_token_text_equal(ast->buffer, ast->buffer->tokens + anchor, text, length);
+}
+
+bool boot_const_query(BootTypes* types, BootAst* ast, BootExprAccess* access, usize id, BootConstant* out, BootExprTypeError* error) {
+  BootAstNode* n = boot_ast_get(ast, id);
+  usize target = boot_query_type(types, ast, access, n->first_child, error);
+  if (target == 0) return false;
+  BootSemanticType* t = boot_sem_type_get(types, target);
+  if (t == null) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_STATE, id);
+  u32 kind = t->key.kind;
+  usize bool_id = boot_sem_primitive(types, BOOT_TOK_BOOL);
+  usize size_id = boot_sem_primitive(types, BOOT_TOK_USIZE);
+  BootConstant result = {{bool_id,BOOT_VALUE_TYPED,0,false},0};
+  if (n->kind == BOOT_AST_LAYOUT_QUERY || n->kind == BOOT_AST_OFFSET) {
+    // Stage 0's layout and field offset results are typed u64 on both targets.
+    result.value.type_id = boot_sem_primitive(types, BOOT_TOK_U64);
+    if (n->kind == BOOT_AST_OFFSET) {
+      if (!boot_query_offset_bits(types,ast,access,id,target,&result.bits,error)) return false;
+    } else if (!boot_query_layout_bits(types,ast,access,id,target,&result.bits,error)) return false;
+  } else {
+    u8[9] same_text = {115,97,109,101,95,116,121,112,101};
+    u8[10] integer_text = {105,115,95,105,110,116,101,103,101,114};
+    u8[8] float_text = {105,115,95,102,108,111,97,116};
+    u8[7] bool_text = {105,115,95,98,111,111,108};
+    u8[7] simd_text = {105,115,95,115,105,109,100};
+    u8[7] mask_text = {105,115,95,109,97,115,107};
+    u8[10] pointer_text = {105,115,95,112,111,105,110,116,101,114};
+    u8[8] array_text = {105,115,95,97,114,114,97,121};
+    u8[9] struct_text = {105,115,95,115,116,114,117,99,116};
+    u8[8] union_text = {105,115,95,117,110,105,111,110};
+    u8[7] enum_text = {105,115,95,101,110,117,109};
+    u8[11] distinct_text = {105,115,95,100,105,115,116,105,110,99,116};
+    u8[10] lane_text = {108,97,110,101,95,99,111,117,110,116};
+    u8[11] field_text = {102,105,101,108,100,95,99,111,117,110,116};
+    bool truth = false;
+    if (boot_const_text(ast, n->anchor, same_text, 9)) {
+      usize other = boot_query_type(types, ast, access, n->last_child, error);
+      if (other == 0) return false;
+      truth = target == other;
+    } else if (boot_const_text(ast, n->anchor, integer_text, 10)) truth = boot_sem_integer_bits(types, target) != 0;
+    else if (boot_const_text(ast, n->anchor, float_text, 8)) truth = boot_expr_float_type(types, target);
+    else if (boot_const_text(ast, n->anchor, bool_text, 7)) truth = target == bool_id;
+    else if (boot_const_text(ast, n->anchor, simd_text, 7)) truth = kind == BOOT_SEM_SIMD;
+    else if (boot_const_text(ast, n->anchor, mask_text, 7)) truth = kind == BOOT_SEM_MASK;
+    else if (boot_const_text(ast, n->anchor, pointer_text, 10)) truth = kind == BOOT_SEM_POINTER;
+    else if (boot_const_text(ast, n->anchor, array_text, 8)) truth = kind == BOOT_SEM_ARRAY;
+    else if (boot_const_text(ast, n->anchor, struct_text, 9)) truth = kind == BOOT_SEM_STRUCT;
+    else if (boot_const_text(ast, n->anchor, union_text, 8)) truth = kind == BOOT_SEM_UNION;
+    else if (boot_const_text(ast, n->anchor, enum_text, 7)) truth = kind == BOOT_SEM_ENUM;
+    else if (boot_const_text(ast, n->anchor, distinct_text, 11)) truth = kind == BOOT_SEM_DISTINCT;
+    else if (boot_const_text(ast, n->anchor, lane_text, 10)) {
+      if (kind != BOOT_SEM_SIMD && kind != BOOT_SEM_MASK) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_INVALID, id);
+      result.value.type_id = size_id;
+      result.bits = (u64)t->key.extent;
+    } else if (boot_const_text(ast, n->anchor, field_text, 11)) {
+      if (kind != BOOT_SEM_STRUCT && kind != BOOT_SEM_UNION) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_INVALID, id);
+      BootPhysicalType* layout = boot_phys_get(access->layouts, target);
+      if (layout == null || layout->state != 2) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_DEFERRED, id);
+      result.value.type_id = size_id;
+      result.bits = (u64)layout->field_count;
+    } else return boot_expr_type_fail(error, BOOT_EXPR_TYPE_DEFERRED, id);
+    if (result.value.type_id == bool_id && truth) result.bits = 1;
+  }
+  *out = result;
+  return true;
+}
+
+// The execute flag permits type validation of skipped boolean operands
+// without evaluating arithmetic traps in those operands. Unsupported syntax
+// still reports DEFERRED, even on a skipped path.
+bool boot_const_visit(BootTypes* types, BootAst* ast, BootBindings* bindings, BootExprAccess* access, usize id, usize depth, bool execute, BootConstant* out, BootExprTypeError* error) {
+  if (depth >= 128) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_DEPTH, id);
+  BootAstNode* n = boot_ast_get(ast, id);
+  if (n == null || n->anchor >= ast->buffer->count) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_STATE, id);
+  u32 token = ast->buffer->tokens[n->anchor].kind;
+  usize bool_id = boot_sem_primitive(types, BOOT_TOK_BOOL);
+  BootConstant result = {{0,BOOT_VALUE_TYPED,0,false},0};
+  if (n->kind == BOOT_AST_LAYOUT_QUERY || n->kind == BOOT_AST_TYPE_QUERY || n->kind == BOOT_AST_OFFSET) {
+    if (bindings != null) {
+      // offset has an explicit type operand; type predicates remain deferred
+      // in local constant expressions. Only size/alignment may name a value.
+      if (n->kind != BOOT_AST_LAYOUT_QUERY && n->kind != BOOT_AST_OFFSET) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_DEFERRED, id);
+      if (n->kind == BOOT_AST_LAYOUT_QUERY) {
+        usize operand = n->first_child;
+        BootAstNode* syntax = boot_ast_get(ast, operand);
+        if (syntax == null || operand > bindings->node_count) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_STATE, id);
+        if (syntax->kind == BOOT_AST_IDENT && bindings->refs[operand - 1].kind != 0) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_DEFERRED, operand);
+      }
+    }
+    return boot_const_query(types, ast, access, id, out, error);
+  }
+  if (n->kind == BOOT_AST_GROUP) return boot_const_visit(types, ast, bindings, access, n->first_child, depth + 1, execute, out, error);
+  if (n->kind == BOOT_AST_IDENT) {
+    usize symbol = 0;
+    if (bindings != null) {
+      if (id > bindings->node_count) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_STATE, id);
+      BootBindingRef ref = bindings->refs[id - 1];
+      if (ref.kind == BOOT_BIND_LOCAL) {
+        BootSymbol* local = boot_symbol_get(&bindings->locals, ref.id);
+        if (local == null) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_STATE, id);
+        if (local->kind != BOOT_LOCAL_CONST) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_INVALID, id);
+        BootLocalType info = bindings->info[ref.id - 1];
+        if (info.constant_type == 0) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_DEFERRED, id);
+        result.value.type_id = info.constant_type;
+        result.bits = info.constant_bits;
+        *out = result;
+        return true;
+      }
+      if (ref.kind != BOOT_BIND_GLOBAL) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_DEFERRED, id);
+      symbol = ref.id;
+    } else {
+      if (access == null || access->declarations == null || access->globals == null) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_DEFERRED, id);
+      BootName name = uninitialized;
+      if (!boot_name_token(ast->buffer, n->anchor, &name)) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_STATE, id);
+      symbol = boot_symbol_lookup(&access->declarations->table, name, BOOT_NAME_VALUE, false);
+    }
+    if (access == null || access->globals == null) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_DEFERRED, id);
+    BootGlobalValue* entry = boot_global_get(access, symbol);
+    if (entry == null || !entry->constant) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_INVALID, id);
+    if (entry->state != BOOT_GLOBAL_READY) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_DEFERRED, id);
+    result.value.type_id = entry->type_id;
+    result.bits = entry->bits;
+  } else if (n->kind == BOOT_AST_LITERAL) {
+    return boot_const_literal(types, ast, id, out, error);
+  } else if (n->kind == BOOT_AST_CAST || n->kind == BOOT_AST_BITCAST) {
+    usize target = boot_query_type(types, ast, access, n->first_child, error);
+    if (target == 0) return false;
+    BootConstant operand = uninitialized;
+    if (!boot_const_visit(types, ast, bindings, access, n->last_child, depth + 1, execute, &operand, error)) return false;
+    i32 status = boot_expr_cast_status(types, operand.value, target, n->kind == BOOT_AST_BITCAST);
+    if (status != BOOT_EXPR_TYPE_OK) return boot_expr_type_fail(error, status, id);
+    u32 width = boot_sem_integer_bits(types, target);
+    if (width == 0 || boot_sem_integer_bits(types, operand.value.type_id) == 0) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_DEFERRED, id);
+    result.value.type_id = target;
+    result.bits = boot_const_convert(types, operand, width);
+  } else if (n->kind == BOOT_AST_UNARY || n->kind == BOOT_AST_BINARY) {
+    if (n->kind == BOOT_AST_UNARY && token != BOOT_TOK_AT && token != BOOT_TOK_MINUS && token != BOOT_TOK_BANG && token != BOOT_TOK_TILDE) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_DEFERRED, id);
+    BootConstant a = uninitialized;
+    if (!boot_const_visit(types, ast, bindings, access, n->first_child, depth + 1, execute, &a, error)) return false;
+    if (n->kind == BOOT_AST_UNARY) {
+      return boot_const_unary(types, token, a, id, out, error);
+    } else {
+      bool logical = token == BOOT_TOK_AND_AND || token == BOOT_TOK_OR_OR;
+      bool skip = logical && a.value.type_id == bool_id && ((token == BOOT_TOK_AND_AND && a.bits == 0) || (token == BOOT_TOK_OR_OR && a.bits != 0));
+      BootConstant b = uninitialized;
+      if (!boot_const_visit(types, ast, bindings, access, n->last_child, depth + 1, execute && !skip, &b, error)) return false;
+      return boot_const_binary(types, token, a, b, id, n->last_child, execute, out, error);
+    }
+  } else return boot_expr_type_fail(error, BOOT_EXPR_TYPE_DEFERRED, id);
+  *out = result;
+  return true;
+}
+
+// Transactional scalar evaluator. With function bindings, identifiers use
+// their lexical binding IDs, never a fresh global name lookup.
+// Output is written only on success. Failed queries restore interned keys.
+bool boot_const_evaluate_bound(BootTypes* types, BootAst* ast, BootBindings* bindings, BootExprAccess* access, usize id, BootConstant* out, BootExprTypeError* error) {
+  if (error == null) return false;
+  BootExprTypeError clean = {0,0};
+  *error = clean;
+  if (types == null || types->entries == null || ast == null || ast->buffer == null || out == null) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_STATE, id);
+  if (bindings != null && (bindings->refs == null || bindings->info == null || bindings->node_count != ast->count)) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_STATE, id);
+  usize mark = types->count;
+  BootConstant result = uninitialized;
+  if (!boot_const_visit(types, ast, bindings, access, id, 0, true, &result, error)) {
+    boot_expr_type_rewind(types, mark);
+    return false;
+  }
+  *out = result;
+  return true;
+}
+
+// Storage alignment is a compile-time integer, not a type conversion.
+// Publish the requested alignment only after checking the entire expression.
+bool boot_const_storage_align(BootTypes* types, BootAst* ast, BootBindings* bindings, BootExprAccess* access, usize id, usize* out, BootExprTypeError* error) {
+  usize mark = types->count;
+  BootConstant value = uninitialized;
+  if (!boot_const_evaluate_bound(types, ast, bindings, access, id, &value, error)) return false;
+  i32 status = BOOT_EXPR_TYPE_OK;
+  if (boot_sem_integer_bits(types, value.value.type_id) == 0) status = BOOT_EXPR_TYPE_INVALID;
+  else if (boot_const_negative(types, value) || value.bits == 0 || value.bits > (u64)536870912 || (value.bits & (value.bits - 1)) != 0) status = BOOT_EXPR_TYPE_RANGE;
+  if (status != BOOT_EXPR_TYPE_OK) {
+    boot_expr_type_rewind(types, mark);
+    return boot_expr_type_fail(error, status, id);
+  }
+  *out = (usize)value.bits;
+  return true;
+}
+
+// Preserve the file-scope API and its namespace semantics.
+bool boot_const_evaluate(BootTypes* types, BootAst* ast, BootExprAccess* access, usize id, BootConstant* out, BootExprTypeError* error) {
+  return boot_const_evaluate_bound(types, ast, null, access, id, out, error);
+}

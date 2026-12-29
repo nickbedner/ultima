@@ -1,4 +1,4 @@
-struct config alias config { f32 number; bool enabled; }
+struct config alias config { f32 number; bool enabled; };
 f32 twice(f32 x) @expression { x * 2.0; }
 bool yes(i32 x) @expression { x > 0; }
 global config settings = {@comptime (twice(1.5)), @comptime (yes(3))};

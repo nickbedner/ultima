@@ -1,0 +1,1 @@
+i32 work() { u16[17] data = 0; return missing; }

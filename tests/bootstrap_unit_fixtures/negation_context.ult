@@ -1,0 +1,23 @@
+i8 narrow_sum() {
+  return -(1 + 2);
+}
+i8 narrow_nested() {
+  return -((1 + 2) * 3);
+}
+i64 wide_negate(i32 value) {
+  return -value;
+}
+i64 wide_sum(i32 value) {
+  return -(value + 1);
+}
+i8 minimum() {
+  return -128;
+}
+i64 main() {
+  print((i32)narrow_sum());
+  print((i32)narrow_nested());
+  print(wide_negate(-2147483648));
+  print(wide_sum(2147483647));
+  print((i32)minimum());
+  return 0;
+}

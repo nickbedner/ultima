@@ -1,4 +1,4 @@
-struct config alias config { i32 n; bool enabled; }
+struct config alias config { i32 n; bool enabled; };
 global i32 count = @comptime (6 * 7);
 global i64 negative = @comptime (-7);
 global u64 bit_mask = @comptime ((u64)1 << 63);

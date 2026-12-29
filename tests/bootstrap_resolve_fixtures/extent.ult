@@ -1,0 +1,2 @@
+const N = size(u32);
+alias u32[N] Buffer;

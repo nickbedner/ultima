@@ -1,5 +1,5 @@
 const i32 N = 42;
-struct Pair alias Pair { i32 x; bool flag; const ZERO = {0, false}; }
+struct Pair alias Pair { i32 x; bool flag; const ZERO = {0, false}; };
 const ENABLED = true;
 global Pair pair = {N, ENABLED};
 global i32[3] values = N;

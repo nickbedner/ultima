@@ -1,0 +1,1 @@
+void work() { align(1 << 30) i32 value = 0; }

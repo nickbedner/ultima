@@ -1,0 +1,78 @@
+i32 helper(i32 value) { return value; }
+i32 not_yet(i32 value) { return (value / 2) + helper(value) + (i32)(f32)value; }
+i32 division_rollback(i32 value) { return value / 2 + helper(value) + (i32)(f32)value; }
+i64 main() { return 0; }
+i32 unsupported_storage(i32 value) {
+  i32 local = value;
+  persist i32 counter = 0;
+  return local + counter;
+}
+i32 unsupported_update(i32 value) {
+  i32 local = value;
+  local /= 2;
+  return helper(local) + (i32)(f32)local;
+}
+i32 unsupported_uninit(i32 value) {
+  i32 local = uninitialized;
+  local = value;
+  return local;
+}
+
+bool short_and_rollback(bool a, bool b, i32 value) { return (a && b) || helper((i32)(f32)value) > 0; }
+bool short_or_rollback(bool a, bool b, i32 value) { return (a || b) && helper((i32)(f32)value) > 0; }
+i32 dynamic_shift_rollback(i32 a, u32 b) { i32 value = a << b; return value + helper(1) + (i32)(f32)a; }
+
+// Failure after several cross-block references, including a branch local
+// used in a nested block. A second attempt must start from no blocks.
+i32 branch_rollback(bool flag, i32 value) {
+  if (flag) {
+    i32 local = value + 2;
+    if (local > 3) value += local;
+    else value -= local;
+  } else value += 1;
+  return helper(value) + (i32)(f32)value;
+}
+i32 branch_rollback_else(bool flag, i32 value) {
+  if (flag) return value;
+  else { value += 1; return helper(value) + (i32)(f32)value; }
+}
+
+i32 loop_rollback(i32 n) {
+  while (n > 0) {
+    i32 local = n;
+    n--;
+    if (n == 2) continue;
+    if (n == 1) break;
+    n += helper(local) + (i32)(f32)local;
+  }
+  return n;
+}
+i32 loop_rollback_step(i32 n) {
+  for (i32 i = 0; i < n; i += helper(n) + (i32)(f32)n) {
+    if (i == 2) break;
+  }
+  return n;
+}
+
+// Roll back after pointer loads, stores and arithmetic when a later
+// floating-point conversion cannot be lowered.
+i32 pointer_rollback(i32 n) {
+  i32* p = &n;
+  *p += 1;
+  p += 1;
+  return n + (i32)(f32)n;
+}
+
+// Fail after creating a bounds declaration and a cyclic fill graph.
+i32 array_rollback(i32 index) { i32[4] data = 1; return data[index] + (i32)(f32)index; }
+
+i32 array_copy_rollback(i32 index) { i32[4] a = 1; i32[4] b = a; return b[index] + (i32)(f32)index; }
+
+// Fail after emitting checked borrowed access and a scalar conversion.
+i32 borrow_rollback(i32[2] data, i32 index) { data[index] += 1; return data[index] + (i32)(f32)index; }
+
+struct Rollback79 alias Rollback79 { i32 x; i32 y; };
+i32 record_rollback(i32 n) { Rollback79 p = {n,2}; Rollback79 q = p; q.x += q.y; return q.x + (i32)(f32)n; }
+
+// Both literal storage and newly registered print declarations must roll back.
+i32 print_rollback(i32 n) { print("temporary"); print(n); print(true); print('\n'); return (i32)(f32)n; }

@@ -1,0 +1,2 @@
+const u32 BYTES = size(u32);
+i64 main() { return 0; }

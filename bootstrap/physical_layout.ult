@@ -1,0 +1,358 @@
+include "resolve_types.ult";
+
+const i32 BOOT_PHYS_OK = 0;
+const i32 BOOT_PHYS_STATE = 1;
+const i32 BOOT_PHYS_SPACE = 2;
+const i32 BOOT_PHYS_OVERFLOW = 3;
+const i32 BOOT_PHYS_CYCLE = 4;
+const i32 BOOT_PHYS_DEPTH = 5;
+const i32 BOOT_PHYS_TYPE = 6;
+const i32 BOOT_PHYS_RESOLVE = 7;
+
+// Storage sizes and offsets are target values, bounded by host usize as well.
+// Zero alignment denotes a non-object type (void).
+struct BootPhysicalType alias BootPhysicalType {
+  usize bytes;
+  usize align_bytes;
+  usize first_field;
+  usize last_field;
+  usize field_count;
+  u8 state;
+};
+
+struct BootPhysicalField alias BootPhysicalField {
+  usize owner;
+  usize type_id;
+  usize file;
+  usize node;
+  usize offset_bytes;
+  usize align_bytes;
+  usize next;
+};
+
+struct BootPhysicalLayouts alias BootPhysicalLayouts {
+  BootPhysicalType* entries;
+  BootPhysicalField* fields;
+  usize type_count;
+  usize field_count;
+  usize field_capacity;
+};
+
+struct BootPhysicalError alias BootPhysicalError {
+  i32 status;
+  usize type_id;
+  usize file;
+  usize node;
+  BootResolveError resolution;
+};
+
+struct BootPhysicalWalk alias BootPhysicalWalk {
+  BootFiles* graph;
+  BootDeclarations* declarations;
+  BootTypeResolution* resolved;
+  BootPhysicalLayouts* layouts;
+  BootPhysicalError* error;
+  usize limit;
+  usize wide_align;
+};
+
+bool boot_phys_fail(BootPhysicalWalk* walk, i32 status, usize id, usize file, usize node) {
+  if (walk->error->status == BOOT_PHYS_OK) {
+    walk->error->status = status;
+    walk->error->type_id = id;
+    walk->error->file = file;
+    walk->error->node = node;
+  }
+  return false;
+}
+
+// All inputs are bounded; avoid the overflow-prone (n + a - 1) formula.
+bool boot_phys_round(usize bytes, usize align_bytes, usize limit, usize* out) {
+  if (out == null || align_bytes == 0 || (align_bytes & (align_bytes - 1)) != 0 || bytes > limit) return false;
+  usize pad = (align_bytes - bytes % align_bytes) % align_bytes;
+  if (pad > limit - bytes) return false;
+  *out = bytes + pad;
+  return true;
+}
+
+usize boot_phys_requested(BootFile* file, usize node) {
+  BootAstNode* attr = boot_ast_get(&file->ast, node);
+  if (attr == null || attr->kind != BOOT_AST_ALIGNMENT) return 0;
+  BootAstNode* value = boot_ast_get(&file->ast, attr->first_child);
+  if (value == null || value->kind != BOOT_AST_LITERAL || file->tokens.tokens[value->anchor].kind != BOOT_TOK_INT) return 0;
+  BootTokenStream stream = {&file->tokens,value->anchor};
+  u64 amount = 0;
+  if (!boot_type_extent_value(&stream, &amount) || amount > 4096 || (amount & (amount - 1)) != 0) return 0;
+  return (usize)amount;
+}
+
+// Nominal enum/typedef keys carry their declaration origin, not their base.
+// Transparent aliases can have underlying == type_id; skip those bindings.
+usize boot_phys_underlying(BootTypeResolution* resolved, usize id) {
+  for (usize i = 0; i < resolved->count; i++) {
+    BootTypeBinding* binding = resolved->bindings + i;
+    if (binding->type_id == id && binding->underlying != 0 && binding->underlying != id) return binding->underlying;
+  }
+  return 0;
+}
+
+bool boot_phys_add_field(BootPhysicalWalk* walk, usize owner, usize id, usize file, usize node, usize offset_bytes, usize align_bytes) {
+  BootPhysicalLayouts* layouts = walk->layouts;
+  if (layouts->field_count == layouts->field_capacity) return boot_phys_fail(walk, BOOT_PHYS_SPACE, owner, file, node);
+  BootPhysicalType* record = layouts->entries + (owner - 1);
+  BootPhysicalField field = {owner,id,file,node,offset_bytes,align_bytes,0};
+  layouts->fields[layouts->field_count] = field;
+  layouts->field_count++;
+  usize index = layouts->field_count;
+  if (record->last_field != 0) layouts->fields[record->last_field - 1].next = index;
+  else record->first_field = index;
+  record->last_field = index;
+  record->field_count++;
+  return true;
+}
+
+// Validate split backing record eligibility without visiting its physical
+// layout: descriptors do not own the element and cannot create size cycles.
+// The recursive component form alone permits nested value structs.
+bool boot_phys_split_record(BootPhysicalWalk* walk, usize owner, usize element, bool recursive, usize depth) {
+  BootSemanticType* entry = boot_sem_type_get(&walk->resolved->types, element);
+  if (entry == null || entry->key.kind != BOOT_SEM_STRUCT) return boot_phys_fail(walk, BOOT_PHYS_TYPE, owner, 0, 0);
+  BootTypeKey key = entry->key;
+  if (depth >= 64) return boot_phys_fail(walk, BOOT_PHYS_DEPTH, owner, key.file, key.node);
+  if (key.file == 0 || key.file > walk->graph->file_count) return boot_phys_fail(walk, BOOT_PHYS_STATE, owner, key.file, key.node);
+  BootFile* file = walk->graph->files + (key.file - 1);
+  BootAstNode* def = boot_ast_get(&file->ast, key.node);
+  if (def == null) return boot_phys_fail(walk, BOOT_PHYS_STATE, owner, key.file, key.node);
+  BootAstNode* parent = boot_ast_get(&file->ast, def->parent);
+  if (parent != null && parent->kind == BOOT_AST_DECL_PREFIX) return boot_phys_fail(walk, BOOT_PHYS_TYPE, owner, key.file, key.node);
+  usize group = def->first_child;
+  bool found = false;
+  while (group != 0) {
+    BootAstNode* member = boot_ast_get(&file->ast, group);
+    if (member->kind == BOOT_AST_FIELD_GROUP) {
+      found = true;
+      usize syntax = member->first_child;
+      BootAstNode* item = boot_ast_get(&file->ast, syntax);
+      if (item->kind == BOOT_AST_ATTRIBUTE) {
+        syntax = item->next_sibling;
+        item = boot_ast_get(&file->ast, syntax);
+      }
+      if (item->kind == BOOT_AST_ALIGNMENT) return boot_phys_fail(walk, BOOT_PHYS_TYPE, owner, key.file, syntax);
+      usize field_type = boot_resolve_type_node(walk->graph, walk->declarations, walk->resolved, key.file, syntax, &walk->error->resolution);
+      if (field_type == 0) return boot_phys_fail(walk, BOOT_PHYS_RESOLVE, owner, key.file, syntax);
+      BootSemanticType* split_field = boot_sem_type_get(&walk->resolved->types, field_type);
+      if (recursive && split_field->key.kind == BOOT_SEM_SIMD && (split_field->key.extent < 2 || split_field->key.extent > 4)) return boot_phys_fail(walk, BOOT_PHYS_TYPE, owner, key.file, syntax);
+      if (!boot_sem_view_leaf(&walk->resolved->types, field_type)) {
+        BootSemanticType* field = boot_sem_type_get(&walk->resolved->types, field_type);
+        if (!recursive || field->key.kind != BOOT_SEM_STRUCT) return boot_phys_fail(walk, BOOT_PHYS_TYPE, owner, key.file, syntax);
+        if (!boot_phys_split_record(walk, owner, field_type, true, depth + 1)) return false;
+      }
+    }
+    group = member->next_sibling;
+  }
+  if (!found) return boot_phys_fail(walk, BOOT_PHYS_TYPE, owner, key.file, key.node);
+  return true;
+}
+
+bool boot_phys_visit(BootPhysicalWalk* walk, usize id, usize depth);
+
+bool boot_phys_record(BootPhysicalWalk* walk, usize id, BootTypeKey key, usize depth) {
+  if (key.file == 0 || key.file > walk->graph->file_count) return boot_phys_fail(walk, BOOT_PHYS_STATE, id, key.file, key.node);
+  BootFile* file = walk->graph->files + (key.file - 1);
+  BootAstNode* def = boot_ast_get(&file->ast, key.node);
+  if (def == null) return boot_phys_fail(walk, BOOT_PHYS_STATE, id, key.file, key.node);
+  bool union_record = key.kind == BOOT_SEM_UNION;
+  usize bytes = 0;
+  usize align_bytes = 1;
+  BootAstNode* parent = boot_ast_get(&file->ast, def->parent);
+  if (parent != null && parent->kind == BOOT_AST_DECL_PREFIX) {
+    align_bytes = boot_phys_requested(file, parent->first_child);
+    if (align_bytes == 0 || union_record) return boot_phys_fail(walk, BOOT_PHYS_TYPE, id, key.file, key.node);
+  }
+  usize group = def->first_child;
+  while (group != 0) {
+    BootAstNode* member = boot_ast_get(&file->ast, group);
+    if (member->kind == BOOT_AST_FIELD_GROUP) {
+      usize syntax = member->first_child;
+      usize requested = 1;
+      BootAstNode* item = boot_ast_get(&file->ast, syntax);
+      if (item->kind == BOOT_AST_ATTRIBUTE) {
+        syntax = item->next_sibling;
+        item = boot_ast_get(&file->ast, syntax);
+      }
+      if (item->kind == BOOT_AST_ALIGNMENT) {
+        requested = boot_phys_requested(file, syntax);
+        if (requested == 0 || union_record) return boot_phys_fail(walk, BOOT_PHYS_TYPE, id, key.file, syntax);
+        syntax = item->next_sibling;
+        item = boot_ast_get(&file->ast, syntax);
+      }
+      usize field_type = boot_resolve_type_node(walk->graph, walk->declarations, walk->resolved, key.file, syntax, &walk->error->resolution);
+      if (field_type == 0) return boot_phys_fail(walk, BOOT_PHYS_RESOLVE, id, key.file, syntax);
+      if (!boot_phys_visit(walk, field_type, depth + 1)) return false;
+      BootPhysicalType* layout = walk->layouts->entries + (field_type - 1);
+      if (layout->align_bytes == 0) return boot_phys_fail(walk, BOOT_PHYS_TYPE, id, key.file, syntax);
+      usize field_align = layout->align_bytes;
+      if (requested > field_align) field_align = requested;
+      if (field_align > align_bytes) align_bytes = field_align;
+      usize name = item->next_sibling;
+      while (name != 0) {
+        BootAstNode* ident = boot_ast_get(&file->ast, name);
+        if (ident->kind != BOOT_AST_IDENT) return boot_phys_fail(walk, BOOT_PHYS_STATE, id, key.file, name);
+        usize offset_bytes = 0;
+        if (union_record) {
+          if (layout->bytes > bytes) bytes = layout->bytes;
+        } else {
+          if (!boot_phys_round(bytes, field_align, walk->limit, &offset_bytes) || layout->bytes > walk->limit - offset_bytes) return boot_phys_fail(walk, BOOT_PHYS_OVERFLOW, id, key.file, name);
+          bytes = offset_bytes + layout->bytes;
+        }
+        if (!boot_phys_add_field(walk, id, field_type, key.file, name, offset_bytes, field_align)) return false;
+        name = ident->next_sibling;
+      }
+    }
+    group = member->next_sibling;
+  }
+  BootPhysicalType* result = walk->layouts->entries + (id - 1);
+  if (result->field_count == 0) return boot_phys_fail(walk, BOOT_PHYS_TYPE, id, key.file, key.node);
+  if (!boot_phys_round(bytes, align_bytes, walk->limit, &result->bytes)) return boot_phys_fail(walk, BOOT_PHYS_OVERFLOW, id, key.file, key.node);
+  result->align_bytes = align_bytes;
+  return true;
+}
+
+bool boot_phys_visit(BootPhysicalWalk* walk, usize id, usize depth) {
+  BootTypes* types = &walk->resolved->types;
+  BootSemanticType* entry = boot_sem_type_get(types, id);
+  if (entry == null) return boot_phys_fail(walk, BOOT_PHYS_STATE, id, 0, 0);
+  BootTypeKey key = entry->key;
+  BootPhysicalType* result = walk->layouts->entries + (id - 1);
+  if (result->state == 2) return true;
+  if (result->state == 1) return boot_phys_fail(walk, BOOT_PHYS_CYCLE, id, key.file, key.node);
+  if (depth >= BOOT_RESOLVE_MAX_DEPTH) return boot_phys_fail(walk, BOOT_PHYS_DEPTH, id, key.file, key.node);
+  result->state = 1;
+  usize pointer_bytes = (usize)(types->pointer_bits / 8);
+  if (key.kind == BOOT_SEM_POINTER || key.kind == BOOT_SEM_CALLBACK || (key.kind == BOOT_SEM_SCALAR && key.scalar == BOOT_TOK_STR)) {
+    result->bytes = pointer_bytes;
+    result->align_bytes = pointer_bytes;
+  } else if (key.kind == BOOT_SEM_SCALAR) {
+    u32 bits = boot_sem_integer_bits(types, id);
+    if (key.scalar == BOOT_TOK_BOOL || key.scalar == BOOT_TOK_CHAR) bits = 8;
+    if (key.scalar == BOOT_TOK_R32) bits = 32;
+    if (key.scalar == BOOT_TOK_R64) bits = 64;
+    if (key.scalar == BOOT_TOK_USIZE || key.scalar == BOOT_TOK_ISIZE) bits = types->pointer_bits;
+    if (bits == 0 && key.scalar != BOOT_TOK_VOID) return boot_phys_fail(walk, BOOT_PHYS_TYPE, id, 0, 0);
+    result->bytes = (usize)(bits / 8);
+    result->align_bytes = result->bytes;
+    if (bits == 64) result->align_bytes = walk->wide_align;
+  } else if (boot_sem_view_kind(key.kind)) {
+    if (!boot_sem_valid_view(types, key.kind, key.element, key.extent)) return boot_phys_fail(walk, BOOT_PHYS_TYPE, id, 0, 0);
+    // Stage 0 stores {data, length} or {data, length, extent}. All three
+    // slots are pointer-sized. No backing storage is part of the descriptor.
+    usize slots = 2;
+    if (key.kind != BOOT_SEM_VIEW) {
+      slots = 3;
+      if (!boot_phys_split_record(walk, id, key.element, key.kind == BOOT_SEM_VIEW_COMPONENTS, 0)) return false;
+    }
+    result->bytes = pointer_bytes * slots;
+    result->align_bytes = pointer_bytes;
+  } else if (key.kind == BOOT_SEM_SIMD || key.kind == BOOT_SEM_MASK) {
+    // Model LLVM's default natural vector alignment. Non-power-of-two
+    // vector widths round up to the next power of two for allocation size.
+    if (!boot_sem_valid_lanes(key.extent)) return boot_phys_fail(walk, BOOT_PHYS_TYPE, id, 0, 0);
+    usize lane_bytes = 1;
+    if (key.kind == BOOT_SEM_SIMD) {
+      if (!boot_sem_valid_simd(types, key.element, key.extent)) return boot_phys_fail(walk, BOOT_PHYS_TYPE, id, 0, 0);
+      lane_bytes = (usize)(boot_sem_numeric_bits(types, key.element) / 8);
+    }
+    usize raw_bytes = key.extent * lane_bytes;
+    usize align_bytes = 1;
+    while (align_bytes < raw_bytes) align_bytes *= 2;
+    result->bytes = align_bytes;
+    result->align_bytes = align_bytes;
+  } else if (key.kind == BOOT_SEM_ARRAY || key.kind == BOOT_SEM_DISTINCT || key.kind == BOOT_SEM_ENUM) {
+    usize base = key.element;
+    if (key.kind != BOOT_SEM_ARRAY) base = boot_phys_underlying(walk->resolved, id);
+    if (base == 0) return boot_phys_fail(walk, BOOT_PHYS_TYPE, id, key.file, key.node);
+    if (!boot_phys_visit(walk, base, depth + 1)) return false;
+    BootPhysicalType* underlying = walk->layouts->entries + (base - 1);
+    if (underlying->align_bytes == 0 || underlying->bytes == 0) return boot_phys_fail(walk, BOOT_PHYS_TYPE, id, key.file, key.node);
+    result->bytes = underlying->bytes;
+    result->align_bytes = underlying->align_bytes;
+    if (key.kind == BOOT_SEM_ARRAY) {
+      if (key.extent > walk->limit / result->bytes) return boot_phys_fail(walk, BOOT_PHYS_OVERFLOW, id, key.file, key.node);
+      result->bytes *= key.extent;
+    }
+  } else if (key.kind == BOOT_SEM_STRUCT || key.kind == BOOT_SEM_UNION) {
+    if (!boot_phys_record(walk, id, key, depth)) return false;
+  } else return boot_phys_fail(walk, BOOT_PHYS_TYPE, id, key.file, key.node);
+  result->state = 2;
+  return true;
+}
+
+// The caller selects the target's 64-bit scalar ABI alignment (4 or 8).
+// Pointer alignment is assumed equal to pointer size; explicit aggregate
+// alignment support must be confirmed by the eventual LLVM target backend.
+// Build over the existing type index; field resolution may intern new keys.
+// On failure both the arena and the type hash chains return to their marks.
+bool boot_phys_build(BootArena* arena, BootFiles* graph, BootDeclarations* declarations, BootTypeResolution* resolved, usize field_capacity, usize wide_align, BootPhysicalLayouts* out, BootPhysicalError* error) {
+  if (error == null) return false;
+  BootPhysicalError clean = {0,0,0,0,{0,0,0,0}};
+  *error = clean;
+  if (arena == null || graph == null || declarations == null || resolved == null || out == null || out->entries != null || out->fields != null || resolved->types.entries == null || resolved->bindings == null || resolved->count != declarations->table.symbol_count || graph->deferred != 0 || declarations->deferred != 0 || (wide_align != 4 && wide_align != 8) || (resolved->types.pointer_bits != 32 && resolved->types.pointer_bits != 64)) {
+    error->status = BOOT_PHYS_STATE;
+    return false;
+  }
+  usize limit = ~((usize)0);
+  usize capacity = resolved->types.capacity;
+  if (capacity == 0 || field_capacity == 0 || capacity > limit / (usize)size(BootPhysicalType) || field_capacity > limit / (usize)size(BootPhysicalField)) {
+    error->status = BOOT_PHYS_SPACE;
+    return false;
+  }
+  usize mark = boot_arena_mark(arena);
+  usize type_mark = resolved->types.count;
+  BootPhysicalType* entries = (BootPhysicalType*)boot_arena_push(arena, capacity * (usize)size(BootPhysicalType), (usize)alignment(BootPhysicalType));
+  BootPhysicalField* fields = (BootPhysicalField*)boot_arena_push(arena, field_capacity * (usize)size(BootPhysicalField), (usize)alignment(BootPhysicalField));
+  if (entries == null || fields == null) {
+    boot_arena_rewind(arena, mark);
+    error->status = BOOT_PHYS_SPACE;
+    return false;
+  }
+  BootPhysicalType empty = {0,0,0,0,0,0};
+  for (usize i = 0; i < capacity; i++) entries[i] = empty;
+  BootPhysicalLayouts layouts = {entries,fields,0,0,field_capacity};
+  if (resolved->types.pointer_bits == 32 && (u64)limit > 4294967295) limit = (usize)4294967295;
+  BootPhysicalWalk walk = {graph,declarations,resolved,&layouts,error,limit,wide_align};
+  // The count can grow when a field's pointer/array syntax is resolved.
+  for (usize i = 0; i < resolved->types.count; i++) {
+    if (!boot_phys_visit(&walk, i + 1, 0)) {
+      BootTypes* types = &resolved->types;
+      while (types->count > type_mark) {
+        BootSemanticType* last = types->entries + (types->count - 1);
+        usize bucket = (usize)(boot_type_key_hash(last->key) % (u64)types->bucket_count);
+        types->buckets[bucket] = last->next;
+        types->count--;
+      }
+      boot_arena_rewind(arena, mark);
+      return false;
+    }
+  }
+  layouts.type_count = resolved->types.count;
+  *out = layouts;
+  return true;
+}
+
+BootPhysicalType* boot_phys_get(BootPhysicalLayouts* layouts, usize id) {
+  if (layouts == null || layouts->entries == null || id == 0 || id > layouts->type_count) return null;
+  return layouts->entries + (id - 1);
+}
+
+// Fields are linked in source order even if nested layout discovery inserts
+// another record's fields between them. Zero means no field at this ordinal.
+BootPhysicalField* boot_phys_field(BootPhysicalLayouts* layouts, usize owner, usize ordinal) {
+  BootPhysicalType* record = boot_phys_get(layouts, owner);
+  if (record == null || ordinal >= record->field_count) return null;
+  usize field = record->first_field;
+  while (ordinal != 0) {
+    field = layouts->fields[field - 1].next;
+    ordinal--;
+  }
+  return layouts->fields + (field - 1);
+}

@@ -37,7 +37,7 @@ struct Player alias Player {
   bool alive() @expression @nodiscard {
     health > 0;
   }
-}
+};
 
 i64 main() {
   // Omitted fields start at zero
@@ -68,7 +68,7 @@ struct Particle alias Particle {
   vec3 position;
   vec3 velocity;
   f32 lifetime;
-}
+};
 
 void update_particle(Particle* particle, f32 dt) {
   particle->velocity.y -= 9.81 * dt;
@@ -157,7 +157,7 @@ typedef u32 MeshID;
 struct Chunk alias Chunk {
   @index u16[32][32][32] blocks;
   u32 flags;
-}
+};
 
 void chunk_example() {
   Chunk chunk = {0, 0};

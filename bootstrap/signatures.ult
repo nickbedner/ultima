@@ -1,0 +1,209 @@
+include "resolve_types.ult";
+
+const i32 BOOT_SIG_OK = 0;
+const i32 BOOT_SIG_STATE = 1;
+const i32 BOOT_SIG_SPACE = 2;
+const i32 BOOT_SIG_RESOLVE = 3;
+const i32 BOOT_SIG_TYPE = 4;
+const i32 BOOT_SIG_ABI = 5;
+const u32 BOOT_SIG_VALUE = 0;
+const u32 BOOT_SIG_BORROW = 1;
+const u32 BOOT_SIG_UNSIZED = 2;
+
+struct BootSignatureParam alias BootSignatureParam {
+  usize type_id;
+  u32 shape;
+  usize node;
+};
+struct BootSignature alias BootSignature {
+  usize result;
+  usize first;
+  usize count;
+  usize file;
+  usize node;
+  usize callback_type;
+  bool external;
+  bool definition;
+  bool nodiscard;
+  bool entry_point;
+};
+struct BootSignatures alias BootSignatures {
+  BootSignature* entries;
+  BootSignatureParam* params;
+  usize count;
+  usize param_count;
+  usize param_capacity;
+};
+struct BootSignatureError alias BootSignatureError {
+  i32 status;
+  usize file;
+  usize node;
+  BootResolveError resolution;
+};
+
+bool boot_sig_fail(BootSignatureError* error, i32 status, usize file, usize node) {
+  error->status = status;
+  error->file = file;
+  error->node = node;
+  return false;
+}
+
+bool boot_sig_abi(BootTypes* types, usize id, u32 shape, bool parameter) {
+  BootSemanticType* t = boot_sem_type_get(types, id);
+  if (t == null) return false;
+  if (t->key.kind == BOOT_SEM_POINTER || t->key.kind == BOOT_SEM_CALLBACK) return true;
+  if (parameter && shape != BOOT_SIG_VALUE) return true;
+  if (t->key.kind != BOOT_SEM_SCALAR) return false;
+  u32 k = t->key.scalar;
+  return k == BOOT_TOK_I32 || k == BOOT_TOK_U32 || k == BOOT_TOK_I64 || k == BOOT_TOK_U64 || k == BOOT_TOK_R32 || k == BOOT_TOK_R64 || (parameter && k == BOOT_TOK_STR) || (!parameter && k == BOOT_TOK_VOID);
+}
+
+// Preserve the borrowed-array shape independently of canonical type identity.
+// A bounded borrow stores its array type; an unsized borrow stores its element.
+bool boot_sig_type(BootFiles* graph, BootDeclarations* declarations, BootTypeResolution* types, usize file_id, usize node_id, bool parameter, BootSignatureParam* out, BootSignatureError* error) {
+  BootFile* file = graph->files + (file_id - 1);
+  BootAstNode* node = boot_ast_get(&file->ast, node_id);
+  if (node == null) return boot_sig_fail(error, BOOT_SIG_STATE, file_id, node_id);
+  u32 shape = BOOT_SIG_VALUE;
+  usize syntax = node_id;
+  if (parameter && node->kind == BOOT_AST_TYPE_ARRAY) {
+    BootAstNode* base = boot_ast_get(&file->ast, node->first_child);
+    BootAstNode* dim = boot_ast_get(&file->ast, base->next_sibling);
+    if (dim == null || dim->next_sibling != 0) return boot_sig_fail(error, BOOT_SIG_TYPE, file_id, node_id);
+    if (dim->first_child == 0) {
+      shape = BOOT_SIG_UNSIZED;
+      syntax = node->first_child;
+    }
+  }
+  usize id = boot_resolve_type_node(graph, declarations, types, file_id, syntax, &error->resolution);
+  if (id == 0) return boot_sig_fail(error, BOOT_SIG_RESOLVE, file_id, node_id);
+  BootSemanticType* t = boot_sem_type_get(&types->types, id);
+  usize void_id = boot_sem_primitive(&types->types, BOOT_TOK_VOID);
+  if (parameter && id == void_id) return boot_sig_fail(error, BOOT_SIG_TYPE, file_id, node_id);
+  if (t->key.kind == BOOT_SEM_ARRAY || shape == BOOT_SIG_UNSIZED) {
+    usize element = id;
+    if (t->key.kind == BOOT_SEM_ARRAY) {
+      if (shape == BOOT_SIG_UNSIZED) return boot_sig_fail(error, BOOT_SIG_TYPE, file_id, node_id);
+      element = t->key.element;
+      if (parameter) shape = BOOT_SIG_BORROW;
+    }
+    BootSemanticType* e = boot_sem_type_get(&types->types, element);
+    if (e == null || element == void_id || e->key.kind == BOOT_SEM_ARRAY || e->key.kind == BOOT_SEM_POINTER) return boot_sig_fail(error, BOOT_SIG_TYPE, file_id, node_id);
+  }
+  BootSignatureParam value = {id,shape,node_id};
+  *out = value;
+  return true;
+}
+
+bool boot_sig_one(BootFiles* graph, BootDeclarations* declarations, BootTypeResolution* types, BootSignatures* table, usize occurrence, BootSignatureError* error) {
+  BootDeclEntry* entry = declarations->entries + (occurrence - 1);
+  BootFile* file = graph->files + (entry->file - 1);
+  BootAstNode* fn = boot_ast_get(&file->ast, entry->node);
+  if (fn->kind != BOOT_AST_FUNCTION && fn->kind != BOOT_AST_CALLBACK_DEF) return true;
+  BootSignature sig = {0,table->param_count,0,entry->file,entry->node,0,false,false,false,false};
+  bool callback_decl = fn->kind == BOOT_AST_CALLBACK_DEF;
+  if (callback_decl) sig.callback_type = boot_resolved_type(types, entry->symbol);
+  u8[4] main_name = {109,97,105,110};
+  sig.entry_point = !callback_decl && boot_token_text_equal(&file->tokens, file->tokens.tokens + fn->anchor, main_name, 4);
+  usize child = fn->first_child;
+  usize params = 0;
+  usize return_node = 0;
+  while (child != 0) {
+    BootAstNode* n = boot_ast_get(&file->ast, child);
+    if (n->kind == BOOT_AST_MODIFIER && file->tokens.tokens[n->anchor].kind == BOOT_TOK_EXTERN) sig.external = true;
+    else if (n->kind == BOOT_AST_ATTRIBUTE) {
+      BootTokenStream stream = {&file->tokens,n->anchor + 1};
+      if (boot_fn_attribute_kind(&stream, boot_stream_peek(&stream, 0)) == BOOT_FN_ATTR_NODISCARD) sig.nodiscard = true;
+    } else if (n->kind == BOOT_AST_PARAMETERS) params = child;
+    else if (n->kind == BOOT_AST_BLOCK) sig.definition = true;
+    else if (n->kind != BOOT_AST_IDENT && n->kind != BOOT_AST_MODIFIER) return_node = child;
+    child = n->next_sibling;
+  }
+  if (return_node == 0 || params == 0 || (callback_decl && sig.callback_type == 0)) return boot_sig_fail(error, BOOT_SIG_STATE, entry->file, entry->node);
+  BootSignatureParam ret = {0,0,0};
+  if (!boot_sig_type(graph, declarations, types, entry->file, return_node, false, &ret, error)) return false;
+  sig.result = ret.type_id;
+  if (sig.nodiscard && sig.result == boot_sem_primitive(&types->types, BOOT_TOK_VOID)) return boot_sig_fail(error, BOOT_SIG_TYPE, entry->file, return_node);
+  if ((sig.external || callback_decl) && !boot_sig_abi(&types->types, sig.result, ret.shape, false)) return boot_sig_fail(error, BOOT_SIG_ABI, entry->file, return_node);
+  child = boot_ast_get(&file->ast, params)->first_child;
+  while (child != 0) {
+    BootAstNode* param = boot_ast_get(&file->ast, child);
+    if (table->param_count == table->param_capacity) return boot_sig_fail(error, BOOT_SIG_SPACE, entry->file, child);
+    BootSignatureParam value = {0,0,0};
+    if (!boot_sig_type(graph, declarations, types, entry->file, param->first_child, true, &value, error)) return false;
+    if (callback_decl && value.shape != BOOT_SIG_VALUE) return boot_sig_fail(error, BOOT_SIG_ABI, entry->file, child);
+    if ((sig.external || callback_decl) && !boot_sig_abi(&types->types, value.type_id, value.shape, true)) return boot_sig_fail(error, BOOT_SIG_ABI, entry->file, child);
+    table->params[table->param_count] = value;
+    table->param_count++;
+    sig.count++;
+    child = param->next_sibling;
+  }
+  // Stage 0's native entry point is exactly i64 main(). Do not let the
+  // missing-return exemption certify another signature.
+  if (sig.entry_point && (sig.result != boot_sem_primitive(&types->types, BOOT_TOK_I64) || sig.count != 0)) return boot_sig_fail(error, BOOT_SIG_TYPE, entry->file, entry->node);
+  table->entries[occurrence - 1] = sig;
+  return true;
+}
+
+bool boot_sig_build(BootArena* arena, BootFiles* graph, BootDeclarations* declarations, BootTypeResolution* types, usize param_capacity, BootSignatures* out, BootSignatureError* error) {
+  if (error == null) return false;
+  BootSignatureError clean = {0,0,0,{0,0,0,0}};
+  *error = clean;
+  if (arena == null || graph == null || declarations == null || types == null || out == null || out->entries != null || out->params != null || types->bindings == null || types->count != declarations->table.symbol_count || graph->deferred != 0 || declarations->deferred != 0) return boot_sig_fail(error, BOOT_SIG_STATE, 0, 0);
+  usize slots = declarations->count;
+  if (slots == 0) slots = 1;
+  usize param_slots = param_capacity;
+  if (param_slots == 0) param_slots = 1;
+  usize max = ~((usize)0);
+  if (slots > max / (usize)size(BootSignature) || param_slots > max / (usize)size(BootSignatureParam)) return boot_sig_fail(error, BOOT_SIG_SPACE, 0, 0);
+  usize mark = boot_arena_mark(arena);
+  usize type_mark = types->types.count;
+  BootSignatures table = {null,null,declarations->count,0,param_capacity};
+  table.entries = (BootSignature*)boot_arena_push(arena, slots * (usize)size(BootSignature), (usize)alignment(BootSignature));
+  table.params = (BootSignatureParam*)boot_arena_push(arena, param_slots * (usize)size(BootSignatureParam), (usize)alignment(BootSignatureParam));
+  bool ok = table.entries != null && table.params != null;
+  if (!ok) boot_sig_fail(error, BOOT_SIG_SPACE, 0, 0);
+  BootSignature empty = {0,0,0,0,0,0,false,false,false,false};
+  for (usize i = 0; ok && i < table.count; i++) {
+    table.entries[i] = empty;
+    ok = boot_sig_one(graph, declarations, types, &table, i + 1, error);
+  }
+  if (!ok) {
+    while (types->types.count > type_mark) {
+      BootSemanticType* last = types->types.entries + (types->types.count - 1);
+      usize bucket = (usize)(boot_type_key_hash(last->key) % (u64)types->types.bucket_count);
+      types->types.buckets[bucket] = last->next;
+      types->types.count--;
+    }
+    boot_arena_rewind(arena, mark);
+    return false;
+  }
+  *out = table;
+  return true;
+}
+
+BootSignature* boot_sig_get(BootSignatures* table, usize occurrence) {
+  if (table == null || table->entries == null || occurrence == 0 || occurrence > table->count) return null;
+  BootSignature* sig = table->entries + (occurrence - 1);
+  if (sig->result == 0) return null;
+  return sig;
+}
+
+bool boot_sig_same_params(BootSignatures* table, BootSignature* a, BootSignature* b) {
+  if (a == null || b == null || a->count != b->count) return false;
+  for (usize i = 0; i < a->count; i++) {
+    BootSignatureParam* x = table->params + a->first + i;
+    BootSignatureParam* y = table->params + b->first + i;
+    if (x->type_id != y->type_id || x->shape != y->shape) return false;
+  }
+  return true;
+}
+
+// Assignment of a function to a callback is directional: a nodiscard
+// function cannot lose its obligation through a non-nodiscard callback.
+bool boot_sig_callback_matches(BootSignatures* table, usize function_id, usize callback_id) {
+  BootSignature* fn = boot_sig_get(table, function_id);
+  BootSignature* cb = boot_sig_get(table, callback_id);
+  if (fn == null || cb == null || fn->callback_type != 0 || cb->callback_type == 0 || fn->entry_point || (fn->nodiscard && !cb->nodiscard) || fn->result != cb->result) return false;
+  return boot_sig_same_params(table, fn, cb);
+}

@@ -1,18 +1,18 @@
 align(64) struct Body alias Body {
   u8 kind;
   i32 id;
-}
+};
 struct WorkerState alias WorkerState {
   align(64) u64 completed;
   align(64) u64 pending;
   u32 flags;
   const INITIAL = {2, 3, 4};
   u64 total() @expression { completed + pending; }
-}
-struct Nested alias Nested { u8 tag; Body body; u8 suffix; }
-struct Weak alias Weak { align(1) u64 value; u8 tag; }
-struct Multiple alias Multiple { align(32) u32 a, b; u8 tail; }
-struct ArrayField alias ArrayField { u8 tag; align(32) i32[4] samples; u8 tail; }
+};
+struct Nested alias Nested { u8 tag; Body body; u8 suffix; };
+struct Weak alias Weak { align(1) u64 value; u8 tag; };
+struct Multiple alias Multiple { align(32) u32 a, b; u8 tail; };
+struct ArrayField alias ArrayField { u8 tag; align(32) i32[4] samples; u8 tail; };
 alias Body AlignedBody;
 global WorkerState state = WorkerState.INITIAL;
 global Body[2] globals = {{1, 2}, {3, 4}};

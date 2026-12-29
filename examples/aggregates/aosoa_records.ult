@@ -5,7 +5,7 @@ struct Particle alias Particle {
   f32 lifetime;
   bool active;
   i32 blocks;
-}
+};
 internal i32 next(i32* calls) { *calls = *calls + 1; return 4; }
 Particle copy(Particle p) { return p; }
 Particle fetch(i32 i) {

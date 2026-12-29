@@ -4,7 +4,7 @@ struct Particle alias Particle {
   vec3 position;
   vec3 velocity;
   f32 lifetime;
-}
+};
 
 void integrate(vec3[4] positions, vec3[4] velocities, f32[4] lifetimes, f32 dt) {
   for (i32 i = 0; i < 4; i++) {

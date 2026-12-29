@@ -1,0 +1,6 @@
+typedef u64 QueryWord;
+u64 layout_query() {
+  u8 QueryWord = 1;
+  return size(QueryWord);
+}
+i64 main() { return 0; }

@@ -1,6 +1,6 @@
 include "../../lib/vector_aliases.hult";
 
-struct P alias P {vec3 pos;i32 n;dvec2 uv;bool active;ivec4 ids;}
+struct P alias P {vec3 pos;i32 n;dvec2 uv;bool active;ivec4 ids;};
 const P[5] SEEDS={{vec3(1,2,3),1,dvec2(1,2),true,ivec4(1,2,3,4)}, {vec3(2,3,4),2,dvec2(2,3),false,ivec4(2,3,4,5)}, {vec3(3,4,5),3,dvec2(3,4),true,ivec4(3,4,5,6)}, {vec3(4,5,6),4,dvec2(4,5),false,ivec4(4,5,6,7)}, {vec3(5,6,7),5,dvec2(5,6),true,ivec4(5,6,7,8)}};
 bool equal(P a,P b){return a.pos.x==b.pos.x && a.pos.y==b.pos.y && a.pos.z==b.pos.z && a.n==b.n && a.uv.x==b.uv.x && a.uv.y==b.uv.y && a.active==b.active && a.ids.x==b.ids.x && a.ids.y==b.ids.y && a.ids.z==b.ids.z && a.ids.w==b.ids.w;}
 bool verify(){

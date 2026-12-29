@@ -1,0 +1,695 @@
+include "ast.ult";
+
+const i32 BOOT_EXPR_OK = 0;
+const i32 BOOT_EXPR_OPERAND = 1;
+const i32 BOOT_EXPR_EXPECTED = 2;
+const i32 BOOT_EXPR_NO_SPACE = 3;
+const i32 BOOT_EXPR_DEPTH = 4;
+const i32 BOOT_EXPR_BAD_STATE = 5;
+const usize BOOT_EXPR_MAX_DEPTH = 128;
+const i32 BOOT_DECL_DESIGNATOR = 13;
+const usize BOOT_INIT_MAX_DEPTH = 128;
+const usize BOOT_DESIGNATOR_MAX = 64;
+const i32 BOOT_STMT_SWITCH_ARM = 38;
+const i32 BOOT_STMT_SWITCH_DEFAULT = 39;
+
+struct BootExprError alias BootExprError {
+  i32 status;
+  u32 expected;
+  u32 actual;
+  usize offset;
+  usize line;
+  usize column;
+};
+
+void boot_expr_fail(BootTokenStream* stream, BootExprError* error, i32 status, u32 expected) {
+  if (error->status != BOOT_EXPR_OK) return;
+  BootToken* token = boot_stream_peek(stream, 0);
+  error->status = status;
+  error->expected = expected;
+  error->actual = token->kind;
+  error->offset = token->start;
+  error->line = token->line;
+  error->column = token->column;
+}
+
+bool boot_expr_expect(BootTokenStream* stream, BootExprError* error, u32 kind) {
+  if (boot_stream_match(stream, kind)) return true;
+  boot_expr_fail(stream, error, BOOT_EXPR_EXPECTED, kind);
+  return false;
+}
+
+// Match Stage 0: all binary operators associate left. Assignment is a statement.
+u32 boot_expr_precedence(u32 kind) {
+  if (kind == BOOT_TOK_OR_OR) return 1;
+  if (kind == BOOT_TOK_AND_AND) return 2;
+  if (kind == BOOT_TOK_PIPE) return 3;
+  if (kind == BOOT_TOK_CARET) return 4;
+  if (kind == BOOT_TOK_AMPERSAND) return 5;
+  if (kind == BOOT_TOK_EQUAL_EQUAL || kind == BOOT_TOK_BANG_EQUAL) return 6;
+  if (kind == BOOT_TOK_LESS || kind == BOOT_TOK_LESS_EQUAL || kind == BOOT_TOK_GREATER || kind == BOOT_TOK_GREATER_EQUAL) return 7;
+  if (kind == BOOT_TOK_SHIFT_LEFT || kind == BOOT_TOK_SHIFT_RIGHT) return 8;
+  if (kind == BOOT_TOK_PLUS || kind == BOOT_TOK_MINUS) return 9;
+  if (kind == BOOT_TOK_STAR || kind == BOOT_TOK_SLASH || kind == BOOT_TOK_PERCENT) return 10;
+  return 0;
+}
+
+bool boot_expr_prefix(u32 kind) {
+  return kind == BOOT_TOK_MINUS || kind == BOOT_TOK_STAR || kind == BOOT_TOK_AMPERSAND || kind == BOOT_TOK_TILDE || kind == BOOT_TOK_BANG || kind == BOOT_TOK_AT;
+}
+
+bool boot_expr_literal(u32 kind) {
+  return kind == BOOT_TOK_INT || kind == BOOT_TOK_FLOAT || kind == BOOT_TOK_CHAR_LITERAL || kind == BOOT_TOK_STRING_LITERAL || kind == BOOT_TOK_TRUE || kind == BOOT_TOK_FALSE || kind == BOOT_TOK_NULL;
+}
+
+usize boot_expr_node(BootAst* ast, BootTokenStream* stream, BootExprError* error, u32 kind, usize first, usize anchor) {
+  usize id = boot_ast_new(ast, kind, first, stream->cursor, anchor);
+  if (id == 0) boot_expr_fail(stream, error, BOOT_EXPR_NO_SPACE, 0);
+  return id;
+}
+
+bool boot_expr_attach(BootAst* ast, BootTokenStream* stream, BootExprError* error, usize parent, usize child) {
+  if (boot_ast_append(ast, parent, child)) return true;
+  boot_expr_fail(stream, error, BOOT_EXPR_BAD_STATE, 0);
+  return false;
+}
+
+// The initializer and switch arm parser share the expression recursion budget.
+usize boot_expr_climb(BootAst* ast, BootTokenStream* stream, BootExprError* error, u32 minimum, usize depth);
+
+const i32 BOOT_TYPE_BASE = 9;
+const i32 BOOT_TYPE_EXTENT = 10;
+const i32 BOOT_TYPE_SHAPE = 11;
+const i32 BOOT_TYPE_SIMD_ELEMENT = 47;
+const i32 BOOT_TYPE_SIMD_LANES = 48;
+
+bool boot_type_scalar(u32 kind) {
+  return (kind >= BOOT_TOK_I32 && kind <= BOOT_TOK_STR) || kind == BOOT_TOK_USIZE || kind == BOOT_TOK_ISIZE;
+}
+
+// Scalar spellings and SIMD/mask starts must remain distinct: a vector is
+// not a numeric scalar for enum, distinct-type or operator validation.
+bool boot_type_start(u32 kind) {
+  return boot_type_scalar(kind) || kind == BOOT_TOK_SIMD || kind == BOOT_TOK_MASK;
+}
+
+u32 boot_simd_width(u32 kind) {
+  if (kind == BOOT_TOK_I8 || kind == BOOT_TOK_U8) return 8;
+  if (kind == BOOT_TOK_I16 || kind == BOOT_TOK_U16) return 16;
+  if (kind == BOOT_TOK_I32 || kind == BOOT_TOK_U32 || kind == BOOT_TOK_R32) return 32;
+  if (kind == BOOT_TOK_I64 || kind == BOOT_TOK_U64 || kind == BOOT_TOK_R64) return 64;
+  // Use the smallest supported native width during syntax parsing.
+  // The semantic pass checks the selected target width.
+  if (kind == BOOT_TOK_USIZE || kind == BOOT_TOK_ISIZE) return 32;
+  return 0;
+}
+
+// Decode decimal integer slices without overflow or temporary strings.
+bool boot_type_extent_value(BootTokenStream* stream, u64* out) {
+  BootToken* token = boot_stream_peek(stream, 0);
+  if (token->kind != BOOT_TOK_INT || token->length == 0) return false;
+  u64 value = 0;
+  for (usize i = 0; i < token->length; i++) {
+    u8 c = stream->buffer->source[token->start + i];
+    if (c < 48 || c > 57) return false;
+    u64 digit = (u64)(c - 48);
+    if (value > (~((u64)0) - digit) / 10) return false;
+    value = value * 10 + digit;
+  }
+  // Stage 0 reserves intervals in its positive array-shape encoding.
+  if (value == 0 || value > 9223372036854775807) return false;
+  if (value >= 2305843009213693952 && value < 2306124484190404608) return false;
+  if (value > 4611686018427387904 && value <= 4611686020574871551) return false;
+  *out = value;
+  return true;
+}
+
+// SIMD lane count belongs to the base type, not to its outer array shape.
+// Preserve named element spellings for later alias resolution. Intrinsics
+// use ordinary call syntax in Stage 0, including user functions that shadow them.
+usize boot_simd_type(BootAst* ast, BootTokenStream* stream, BootExprError* error) {
+  usize first = stream->cursor;
+  bool vector = boot_stream_peek(stream, 0)->kind == BOOT_TOK_SIMD;
+  boot_stream_advance(stream);
+  usize element = 0;
+  u32 width = 0;
+  if (vector) {
+    usize anchor = stream->cursor;
+    u32 kind = boot_stream_peek(stream, 0)->kind;
+    width = boot_simd_width(kind);
+    if (width == 0 && kind != BOOT_TOK_IDENT) {
+      boot_expr_fail(stream, error, BOOT_TYPE_SIMD_ELEMENT, 0);
+      return 0;
+    }
+    boot_stream_advance(stream);
+    element = boot_expr_node(ast, stream, error, BOOT_AST_TYPE, anchor, anchor);
+    if (element == 0) return 0;
+  }
+  if (!boot_expr_expect(stream, error, BOOT_TOK_LBRACKET)) return 0;
+  u64 lanes = 0;
+  if (!boot_type_extent_value(stream, &lanes) || lanes < 2 || lanes > 64 || (lanes != 3 && (lanes & (lanes - 1)) != 0) || (width != 0 && lanes * (u64)width > 512)) {
+    boot_expr_fail(stream, error, BOOT_TYPE_SIMD_LANES, BOOT_TOK_INT);
+    return 0;
+  }
+  usize anchor = stream->cursor;
+  boot_stream_advance(stream);
+  usize lane = boot_expr_node(ast, stream, error, BOOT_AST_LITERAL, anchor, anchor);
+  if (lane == 0 || !boot_expr_expect(stream, error, BOOT_TOK_RBRACKET)) return 0;
+  u32 node_kind = BOOT_AST_TYPE_MASK;
+  if (vector) node_kind = BOOT_AST_TYPE_SIMD;
+  usize node = boot_expr_node(ast, stream, error, node_kind, first, first);
+  if (node == 0) return 0;
+  if (element != 0 && !boot_expr_attach(ast, stream, error, node, element)) return 0;
+  if (!boot_expr_attach(ast, stream, error, node, lane)) return 0;
+  return node;
+}
+
+usize boot_type_pointer(BootAst* ast, BootTokenStream* stream, BootExprError* error, usize base, usize first) {
+  usize anchor = stream->cursor;
+  boot_stream_advance(stream);
+  usize node = boot_expr_node(ast, stream, error, BOOT_AST_TYPE_POINTER, first, anchor);
+  if (node == 0 || !boot_expr_attach(ast, stream, error, node, base)) return 0;
+  return node;
+}
+
+// Parse a syntactic type, not a resolved type. Named types are deliberately
+// unresolved. The declaration caller owns contextual and alias restrictions.
+// Array children are base type then dimension nodes in written order.
+usize boot_type_inner_depth(BootAst* ast, BootTokenStream* stream, BootExprError* error, bool parameter, usize depth) {
+  if (depth >= BOOT_EXPR_MAX_DEPTH) {
+    boot_expr_fail(stream, error, BOOT_EXPR_DEPTH, 0);
+    return 0;
+  }
+  usize first = stream->cursor;
+  u32 kind = boot_stream_peek(stream, 0)->kind;
+  usize base = 0;
+  if (kind == BOOT_TOK_SIMD || kind == BOOT_TOK_MASK) {
+    base = boot_simd_type(ast, stream, error);
+    if (base == 0) return 0;
+  } else {
+    if (!boot_type_scalar(kind) && kind != BOOT_TOK_IDENT && kind != BOOT_TOK_STRUCT && kind != BOOT_TOK_UNION) {
+      boot_expr_fail(stream, error, BOOT_TYPE_BASE, 0);
+      return 0;
+    }
+    boot_stream_advance(stream);
+    usize name = 0;
+    if (kind == BOOT_TOK_STRUCT || kind == BOOT_TOK_UNION) {
+      usize anchor = stream->cursor;
+      if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+      name = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, anchor, anchor);
+      if (name == 0) return 0;
+    }
+    base = boot_expr_node(ast, stream, error, BOOT_AST_TYPE, first, first);
+    if (base == 0) return 0;
+    if (name != 0 && !boot_expr_attach(ast, stream, error, base, name)) return 0;
+  }
+  usize pointers = 0;
+  while (boot_stream_peek(stream, 0)->kind == BOOT_TOK_STAR) {
+    base = boot_type_pointer(ast, stream, error, base, first);
+    if (base == 0) return 0;
+    pointers++;
+  }
+  if (boot_stream_peek(stream, 0)->kind != BOOT_TOK_LBRACKET) return base;
+  if (pointers > 1 || (parameter && pointers != 0)) {
+    boot_expr_fail(stream, error, BOOT_TYPE_SHAPE, 0);
+    return 0;
+  }
+  usize array_anchor = stream->cursor;
+  usize array = boot_expr_node(ast, stream, error, BOOT_AST_TYPE_ARRAY, first, boot_ast_no_token());
+  if (array == 0 || !boot_expr_attach(ast, stream, error, array, base)) return 0;
+  usize dimensions = 0;
+  u64 first_extent = 0;
+  bool first_literal = false;
+  while (boot_stream_peek(stream, 0)->kind == BOOT_TOK_LBRACKET) {
+    if (dimensions == 3 || (dimensions != 0 && (parameter || pointers != 0 || !first_literal || first_extent > 65535))) {
+      boot_expr_fail(stream, error, BOOT_TYPE_SHAPE, 0);
+      return 0;
+    }
+    usize anchor = stream->cursor;
+    boot_stream_advance(stream);
+    usize bound = 0;
+    u64 extent = 0;
+    bool literal = boot_stream_peek(stream, 0)->kind == BOOT_TOK_INT && boot_stream_peek(stream, 1)->kind == BOOT_TOK_RBRACKET;
+    if (literal) {
+      if (!boot_type_extent_value(stream, &extent) || ((dimensions != 0) && extent > 65535) || (pointers != 0 && extent > 2147483647)) {
+        boot_expr_fail(stream, error, BOOT_TYPE_EXTENT, 0);
+        return 0;
+      }
+    }
+    if (boot_stream_peek(stream, 0)->kind == BOOT_TOK_RBRACKET) {
+      if (!parameter || dimensions != 0) {
+        boot_expr_fail(stream, error, BOOT_TYPE_EXTENT, 0);
+        return 0;
+      }
+    } else {
+      if (!literal && (dimensions != 0 || pointers != 0)) {
+        boot_expr_fail(stream, error, BOOT_TYPE_EXTENT, BOOT_TOK_INT);
+        return 0;
+      }
+      bound = boot_expr_climb(ast, stream, error, 1, depth + 1);
+      if (bound == 0) return 0;
+    }
+    if (!boot_expr_expect(stream, error, BOOT_TOK_RBRACKET)) return 0;
+    usize dim = boot_expr_node(ast, stream, error, BOOT_AST_TYPE_DIMENSION, anchor, anchor);
+    if (dim == 0) return 0;
+    if (bound != 0 && !boot_expr_attach(ast, stream, error, dim, bound)) return 0;
+    if (!boot_ast_extend(ast, array, stream->cursor) || !boot_expr_attach(ast, stream, error, array, dim)) return 0;
+    if (dimensions == 0) {
+      first_extent = extent;
+      first_literal = literal;
+    }
+    dimensions++;
+  }
+  boot_ast_get(ast, array)->anchor = array_anchor;
+  if (boot_stream_peek(stream, 0)->kind == BOOT_TOK_STAR) {
+    if (pointers != 0 || dimensions != 1 || !first_literal || first_extent > 2147483647) {
+      boot_expr_fail(stream, error, BOOT_TYPE_SHAPE, 0);
+      return 0;
+    }
+    array = boot_type_pointer(ast, stream, error, array, first);
+    if (array == 0) return 0;
+    kind = boot_stream_peek(stream, 0)->kind;
+    if (kind == BOOT_TOK_STAR || kind == BOOT_TOK_LBRACKET) {
+      boot_expr_fail(stream, error, BOOT_TYPE_SHAPE, 0);
+      return 0;
+    }
+  }
+  return array;
+}
+
+usize boot_type_inner(BootAst* ast, BootTokenStream* stream, BootExprError* error, bool parameter) {
+  return boot_type_inner_depth(ast, stream, error, parameter, 0);
+}
+
+// Transactional type entry point. Leaves the following delimiter untouched.
+usize boot_type_parse(BootAst* ast, BootTokenStream* stream, BootExprError* error, bool parameter) {
+  error->status = BOOT_EXPR_OK;
+  error->expected = 0;
+  error->actual = 0;
+  error->offset = 0;
+  error->line = 0;
+  error->column = 0;
+  if (ast->nodes == null || stream->buffer == null || ast->buffer != stream->buffer || stream->cursor >= stream->buffer->count) {
+    error->status = BOOT_EXPR_BAD_STATE;
+    return 0;
+  }
+  usize mark = stream->cursor;
+  usize count = ast->count;
+  usize id = boot_type_inner(ast, stream, error, parameter);
+  if (id == 0) {
+    boot_expr_fail(stream, error, BOOT_EXPR_BAD_STATE, 0);
+    stream->cursor = mark;
+    ast->count = count;
+  }
+  return id;
+}
+
+// An initializer list contains values or designated entries. Each designated
+// entry contains ordered selector nodes followed by its value. Nested lists
+// use the same representation; semantic analysis will resolve field/index types.
+usize boot_init_inner(BootAst* ast, BootTokenStream* stream, BootExprError* error, usize depth) {
+  if (depth >= BOOT_INIT_MAX_DEPTH) {
+    boot_expr_fail(stream, error, BOOT_EXPR_DEPTH, 0);
+    return 0;
+  }
+  if (boot_stream_peek(stream, 0)->kind != BOOT_TOK_LBRACE) return boot_expr_climb(ast, stream, error, 1, depth);
+  usize first = stream->cursor;
+  boot_stream_advance(stream);
+  usize list = boot_expr_node(ast, stream, error, BOOT_AST_INIT_LIST, first, first);
+  if (list == 0) return 0;
+  while (boot_stream_peek(stream, 0)->kind != BOOT_TOK_RBRACE) {
+    u32 kind = boot_stream_peek(stream, 0)->kind;
+    usize entry = 0;
+    if (kind == BOOT_TOK_DOT || kind == BOOT_TOK_LBRACKET) {
+      usize start = stream->cursor;
+      entry = boot_expr_node(ast, stream, error, BOOT_AST_INIT_DESIGNATED, start, boot_ast_no_token());
+      if (entry == 0) return 0;
+      usize selectors = 0;
+      while (kind == BOOT_TOK_DOT || kind == BOOT_TOK_LBRACKET) {
+        if (selectors == BOOT_DESIGNATOR_MAX) {
+          boot_expr_fail(stream, error, BOOT_DECL_DESIGNATOR, 0);
+          return 0;
+        }
+        usize anchor = stream->cursor;
+        boot_stream_advance(stream);
+        usize child = 0;
+        u32 node_kind = BOOT_AST_INIT_FIELD;
+        if (kind == BOOT_TOK_DOT) {
+          usize name = stream->cursor;
+          if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+          child = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, name, name);
+        } else {
+          node_kind = BOOT_AST_INIT_INDEX;
+          child = boot_expr_climb(ast, stream, error, 1, depth + 1);
+          if (child == 0 || !boot_expr_expect(stream, error, BOOT_TOK_RBRACKET)) return 0;
+        }
+        if (child == 0) return 0;
+        usize selector = boot_expr_node(ast, stream, error, node_kind, anchor, anchor);
+        if (selector == 0 || !boot_expr_attach(ast, stream, error, selector, child)) return 0;
+        if (!boot_ast_extend(ast, entry, stream->cursor) || !boot_expr_attach(ast, stream, error, entry, selector)) return 0;
+        selectors++;
+        kind = boot_stream_peek(stream, 0)->kind;
+      }
+      usize equal = stream->cursor;
+      if (!boot_expr_expect(stream, error, BOOT_TOK_EQUAL)) return 0;
+      boot_ast_get(ast, entry)->anchor = equal;
+    }
+    usize value = boot_init_inner(ast, stream, error, depth + 1);
+    if (value == 0) return 0;
+    if (entry != 0) {
+      if (!boot_ast_extend(ast, entry, stream->cursor) || !boot_expr_attach(ast, stream, error, entry, value)) return 0;
+      value = entry;
+    }
+    if (!boot_ast_extend(ast, list, stream->cursor) || !boot_expr_attach(ast, stream, error, list, value)) return 0;
+    if (!boot_stream_match(stream, BOOT_TOK_COMMA)) break;
+  }
+  if (!boot_expr_expect(stream, error, BOOT_TOK_RBRACE) || !boot_ast_extend(ast, list, stream->cursor)) return 0;
+  return list;
+}
+
+// Shared switch arm header: consumes labels and colon, but not the body.
+usize boot_switch_arm_header(BootAst* ast, BootTokenStream* stream, BootExprError* error, bool* seen_default, usize depth) {
+  usize arm_first = stream->cursor;
+  u32 arm_kind = boot_stream_peek(stream, 0)->kind;
+  if (arm_kind != BOOT_TOK_CASE && arm_kind != BOOT_TOK_DEFAULT) {
+    if (arm_kind == BOOT_TOK_EOF) boot_expr_fail(stream, error, BOOT_EXPR_EXPECTED, BOOT_TOK_RBRACE);
+    else boot_expr_fail(stream, error, BOOT_STMT_SWITCH_ARM, BOOT_TOK_CASE);
+    return 0;
+  }
+  if (arm_kind == BOOT_TOK_DEFAULT && *seen_default) {
+    boot_expr_fail(stream, error, BOOT_STMT_SWITCH_DEFAULT, 0);
+    return 0;
+  }
+  boot_stream_advance(stream);
+  usize arm = boot_expr_node(ast, stream, error, BOOT_AST_SWITCH_ARM, arm_first, arm_first);
+  if (arm == 0) return 0;
+  if (arm_kind == BOOT_TOK_DEFAULT) *seen_default = true;
+  else {
+    bool more = true;
+    while (more) {
+      usize label_first = stream->cursor;
+      usize lower = boot_expr_climb(ast, stream, error, 1, depth);
+      if (lower == 0) return 0;
+      usize label_anchor = label_first;
+      u32 label_kind = BOOT_AST_SWITCH_LABEL;
+      usize upper = 0;
+      if (boot_stream_peek(stream, 0)->kind == BOOT_TOK_RANGE) {
+        label_anchor = stream->cursor;
+        label_kind = BOOT_AST_SWITCH_RANGE;
+        boot_stream_advance(stream);
+        upper = boot_expr_climb(ast, stream, error, 1, depth);
+        if (upper == 0) return 0;
+      }
+      usize label = boot_expr_node(ast, stream, error, label_kind, label_first, label_anchor);
+      if (label == 0 || !boot_expr_attach(ast, stream, error, label, lower)) return 0;
+      if (upper != 0 && !boot_expr_attach(ast, stream, error, label, upper)) return 0;
+      if (!boot_ast_extend(ast, arm, stream->cursor) || !boot_expr_attach(ast, stream, error, arm, label)) return 0;
+      more = boot_stream_match(stream, BOOT_TOK_COMMA);
+    }
+  }
+  if (!boot_expr_expect(stream, error, BOOT_TOK_COLON)) return 0;
+  return arm;
+}
+
+// Each expression arm produces exactly one value, followed by a semicolon.
+// Exhaustiveness and common result type are semantic checks, not syntax.
+usize boot_switch_expr_inner(BootAst* ast, BootTokenStream* stream, BootExprError* error, usize depth) {
+  usize first = stream->cursor;
+  boot_stream_advance(stream);
+  if (!boot_expr_expect(stream, error, BOOT_TOK_LPAREN)) return 0;
+  usize selector = boot_expr_climb(ast, stream, error, 1, depth + 1);
+  if (selector == 0 || !boot_expr_expect(stream, error, BOOT_TOK_RPAREN) || !boot_expr_expect(stream, error, BOOT_TOK_LBRACE)) return 0;
+  usize node = boot_expr_node(ast, stream, error, BOOT_AST_SWITCH_EXPR, first, first);
+  if (node == 0 || !boot_expr_attach(ast, stream, error, node, selector)) return 0;
+  bool seen_default = false;
+  while (boot_stream_peek(stream, 0)->kind != BOOT_TOK_RBRACE) {
+    usize arm = boot_switch_arm_header(ast, stream, error, &seen_default, depth + 1);
+    if (arm == 0) return 0;
+    usize colon = stream->cursor - 1;
+    usize value = boot_init_inner(ast, stream, error, depth + 1);
+    if (value == 0 || !boot_expr_expect(stream, error, BOOT_TOK_SEMI)) return 0;
+    usize body = boot_expr_node(ast, stream, error, BOOT_AST_SWITCH_VALUE, colon, colon);
+    if (body == 0 || !boot_expr_attach(ast, stream, error, body, value)) return 0;
+    if (!boot_ast_extend(ast, arm, stream->cursor) || !boot_expr_attach(ast, stream, error, arm, body) || !boot_ast_extend(ast, node, stream->cursor) || !boot_expr_attach(ast, stream, error, node, arm)) return 0;
+  }
+  boot_stream_advance(stream);
+  if (!boot_ast_extend(ast, node, stream->cursor)) return 0;
+  return node;
+}
+
+// Type-like spelling in parentheses, without guessing whether a bare name
+// denotes a type or a value. Stage 0 needs its type-name table for that case.
+bool boot_expr_cast_start(BootTokenStream* stream) {
+  if (boot_stream_peek(stream, 0)->kind != BOOT_TOK_LPAREN) return false;
+  u32 kind = boot_stream_peek(stream, 1)->kind;
+  if (boot_type_start(kind) || kind == BOOT_TOK_STRUCT || kind == BOOT_TOK_UNION) return true;
+  if (kind != BOOT_TOK_IDENT || boot_stream_peek(stream, 2)->kind != BOOT_TOK_STAR) return false;
+  usize ahead = 2;
+  while (boot_stream_peek(stream, ahead)->kind == BOOT_TOK_STAR) ahead++;
+  return boot_stream_peek(stream, ahead)->kind == BOOT_TOK_RPAREN;
+}
+
+const i32 BOOT_EXPR_QUERY_SHAPE = 46;
+
+// Query kinds are contextual: only intercept an identifier followed by '('.
+u32 boot_expr_query_kind(BootTokenStream* stream) {
+  BootToken* token = boot_stream_peek(stream, 0);
+  if (token->kind != BOOT_TOK_IDENT || boot_stream_peek(stream, 1)->kind != BOOT_TOK_LPAREN) return 0;
+  u8[4] size_text = {115,105,122,101};
+  if (boot_token_text_equal(stream->buffer, token, size_text, 4)) return 1;
+  u8[9] alignment_text = {97,108,105,103,110,109,101,110,116};
+  if (boot_token_text_equal(stream->buffer, token, alignment_text, 9)) return 1;
+  u8[7] bitcast_text = {98,105,116,99,97,115,116};
+  if (boot_token_text_equal(stream->buffer, token, bitcast_text, 7)) return 2;
+  u8[6] offset_text = {111,102,102,115,101,116};
+  if (boot_token_text_equal(stream->buffer, token, offset_text, 6)) return 3;
+  u8[9] same_type_text = {115,97,109,101,95,116,121,112,101};
+  if (boot_token_text_equal(stream->buffer, token, same_type_text, 9)) return 4;
+  u8[10] is_integer_text = {105,115,95,105,110,116,101,103,101,114};
+  if (boot_token_text_equal(stream->buffer, token, is_integer_text, 10)) return 5;
+  u8[8] is_float_text = {105,115,95,102,108,111,97,116};
+  if (boot_token_text_equal(stream->buffer, token, is_float_text, 8)) return 5;
+  u8[7] is_bool_text = {105,115,95,98,111,111,108};
+  if (boot_token_text_equal(stream->buffer, token, is_bool_text, 7)) return 5;
+  u8[7] is_simd_text = {105,115,95,115,105,109,100};
+  if (boot_token_text_equal(stream->buffer, token, is_simd_text, 7)) return 5;
+  u8[7] is_mask_text = {105,115,95,109,97,115,107};
+  if (boot_token_text_equal(stream->buffer, token, is_mask_text, 7)) return 5;
+  u8[10] is_pointer_text = {105,115,95,112,111,105,110,116,101,114};
+  if (boot_token_text_equal(stream->buffer, token, is_pointer_text, 10)) return 5;
+  u8[8] is_array_text = {105,115,95,97,114,114,97,121};
+  if (boot_token_text_equal(stream->buffer, token, is_array_text, 8)) return 5;
+  u8[9] is_struct_text = {105,115,95,115,116,114,117,99,116};
+  if (boot_token_text_equal(stream->buffer, token, is_struct_text, 9)) return 5;
+  u8[8] is_union_text = {105,115,95,117,110,105,111,110};
+  if (boot_token_text_equal(stream->buffer, token, is_union_text, 8)) return 5;
+  u8[7] is_enum_text = {105,115,95,101,110,117,109};
+  if (boot_token_text_equal(stream->buffer, token, is_enum_text, 7)) return 5;
+  u8[11] is_distinct_text = {105,115,95,100,105,115,116,105,110,99,116};
+  if (boot_token_text_equal(stream->buffer, token, is_distinct_text, 11)) return 5;
+  u8[10] lane_count_text = {108,97,110,101,95,99,111,117,110,116};
+  if (boot_token_text_equal(stream->buffer, token, lane_count_text, 10)) return 5;
+  u8[11] field_count_text = {102,105,101,108,100,95,99,111,117,110,116};
+  if (boot_token_text_equal(stream->buffer, token, field_count_text, 11)) return 5;
+  u8[11] layout_size_text = {108,97,121,111,117,116,95,115,105,122,101};
+  if (boot_token_text_equal(stream->buffer, token, layout_size_text, 11)) return 6;
+  u8[16] layout_alignment_text = {108,97,121,111,117,116,95,97,108,105,103,110,109,101,110,116};
+  if (boot_token_text_equal(stream->buffer, token, layout_alignment_text, 16)) return 7;
+  return 0;
+}
+
+// For casts and bitcast, array extents must be a single literal dimension.
+// Offset accepts only an unshaped type spelling. Type-info queries require
+// literal dimensions (the size/alignment forms may preserve a bound expression).
+bool boot_expr_query_type_shape(BootAst* ast, usize id, u32 mode) {
+  BootAstNode* node = boot_ast_get(ast, id);
+  if (mode == 3) return node->kind == BOOT_AST_TYPE;
+  if (node->kind == BOOT_AST_TYPE_POINTER) {
+    // Peel an arbitrary pointer chain iteratively, without consuming stack.
+    while (node->kind == BOOT_AST_TYPE_POINTER) {
+      node = boot_ast_get(ast, node->first_child);
+    }
+    if (mode == 2 && node->kind == BOOT_AST_TYPE_ARRAY) return false;
+  }
+  if (node->kind != BOOT_AST_TYPE_ARRAY) return true;
+  usize dim_id = boot_ast_get(ast, node->first_child)->next_sibling;
+  if ((mode == 2 || mode == 8) && boot_ast_get(ast, node->first_child)->kind == BOOT_AST_TYPE_POINTER) return false;
+  if ((mode == 2 || mode == 8) && boot_ast_get(ast, dim_id)->next_sibling != 0) return false;
+  while (dim_id != 0) {
+    BootAstNode* dim = boot_ast_get(ast, dim_id);
+    BootAstNode* bound = boot_ast_get(ast, dim->first_child);
+    if (bound == null || bound->kind != BOOT_AST_LITERAL || ast->buffer->tokens[bound->anchor].kind != BOOT_TOK_INT) return false;
+    dim_id = dim->next_sibling;
+  }
+  return true;
+}
+
+usize boot_expr_query_type(BootAst* ast, BootTokenStream* stream, BootExprError* error, usize depth, u32 mode) {
+  usize id = boot_type_inner_depth(ast, stream, error, false, depth);
+  if (id == 0) return 0;
+  if (mode != 1 && !boot_expr_query_type_shape(ast, id, mode)) {
+    boot_expr_fail(stream, error, BOOT_EXPR_QUERY_SHAPE, 0);
+    return 0;
+  }
+  return id;
+}
+
+usize boot_expr_query(BootAst* ast, BootTokenStream* stream, BootExprError* error, u32 mode, usize depth) {
+  usize first = stream->cursor;
+  boot_stream_advance(stream);
+  bool typed_layout = mode == 1 && boot_expr_cast_start(stream);
+  if (!boot_expr_expect(stream, error, BOOT_TOK_LPAREN)) return 0;
+  usize operand = 0;
+  if ((mode == 1 && !typed_layout) || mode == 6 || mode == 7) {
+    // A bare name or indexed name may mean a type or a value. Preserve the
+    // expression tree for later symbol resolution instead of guessing here.
+    operand = boot_expr_climb(ast, stream, error, 1, depth + 1);
+  } else operand = boot_expr_query_type(ast, stream, error, depth + 1, mode);
+  if (operand == 0) return 0;
+  usize rhs = 0;
+  if (mode == 2 || mode == 3 || mode == 4 || mode == 6) {
+    if (!boot_expr_expect(stream, error, BOOT_TOK_COMMA)) return 0;
+    if (mode == 3) {
+      usize field = stream->cursor;
+      if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+      rhs = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, field, field);
+    } else if (mode == 4) rhs = boot_expr_query_type(ast, stream, error, depth + 1, mode);
+    else rhs = boot_expr_climb(ast, stream, error, 1, depth + 1);
+    if (rhs == 0) return 0;
+  }
+  if (!boot_expr_expect(stream, error, BOOT_TOK_RPAREN)) return 0;
+  u32 kind = BOOT_AST_TYPE_QUERY;
+  if (mode == 1) kind = BOOT_AST_LAYOUT_QUERY;
+  if (mode == 2) kind = BOOT_AST_BITCAST;
+  if (mode == 3) kind = BOOT_AST_OFFSET;
+  if (mode == 6 || mode == 7) kind = BOOT_AST_LAYOUT_VALUE_QUERY;
+  usize id = boot_expr_node(ast, stream, error, kind, first, first);
+  if (id == 0 || !boot_expr_attach(ast, stream, error, id, operand)) return 0;
+  if (rhs != 0 && !boot_expr_attach(ast, stream, error, id, rhs)) return 0;
+  return id;
+}
+
+// Precedence climbing. Prefix operands include postfix operations but no binary
+// operators. Recursive calls are bounded; left-associative chains use a loop.
+// This internal function only creates and links nodes from the current parse.
+usize boot_expr_climb(BootAst* ast, BootTokenStream* stream, BootExprError* error, u32 minimum, usize depth) {
+  if (depth >= BOOT_EXPR_MAX_DEPTH) {
+    boot_expr_fail(stream, error, BOOT_EXPR_DEPTH, 0);
+    return 0;
+  }
+  usize first = stream->cursor;
+  u32 kind = boot_stream_peek(stream, 0)->kind;
+  usize left = 0;
+  u32 query = boot_expr_query_kind(stream);
+  bool postfix = true;
+  if (query != 0) {
+    left = boot_expr_query(ast, stream, error, query, depth);
+    postfix = false;
+  } else if (kind == BOOT_TOK_LPAREN && boot_expr_cast_start(stream)) {
+    boot_stream_advance(stream);
+    usize type_id = boot_expr_query_type(ast, stream, error, depth + 1, 8);
+    if (type_id == 0 || !boot_expr_expect(stream, error, BOOT_TOK_RPAREN)) return 0;
+    usize operand = boot_expr_climb(ast, stream, error, 11, depth + 1);
+    if (operand == 0) return 0;
+    left = boot_expr_node(ast, stream, error, BOOT_AST_CAST, first, first);
+    if (left == 0 || !boot_expr_attach(ast, stream, error, left, type_id) || !boot_expr_attach(ast, stream, error, left, operand)) return 0;
+    postfix = false;
+  } else if (kind == BOOT_TOK_IDENT || boot_expr_literal(kind)) {
+    boot_stream_advance(stream);
+    u32 node_kind = BOOT_AST_LITERAL;
+    if (kind == BOOT_TOK_IDENT) node_kind = BOOT_AST_IDENT;
+    left = boot_expr_node(ast, stream, error, node_kind, first, first);
+  } else if (kind == BOOT_TOK_SWITCH) {
+    left = boot_switch_expr_inner(ast, stream, error, depth);
+  } else if (kind == BOOT_TOK_LPAREN) {
+    boot_stream_advance(stream);
+    usize inner = boot_expr_climb(ast, stream, error, 1, depth + 1);
+    if (inner == 0 || !boot_expr_expect(stream, error, BOOT_TOK_RPAREN)) return 0;
+    left = boot_expr_node(ast, stream, error, BOOT_AST_GROUP, first, first);
+    if (left == 0 || !boot_expr_attach(ast, stream, error, left, inner)) return 0;
+  } else if (boot_expr_prefix(kind)) {
+    boot_stream_advance(stream);
+    if (kind == BOOT_TOK_AT && !boot_expr_expect(stream, error, BOOT_TOK_COMPTIME)) return 0;
+    usize operand = boot_expr_climb(ast, stream, error, 11, depth + 1);
+    if (operand == 0) return 0;
+    left = boot_expr_node(ast, stream, error, BOOT_AST_UNARY, first, first);
+    if (left == 0 || !boot_expr_attach(ast, stream, error, left, operand)) return 0;
+  } else {
+    boot_expr_fail(stream, error, BOOT_EXPR_OPERAND, 0);
+    return 0;
+  }
+  if (left == 0) return 0;
+
+  while (true) {
+    kind = boot_stream_peek(stream, 0)->kind;
+    usize anchor = stream->cursor;
+    if (postfix && kind == BOOT_TOK_LPAREN) {
+      boot_stream_advance(stream);
+      usize call = boot_expr_node(ast, stream, error, BOOT_AST_CALL, first, anchor);
+      if (call == 0 || !boot_expr_attach(ast, stream, error, call, left)) return 0;
+      if (boot_stream_peek(stream, 0)->kind != BOOT_TOK_RPAREN) {
+        while (true) {
+          usize arg = boot_expr_climb(ast, stream, error, 1, depth + 1);
+          if (arg == 0) return 0;
+          if (!boot_ast_extend(ast, call, stream->cursor) || !boot_expr_attach(ast, stream, error, call, arg)) return 0;
+          if (!boot_stream_match(stream, BOOT_TOK_COMMA)) break;
+        }
+      }
+      if (!boot_expr_expect(stream, error, BOOT_TOK_RPAREN)) return 0;
+      if (!boot_ast_extend(ast, call, stream->cursor)) return 0;
+      left = call;
+    } else if (postfix && kind == BOOT_TOK_LBRACKET) {
+      boot_stream_advance(stream);
+      usize index = boot_expr_climb(ast, stream, error, 1, depth + 1);
+      if (index == 0 || !boot_expr_expect(stream, error, BOOT_TOK_RBRACKET)) return 0;
+      usize node = boot_expr_node(ast, stream, error, BOOT_AST_INDEX, first, anchor);
+      if (node == 0 || !boot_expr_attach(ast, stream, error, node, left) || !boot_expr_attach(ast, stream, error, node, index)) return 0;
+      left = node;
+    } else if (postfix && (kind == BOOT_TOK_DOT || kind == BOOT_TOK_ARROW)) {
+      boot_stream_advance(stream);
+      usize field = stream->cursor;
+      if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+      usize name = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, field, field);
+      if (name == 0) return 0;
+      usize node = boot_expr_node(ast, stream, error, BOOT_AST_MEMBER, first, anchor);
+      if (node == 0 || !boot_expr_attach(ast, stream, error, node, left) || !boot_expr_attach(ast, stream, error, node, name)) return 0;
+      left = node;
+    } else {
+      u32 precedence = boot_expr_precedence(kind);
+      if (precedence < minimum) break;
+      boot_stream_advance(stream);
+      usize right = boot_expr_climb(ast, stream, error, precedence + 1, depth + 1);
+      if (right == 0) return 0;
+      usize node = boot_expr_node(ast, stream, error, BOOT_AST_BINARY, first, anchor);
+      if (node == 0 || !boot_expr_attach(ast, stream, error, node, left) || !boot_expr_attach(ast, stream, error, node, right)) return 0;
+      left = node;
+      postfix = true;
+    }
+  }
+  return left;
+}
+
+// Parse one expression, leaving its delimiter unconsumed. The caller decides
+// which delimiter is legal. Failure restores cursor and node count; previous
+// nodes are untouched, and the diagnostic retains the original failure location.
+usize boot_expr_parse(BootAst* ast, BootTokenStream* stream, BootExprError* error) {
+  error->status = BOOT_EXPR_OK;
+  error->expected = 0;
+  error->actual = 0;
+  error->offset = 0;
+  error->line = 0;
+  error->column = 0;
+  if (ast->nodes == null || stream->buffer == null || ast->buffer != stream->buffer || stream->cursor >= stream->buffer->count) {
+    error->status = BOOT_EXPR_BAD_STATE;
+    return 0;
+  }
+  usize mark = stream->cursor;
+  usize count = ast->count;
+  usize id = boot_expr_climb(ast, stream, error, 1, 0);
+  if (id == 0) {
+    boot_expr_fail(stream, error, BOOT_EXPR_BAD_STATE, 0);
+    stream->cursor = mark;
+    ast->count = count;
+  }
+  return id;
+}

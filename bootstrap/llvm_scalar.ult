@@ -1,0 +1,1586 @@
+include "llvm_functions.ult";
+
+const i32 BOOT_LLVM_BODY_OK = 0;
+const i32 BOOT_LLVM_BODY_STATE = 1;
+const i32 BOOT_LLVM_BODY_SEMANTIC = 2;
+const i32 BOOT_LLVM_BODY_UNSUPPORTED = 3;
+const i32 BOOT_LLVM_BODY_VERIFY = 4;
+const i32 BOOT_LLVM_BODY_SPACE = 5;
+struct BootLLVMBodyError alias BootLLVMBodyError {
+  i32 status;
+  usize occurrence;
+  usize node;
+};
+struct BootLLVMScalarBody alias BootLLVMScalarBody {
+  BootLLVMFunctions* registry;
+  BootFunctionState* session;
+  BootSignature* sig;
+  BootAst* ast;
+  BootLLVMFunction* entry;
+  BootLLVMBodyError* error;
+  BootLLVMValue* slots;
+  BootLLVMBlock break_block;
+  BootLLVMBlock continue_block;
+  BootLLVMValue new_arithmetic_error;
+  BootLLVMValue new_bounds_error;
+  BootLLVMValue new_memmove;
+  BootLLVMValue new_print_i32;
+  BootLLVMValue new_print_i64;
+  BootLLVMValue new_print_u64;
+  BootLLVMValue new_print_char;
+  BootLLVMValue new_print_str;
+  BootLLVMValue new_print_bool;
+};
+
+internal BootLLVMValue boot_llvm_scalar_fail(BootLLVMScalarBody* body, usize id) {
+  // Preserve the first specific failure when a caller propagates null.
+  // Cleanup failures may still override the status explicitly.
+  if (body->error->status == BOOT_LLVM_BODY_STATE && body->error->node == 0) {
+    body->error->status = BOOT_LLVM_BODY_UNSUPPORTED;
+    body->error->node = id;
+  }
+  return null;
+}
+
+internal bool boot_llvm_scalar_supported(BootTypes* types, usize id) {
+  return boot_sem_integer_bits(types,id) != 0 || id == boot_sem_primitive(types,BOOT_TOK_BOOL) || id == boot_sem_primitive(types,BOOT_TOK_CHAR) || id == boot_sem_primitive(types,BOOT_TOK_STR) || boot_expr_pointer(types,id);
+}
+
+// Arrays and verified records use ordinary addressable storage. Record
+// leaf operations are checked separately when lowering each field.
+internal bool boot_llvm_storage_supported(BootTypes* types, usize id) {
+  for (usize depth = 0; depth < 128; depth++) {
+    if (boot_llvm_scalar_supported(types,id)) return true;
+    BootSemanticType* item = boot_sem_type_get(types,id);
+    if (item == null) return false;
+    if (item->key.kind == BOOT_SEM_STRUCT) return true;
+    if (item->key.kind != BOOT_SEM_ARRAY || item->key.extent == 0) return false;
+    id = item->key.element;
+  }
+  return false;
+}
+
+// All addressable scalar bindings have a slot indexed by lexical identity.
+internal usize boot_llvm_scalar_local(BootLLVMScalarBody* body, usize id) {
+  BootBindings* bindings = &body->session->bindings;
+  if (id == 0 || id > bindings->node_count) return 0;
+  BootBindingRef ref = bindings->refs[id - 1];
+  if (ref.kind != BOOT_BIND_LOCAL || ref.id == 0 || ref.id > bindings->locals.symbol_count) return 0;
+  return ref.id;
+}
+
+internal BootLLVMValue boot_llvm_scalar_convert(BootLLVMScalarBody* body, usize id, BootLLVMValue value, usize from, usize dest) {
+  BootTypes* types = &body->registry->unit->resolution.types;
+  BootLLVMType target = boot_llvm_layout_type(body->registry->records,dest);
+  if (value == null || target == null) return boot_llvm_scalar_fail(body,id);
+  if (from == dest && LLVMTypeOf(value) == target) return value;
+  u32 from_bits = boot_sem_integer_bits(types,from);
+  u32 to_bits = boot_sem_integer_bits(types,dest);
+  if (from_bits == 0 || to_bits == 0 || !boot_overload_widen(types,from,dest)) return boot_llvm_scalar_fail(body,id);
+  if (from_bits == to_bits && LLVMTypeOf(value) == target) return value;
+  if (from_bits >= to_bits) return boot_llvm_scalar_fail(body,id);
+  BootLLVMBuilder builder = body->registry->records->backend->builder;
+  u8[1] name = {0};
+  if (boot_sem_signed(types,from)) return LLVMBuildSExt(builder,value,target,name);
+  return LLVMBuildZExt(builder,value,target,name);
+}
+
+// LLVM 23 requires the supplied bits to fit the destination width.
+internal BootLLVMValue boot_llvm_scalar_int(BootTypes* types, usize id, BootLLVMType target, u64 bits) {
+  u32 width = boot_sem_integer_bits(types,id);
+  if (width != 0 && width < 64) bits = bits & (((u64)1 << width) - 1);
+  return LLVMConstInt(target,bits,0);
+}
+
+internal usize boot_llvm_global_symbol(BootLLVMScalarBody* body, usize id) {
+  BootBindings* bindings = &body->session->bindings;
+  if (id == 0 || id > bindings->node_count) return 0;
+  BootBindingRef ref = bindings->refs[id - 1];
+  if (ref.kind != BOOT_BIND_GLOBAL || ref.id == 0 || ref.id > body->registry->unit->globals.count) return 0;
+  return ref.id;
+}
+
+internal BootLLVMValue boot_llvm_global_read(BootLLVMScalarBody* body, usize id, usize dest) {
+  usize symbol = boot_llvm_global_symbol(body,id);
+  BootGlobalValue* info = boot_global_get(&body->session->access,symbol);
+  BootTypes* types = &body->registry->unit->resolution.types;
+  if (info == null || info->state != BOOT_GLOBAL_READY || !boot_llvm_scalar_supported(types,info->type_id)) return boot_llvm_scalar_fail(body,id);
+  BootLLVMType type_value = boot_llvm_layout_type(body->registry->records,info->type_id);
+  if (type_value == null) return boot_llvm_scalar_fail(body,id);
+  BootLLVMValue value = null;
+  if (info->constant) {
+    if (boot_expr_pointer(types,info->type_id) || info->type_id == boot_sem_primitive(types,BOOT_TOK_STR) || info->type_id == boot_sem_primitive(types,BOOT_TOK_CHAR)) return boot_llvm_scalar_fail(body,id);
+    value = boot_llvm_scalar_int(types,info->type_id,type_value,info->bits);
+  } else {
+    BootLLVMValue address = boot_llvm_global_get(body->registry,symbol);
+    if (address == null) return boot_llvm_scalar_fail(body,id);
+    u8[1] name = {0};
+    value = LLVMBuildLoad2(body->registry->records->backend->builder,type_value,address,name);
+  }
+  return boot_llvm_scalar_convert(body,id,value,info->type_id,dest);
+}
+
+internal BootLLVMValue boot_llvm_scalar_read(BootLLVMScalarBody* body, usize id, usize dest) {
+  usize local = boot_llvm_scalar_local(body,id);
+  if (local == 0) return boot_llvm_global_read(body,id,dest);
+  BootLocalType* info = body->session->bindings.info + local - 1;
+  BootTypes* types = &body->registry->unit->resolution.types;
+  usize from = info->type_id;
+  if (info->constant_type != 0) from = info->constant_type;
+  if (!boot_llvm_scalar_supported(types,from) || info->shape != BOOT_SIG_VALUE) return boot_llvm_scalar_fail(body,id);
+  BootLLVMType type_value = boot_llvm_layout_type(body->registry->records,from);
+  if (type_value == null) return boot_llvm_scalar_fail(body,id);
+  BootLLVMValue value = null;
+  if (info->constant_type != 0) {
+    if (boot_expr_pointer(types,from) || from == boot_sem_primitive(types,BOOT_TOK_STR) || from == boot_sem_primitive(types,BOOT_TOK_CHAR)) return boot_llvm_scalar_fail(body,id);
+    value = boot_llvm_scalar_int(types,from,type_value,info->constant_bits);
+  }
+  else {
+    if (body->slots[local - 1] == null) return boot_llvm_scalar_fail(body,id);
+    u8[1] name = {0};
+    value = LLVMBuildLoad2(body->registry->records->backend->builder,type_value,body->slots[local - 1],name);
+  }
+  return boot_llvm_scalar_convert(body,id,value,from,dest);
+}
+
+internal BootLLVMValue boot_llvm_storage_alloc(BootLLVMScalarBody* body, usize id, usize type_id) {
+  BootTypes* types = &body->registry->unit->resolution.types;
+  if (!boot_llvm_storage_supported(types,type_id)) return boot_llvm_scalar_fail(body,id);
+  BootLLVMType type_value = boot_llvm_layout_type(body->registry->records,type_id);
+  if (type_value == null) return boot_llvm_scalar_fail(body,id);
+  u8[1] name = {0};
+  BootLLVMBuilder builder = body->registry->records->backend->builder;
+  BootLLVMBlock current = LLVMGetInsertBlock(builder);
+  BootLLVMBlock entry_block = LLVMGetFirstBasicBlock(body->entry->value);
+  if (current == null || entry_block == null) return boot_llvm_scalar_fail(body,id);
+  BootLLVMValue first = LLVMGetFirstInstruction(entry_block);
+  if (first == null) LLVMPositionBuilderAtEnd(builder,entry_block);
+  else LLVMPositionBuilderBefore(builder,first);
+  BootLLVMValue slot = LLVMBuildAlloca(builder,type_value,name);
+  LLVMPositionBuilderAtEnd(builder,current);
+  if (slot == null) return boot_llvm_scalar_fail(body,id);
+  return slot;
+}
+
+internal BootLLVMValue boot_llvm_storage_slot(BootLLVMScalarBody* body, usize id, usize local, usize type_id) {
+  if (local == 0 || local > body->session->bindings.locals.symbol_count || body->slots[local - 1] != null) return boot_llvm_scalar_fail(body,id);
+  BootLocalType* info = body->session->bindings.info + local - 1;
+  usize requested = info->explicit_align;
+  BootLLVMValue slot = boot_llvm_storage_alloc(body,id,type_id);
+  if (slot == null) return null;
+  if (requested != 0) {
+    BootLLVMRecordState* records = body->registry->records;
+    BootLLVMType storage = boot_llvm_layout_type(records,type_id);
+    if (storage == null || requested > (usize)536870912 || (requested & (requested - 1)) != 0) return boot_llvm_scalar_fail(body,id);
+    u32 natural = LLVMABIAlignmentOfType(records->backend->target_data,storage);
+    if (natural == 0) return boot_llvm_scalar_fail(body,id);
+    if (requested > (usize)natural) LLVMSetAlignment(slot,(u32)requested);
+  }
+  body->slots[local - 1] = slot;
+  return slot;
+}
+
+internal bool boot_llvm_scalar_slot(BootLLVMScalarBody* body, usize id, usize local, usize type_id, BootLLVMValue value) {
+  BootTypes* types = &body->registry->unit->resolution.types;
+  BootLLVMType type_value = boot_llvm_layout_type(body->registry->records,type_id);
+  if (!boot_llvm_storage_supported(types,type_id) || type_value == null || value == null || LLVMTypeOf(value) != type_value) { boot_llvm_scalar_fail(body,id); return false; }
+  BootLLVMValue slot = boot_llvm_storage_slot(body,id,local,type_id);
+  return slot != null && LLVMBuildStore(body->registry->records->backend->builder,value,slot) != null;
+}
+
+internal bool boot_llvm_scalar_params(BootLLVMScalarBody* body) {
+  BootUnitState* unit = body->registry->unit;
+  for (usize i = 0; i < body->sig->count; i++) {
+    BootSignatureParam* param = unit->signatures.params + body->sig->first + i;
+    BootAstNode* syntax = boot_ast_get(body->ast,param->node);
+    if (syntax == null) { boot_llvm_scalar_fail(body,param->node); return false; }
+    usize local = boot_llvm_scalar_local(body,syntax->parent);
+    BootLLVMValue incoming = LLVMGetParam(body->entry->value,(u32)i);
+    if (param->shape == BOOT_SIG_BORROW || param->shape == BOOT_SIG_UNSIZED) {
+      usize element = param->type_id;
+      if (param->shape == BOOT_SIG_BORROW) {
+        BootSemanticType* array = boot_sem_type_get(&unit->resolution.types,element);
+        if (array == null || array->key.kind != BOOT_SEM_ARRAY || array->key.extent == 0) { boot_llvm_scalar_fail(body,param->node); return false; }
+        element = array->key.element;
+      }
+      if (local == 0 || body->slots[local - 1] != null || !boot_llvm_storage_supported(&unit->resolution.types,element) || incoming == null || LLVMTypeOf(incoming) != LLVMPointerTypeInContext(body->registry->records->backend->context,0)) { boot_llvm_scalar_fail(body,param->node); return false; }
+      body->slots[local - 1] = incoming;
+    } else {
+      if (param->shape != BOOT_SIG_VALUE) { boot_llvm_scalar_fail(body,param->node); return false; }
+      if (!boot_llvm_scalar_slot(body,param->node,local,param->type_id,incoming)) return false;
+    }
+  }
+  return true;
+}
+
+// Ordinary inference visits children of comparisons and bitwise operators
+// without recording destination checks. Use the captured values and the same
+// conversion/common-type rules as the semantic pass, never re-infer syntax.
+internal bool boot_llvm_scalar_context(BootTypes* types, BootTypedExpr* typed, usize dest) {
+  if (typed == null) return false;
+  if (typed->checked_type != 0 || typed->context_type != 0) {
+    if (typed->context_type != dest) return false;
+    usize checked = typed->checked_type;
+    for (usize depth = 0; depth < 128; depth++) {
+      if (checked == dest) return true;
+      BootSemanticType* shape = boot_sem_type_get(types,checked);
+      if (shape == null || shape->key.kind != BOOT_SEM_ARRAY) return false;
+      checked = shape->key.element;
+    }
+    return false;
+  }
+  return typed->inferred && boot_expr_conversion(types,typed->value,dest) == BOOT_EXPR_TYPE_OK;
+}
+
+internal i32 boot_llvm_scalar_predicate(u32 token, bool signed_value) {
+  if (token == BOOT_TOK_EQUAL_EQUAL) return BOOT_LLVM_INT_EQ;
+  if (token == BOOT_TOK_BANG_EQUAL) return BOOT_LLVM_INT_NE;
+  if (token == BOOT_TOK_LESS) {
+    if (signed_value) return BOOT_LLVM_INT_SLT;
+    return BOOT_LLVM_INT_ULT;
+  }
+  if (token == BOOT_TOK_LESS_EQUAL) {
+    if (signed_value) return BOOT_LLVM_INT_SLE;
+    return BOOT_LLVM_INT_ULE;
+  }
+  if (token == BOOT_TOK_GREATER) {
+    if (signed_value) return BOOT_LLVM_INT_SGT;
+    return BOOT_LLVM_INT_UGT;
+  }
+  if (token == BOOT_TOK_GREATER_EQUAL) {
+    if (signed_value) return BOOT_LLVM_INT_SGE;
+    return BOOT_LLVM_INT_UGE;
+  }
+  return 0;
+}
+
+// Use the same external runtime symbol and reason codes as Stage 0. A
+// declaration created during a failed body belongs to that transaction.
+internal bool boot_llvm_scalar_guard(BootLLVMScalarBody* body, usize id, BootLLVMValue invalid, BootLLVMValue reason) {
+  BootLLVMBackend* backend = body->registry->records->backend;
+  BootLLVMBuilder builder = backend->builder;
+  u8[20] runtime_name = {114,116,95,97,114,105,116,104,109,101,116,105,99,95,101,114,114,111,114,0};
+  BootLLVMType reason_type = LLVMIntTypeInContext(backend->context,32);
+  BootLLVMType signature = LLVMFunctionType(LLVMVoidTypeInContext(backend->context),&reason_type,1,0);
+  BootLLVMValue callee = LLVMGetNamedFunction(backend->module,runtime_name);
+  if (LLVMGetNamedGlobal(backend->module,runtime_name) != null) { boot_llvm_scalar_fail(body,id); return false; }
+  if (callee != null) {
+    // A source declaration must never impersonate the runtime error handler.
+    for (usize i = 0; i < body->registry->count; i++) {
+      if (body->registry->slots[i].value == callee) { boot_llvm_scalar_fail(body,id); return false; }
+    }
+    if (LLVMGlobalGetValueType(callee) != signature || LLVMCountBasicBlocks(callee) != 0) { boot_llvm_scalar_fail(body,id); return false; }
+  } else {
+    callee = LLVMAddFunction(backend->module,runtime_name,signature);
+    if (callee == null) { boot_llvm_scalar_fail(body,id); return false; }
+    body->new_arithmetic_error = callee;
+  }
+  u8[5] fail_name = {102,97,105,108,0};
+  u8[5] safe_name = {115,97,102,101,0};
+  u8[1] name = {0};
+  BootLLVMBlock fail_block = LLVMAppendBasicBlockInContext(backend->context,body->entry->value,fail_name);
+  BootLLVMBlock safe_block = LLVMAppendBasicBlockInContext(backend->context,body->entry->value,safe_name);
+  if (fail_block == null || safe_block == null || LLVMBuildCondBr(builder,invalid,fail_block,safe_block) == null) { boot_llvm_scalar_fail(body,id); return false; }
+  LLVMPositionBuilderAtEnd(builder,fail_block);
+  if (LLVMBuildCall2(builder,signature,callee,&reason,1,name) == null || LLVMBuildUnreachable(builder) == null) { boot_llvm_scalar_fail(body,id); return false; }
+  LLVMPositionBuilderAtEnd(builder,safe_block);
+  return true;
+}
+
+internal BootLLVMValue boot_llvm_scalar_divrem(BootLLVMScalarBody* body, usize id, usize type_id, BootLLVMValue left, BootLLVMValue right, bool remainder) {
+  BootTypes* types = &body->registry->unit->resolution.types;
+  BootLLVMBackend* backend = body->registry->records->backend;
+  BootLLVMBuilder builder = backend->builder;
+  BootLLVMType llvm_type = LLVMTypeOf(left);
+  u32 width = boot_sem_integer_bits(types,type_id);
+  if (width == 0 || LLVMTypeOf(right) != llvm_type) return boot_llvm_scalar_fail(body,id);
+  u8[1] name = {0};
+  BootLLVMValue zero = LLVMBuildICmp(builder,BOOT_LLVM_INT_EQ,right,LLVMConstInt(llvm_type,0,0),name);
+  BootLLVMValue invalid = zero;
+  bool signed_value = boot_sem_signed(types,type_id);
+  if (signed_value) {
+    u64 min_bits = (u64)1 << (width - 1);
+    BootLLVMValue minimum = LLVMConstInt(llvm_type,min_bits,0);
+    BootLLVMValue negative_one = boot_llvm_scalar_int(types,type_id,llvm_type,~((u64)0));
+    BootLLVMValue is_min = LLVMBuildICmp(builder,BOOT_LLVM_INT_EQ,left,minimum,name);
+    BootLLVMValue is_negative_one = LLVMBuildICmp(builder,BOOT_LLVM_INT_EQ,right,negative_one,name);
+    invalid = LLVMBuildOr(builder,zero,LLVMBuildAnd(builder,is_min,is_negative_one,name),name);
+  }
+  BootLLVMType reason_type = LLVMIntTypeInContext(backend->context,32);
+  BootLLVMValue reason = LLVMBuildSelect(builder,zero,LLVMConstInt(reason_type,1,0),LLVMConstInt(reason_type,2,0),name);
+  if (!boot_llvm_scalar_guard(body,id,invalid,reason)) return null;
+  if (signed_value) {
+    if (remainder) return LLVMBuildSRem(builder,left,right,name);
+    return LLVMBuildSDiv(builder,left,right,name);
+  }
+  if (remainder) return LLVMBuildURem(builder,left,right,name);
+  return LLVMBuildUDiv(builder,left,right,name);
+}
+
+// Sign extend signed counts and zero extend unsigned counts to i64 before
+// the unsigned range comparison. Never truncate an unchecked shift count.
+internal BootLLVMValue boot_llvm_scalar_shift(BootLLVMScalarBody* body, usize id, usize type_id, BootLLVMValue left, usize count_type, BootLLVMValue count, bool right_shift) {
+  BootTypes* types = &body->registry->unit->resolution.types;
+  BootLLVMBackend* backend = body->registry->records->backend;
+  BootLLVMBuilder builder = backend->builder;
+  u32 width = boot_sem_integer_bits(types,type_id);
+  u32 count_width = boot_sem_integer_bits(types,count_type);
+  if (width == 0 || count_width == 0) return boot_llvm_scalar_fail(body,id);
+  BootLLVMType wide = LLVMIntTypeInContext(backend->context,64);
+  u8[1] name = {0};
+  BootLLVMValue amount = count;
+  if (count_width < 64) {
+    if (boot_sem_signed(types,count_type)) amount = LLVMBuildSExt(builder,count,wide,name);
+    else amount = LLVMBuildZExt(builder,count,wide,name);
+  }
+  BootLLVMValue invalid = LLVMBuildICmp(builder,BOOT_LLVM_INT_UGE,amount,LLVMConstInt(wide,(u64)width,0),name);
+  BootLLVMType reason_type = LLVMIntTypeInContext(backend->context,32);
+  if (!boot_llvm_scalar_guard(body,id,invalid,LLVMConstInt(reason_type,4,0))) return null;
+  if (width < 64) amount = LLVMBuildTrunc(builder,amount,LLVMTypeOf(left),name);
+  if (!right_shift) return LLVMBuildShl(builder,left,amount,name);
+  if (boot_sem_signed(types,type_id)) return LLVMBuildAShr(builder,left,amount,name);
+  return LLVMBuildLShr(builder,left,amount,name);
+}
+
+
+// Unsized borrows have no array value type or known length. Their slot is
+// the incoming data address; never load it as though it were a scalar slot.
+internal BootLLVMValue boot_llvm_unsized_address(BootLLVMScalarBody* body, usize id, usize element) {
+  if (element == 0 || boot_expr_unsized_element(body->ast,&body->session->bindings,id,0) != element) return boot_llvm_scalar_fail(body,id);
+  usize local = boot_llvm_scalar_local(body,boot_call_ungroup(body->ast,id));
+  if (local == 0 || body->slots[local - 1] == null) return boot_llvm_scalar_fail(body,id);
+  return body->slots[local - 1];
+}
+
+internal BootLLVMValue boot_llvm_borrow_argument(BootLLVMScalarBody* body, usize id, BootSignatureParam* param, usize depth) {
+  if (depth >= 128) return boot_llvm_scalar_fail(body,id);
+  BootTypes* types = &body->registry->unit->resolution.types;
+  usize element = param->type_id;
+  usize extent = 0;
+  if (param->shape == BOOT_SIG_BORROW) {
+    BootSemanticType* array = boot_sem_type_get(types,element);
+    if (array == null || array->key.kind != BOOT_SEM_ARRAY || array->key.extent == 0) return boot_llvm_scalar_fail(body,id);
+    element = array->key.element;
+    extent = array->key.extent;
+  } else if (param->shape != BOOT_SIG_UNSIZED) return boot_llvm_scalar_fail(body,id);
+  if (!boot_llvm_storage_supported(types,element)) return boot_llvm_scalar_fail(body,id);
+  usize unsized = boot_expr_unsized_element(body->ast,&body->session->bindings,id,0);
+  if (unsized != 0) {
+    if (extent != 0 || unsized != element) return boot_llvm_scalar_fail(body,id);
+    return boot_llvm_unsized_address(body,id,element);
+  }
+  BootTypedExpr* typed = boot_function_expression(body->session,id);
+  if (typed == null || !typed->inferred) return boot_llvm_scalar_fail(body,id);
+  usize actual = typed->value.type_id;
+  BootSemanticType* storage = boot_sem_type_get(types,actual);
+  if (storage == null || storage->key.element != element) return boot_llvm_scalar_fail(body,id);
+  if (storage->key.kind == BOOT_SEM_ARRAY && storage->key.extent >= extent) return boot_llvm_scalar_place(body,id,depth + 1);
+  if (extent == 0 && storage->key.kind == BOOT_SEM_POINTER) return boot_llvm_scalar_expr(body,id,actual,depth + 1);
+  return boot_llvm_scalar_fail(body,id);
+}
+
+// Builtin print is statement-only; its runtime ABI is not the source type.
+internal BootLLVMValue boot_llvm_print(BootLLVMScalarBody* body, usize id, BootAstNode* call, usize depth) {
+  BootTypes* types = &body->registry->unit->resolution.types;
+  BootLLVMBackend* backend = body->registry->records->backend;
+  BootAstNode* base = boot_ast_get(body->ast,call->first_child);
+  if (base == null || !boot_call_print_name(body->ast,boot_call_ungroup(body->ast,call->first_child))) return boot_llvm_scalar_fail(body,id);
+  usize arg = base->next_sibling;
+  BootAstNode* syntax = boot_ast_get(body->ast,arg);
+  BootTypedExpr* info = boot_function_expression(body->session,arg);
+  if (syntax == null || syntax->next_sibling != 0 || info == null || !info->inferred) return boot_llvm_scalar_fail(body,id);
+  usize source = info->value.type_id;
+  u32 width = boot_sem_integer_bits(types,source);
+  bool signed_value = boot_sem_signed(types,source);
+  u8[13] print_name_str = {114,116,95,112,114,105,110,116,95,115,116,114,0};
+  u8[14] print_name_char = {114,116,95,112,114,105,110,116,95,99,104,97,114,0};
+  u8[14] print_name_bool = {114,116,95,112,114,105,110,116,95,98,111,111,108,0};
+  u8[13] print_name_u64 = {114,116,95,112,114,105,110,116,95,117,54,52,0};
+  u8[13] print_name_i64 = {114,116,95,112,114,105,110,116,95,105,54,52,0};
+  u8[13] print_name_i32 = {114,116,95,112,114,105,110,116,95,105,51,50,0};
+  u8* runtime_name = null;
+  BootLLVMValue* created = null;
+  BootLLVMType abi = LLVMIntTypeInContext(backend->context,32);
+  bool extend_signed = false;
+  if (source == boot_sem_primitive(types,BOOT_TOK_STR)) {
+    runtime_name = &print_name_str[0];
+    created = &body->new_print_str;
+    abi = LLVMPointerTypeInContext(backend->context,0);
+  }
+  else if (source == boot_sem_primitive(types,BOOT_TOK_CHAR)) {
+    runtime_name = &print_name_char[0];
+    created = &body->new_print_char;
+  }
+  else if (source == boot_sem_primitive(types,BOOT_TOK_BOOL)) {
+    runtime_name = &print_name_bool[0];
+    created = &body->new_print_bool;
+  }
+  else if (width == 64 && !signed_value) {
+    runtime_name = &print_name_u64[0];
+    created = &body->new_print_u64;
+    abi = LLVMIntTypeInContext(backend->context,64);
+  }
+  else if (width == 64 || (width == 32 && !signed_value)) {
+    runtime_name = &print_name_i64[0];
+    created = &body->new_print_i64;
+    abi = LLVMIntTypeInContext(backend->context,64);
+  }
+  else if (width != 0) {
+    runtime_name = &print_name_i32[0];
+    created = &body->new_print_i32;
+    extend_signed = signed_value;
+  }
+  else return boot_llvm_scalar_fail(body,id);
+  BootLLVMType signature = LLVMFunctionType(LLVMVoidTypeInContext(backend->context),&abi,1,0);
+  if (LLVMGetNamedGlobal(backend->module,runtime_name) != null) return boot_llvm_scalar_fail(body,id);
+  BootLLVMValue callee = LLVMGetNamedFunction(backend->module,runtime_name);
+  if (callee != null) {
+    for (usize i = 0; i < body->registry->count; i++) {
+      if (body->registry->slots[i].value == callee) return boot_llvm_scalar_fail(body,id);
+    }
+    if (LLVMGlobalGetValueType(callee) != signature || LLVMCountBasicBlocks(callee) != 0) return boot_llvm_scalar_fail(body,id);
+  } else {
+    callee = LLVMAddFunction(backend->module,runtime_name,signature);
+    if (callee == null) return boot_llvm_scalar_fail(body,id);
+    *created = callee;
+  }
+  BootLLVMValue value = boot_llvm_scalar_expr(body,arg,source,depth + 1);
+  if (value == null) return null;
+  u8[1] name = {0};
+  if (LLVMTypeOf(value) != abi) {
+    if (extend_signed) value = LLVMBuildSExt(backend->builder,value,abi,name);
+    else value = LLVMBuildZExt(backend->builder,value,abi,name);
+  }
+  if (value == null || LLVMTypeOf(value) != abi) return boot_llvm_scalar_fail(body,id);
+  return LLVMBuildCall2(backend->builder,signature,callee,&value,1,name);
+}
+
+// The semantic session already selected the canonical overload. Evaluate
+// each argument once in source order, using its declared parameter type.
+// The arena vector survives nested calls, whose own marks nest above it.
+internal BootLLVMValue boot_llvm_scalar_call(BootLLVMScalarBody* body, usize id, usize depth) {
+  if (depth >= 128) return boot_llvm_scalar_fail(body,id);
+  BootTypedExpr* typed = boot_function_expression(body->session,id);
+  BootAstNode* call = boot_ast_get(body->ast,id);
+  if (call == null || call->kind != BOOT_AST_CALL || typed == null || !typed->called || typed->call.indirect) return boot_llvm_scalar_fail(body,id);
+  if (typed->call.occurrence == 0) return boot_llvm_print(body,id,call,depth);
+  BootUnitState* unit = body->registry->unit;
+  BootTypes* types = &unit->resolution.types;
+  usize occurrence = typed->call.occurrence;
+  BootLLVMFunction* target = boot_llvm_function_get(body->registry,occurrence);
+  BootSignature* sig = boot_sig_get(&unit->signatures,occurrence);
+  if (target == null || sig == null || sig->entry_point || sig->result != typed->call.result || sig->count > (usize)4294967295 || sig->first > unit->signatures.param_count || sig->count > unit->signatures.param_count - sig->first) return boot_llvm_scalar_fail(body,id);
+  if (sig->result != boot_sem_primitive(types,BOOT_TOK_VOID) && (!boot_llvm_storage_supported(types,sig->result) || ((!target->definition || sig->external) && !boot_llvm_scalar_supported(types,sig->result)))) return boot_llvm_scalar_fail(body,id);
+  BootAstNode* base = boot_ast_get(body->ast,call->first_child);
+  if (base == null) return boot_llvm_scalar_fail(body,id);
+  usize arg = base->next_sibling;
+  // Validate the entire signature before emitting any argument instructions.
+  for (usize i = 0; i < sig->count; i++) {
+    BootSignatureParam* param = unit->signatures.params + sig->first + i;
+    if (param->shape == BOOT_SIG_VALUE) {
+      if (!boot_llvm_storage_supported(types,param->type_id) || ((!target->definition || sig->external) && !boot_llvm_scalar_supported(types,param->type_id))) return boot_llvm_scalar_fail(body,id);
+    } else if (param->shape != BOOT_SIG_BORROW && param->shape != BOOT_SIG_UNSIZED) return boot_llvm_scalar_fail(body,id);
+  }
+  BootArena* arena = unit->owner;
+  usize mark = arena->used;
+  BootLLVMValue* args = null;
+  if (sig->count != 0) {
+    if (sig->count <= ~((usize)0) / (usize)size(BootLLVMValue)) args = (BootLLVMValue*)boot_arena_push(arena,sig->count * (usize)size(BootLLVMValue),(usize)alignment(BootLLVMValue));
+    if (args == null) {
+      body->error->status = BOOT_LLVM_BODY_SPACE;
+      body->error->node = id;
+      return null;
+    }
+  }
+  bool ok = true;
+  for (usize i = 0; i < sig->count; i++) {
+    BootAstNode* syntax = boot_ast_get(body->ast,arg);
+    if (syntax == null) { boot_llvm_scalar_fail(body,id); ok = false; break; }
+    BootSignatureParam* param = unit->signatures.params + sig->first + i;
+    BootLLVMValue value = null;
+    BootLLVMType expected_type = null;
+    if (param->shape == BOOT_SIG_VALUE) {
+      expected_type = boot_llvm_layout_type(body->registry->records,param->type_id);
+      if (boot_llvm_scalar_supported(types,param->type_id)) value = boot_llvm_scalar_expr(body,arg,param->type_id,depth + 1);
+      else {
+        BootLLVMValue temp = boot_llvm_storage_alloc(body,arg,param->type_id);
+        if (temp != null && expected_type != null && boot_llvm_aggregate_init(body,arg,param->type_id,temp,depth + 1)) {
+          u8[1] name = {0};
+          value = LLVMBuildLoad2(body->registry->records->backend->builder,expected_type,temp,name);
+        }
+      }
+    } else {
+      value = boot_llvm_borrow_argument(body,arg,param,depth + 1);
+      expected_type = LLVMPointerTypeInContext(body->registry->records->backend->context,0);
+    }
+    if (value == null) { ok = false; break; }
+    if (LLVMTypeOf(value) != expected_type) { boot_llvm_scalar_fail(body,arg); ok = false; break; }
+    args[i] = value;
+    arg = syntax->next_sibling;
+  }
+  BootLLVMValue result = null;
+  if (ok) {
+    if (arg != 0) boot_llvm_scalar_fail(body,id);
+    else {
+      u8[1] name = {0};
+      result = LLVMBuildCall2(body->registry->records->backend->builder,target->signature,target->value,args,(u32)sig->count,name);
+      if (result == null) boot_llvm_scalar_fail(body,id);
+    }
+  }
+  if (!boot_arena_rewind(arena,mark)) {
+    body->error->status = BOOT_LLVM_BODY_STATE;
+    body->error->node = id;
+    return null;
+  }
+  return result;
+}
+
+// Use the same i64 offset convention as Stage 0: signed inputs extend
+// with their sign, unsigned inputs with zero. GEP applies target index width.
+internal BootLLVMValue boot_llvm_pointer_offset(BootLLVMScalarBody* body, usize id, usize depth) {
+  BootTypes* types = &body->registry->unit->resolution.types;
+  BootTypedExpr* typed = boot_function_expression(body->session,id);
+  if (typed == null || !typed->inferred) return boot_llvm_scalar_fail(body,id);
+  usize actual = typed->value.type_id;
+  u32 width = boot_sem_integer_bits(types,actual);
+  if (width == 0 || width > 64) return boot_llvm_scalar_fail(body,id);
+  BootLLVMValue value = boot_llvm_scalar_expr(body,id,actual,depth + 1);
+  if (value == null || width == 64) return value;
+  BootLLVMBackend* backend = body->registry->records->backend;
+  BootLLVMType wide = LLVMIntTypeInContext(backend->context,64);
+  u8[1] name = {0};
+  if (boot_sem_signed(types,actual)) return LLVMBuildSExt(backend->builder,value,wide,name);
+  return LLVMBuildZExt(backend->builder,value,wide,name);
+}
+
+internal BootLLVMType boot_llvm_pointer_element(BootLLVMScalarBody* body, usize pointer_id) {
+  BootTypes* types = &body->registry->unit->resolution.types;
+  if (!boot_expr_pointer(types,pointer_id)) return null;
+  usize element = boot_sem_type_get(types,pointer_id)->key.element;
+  if (element == boot_sem_primitive(types,BOOT_TOK_VOID)) return null;
+  return boot_llvm_layout_type(body->registry->records,element);
+}
+
+internal BootLLVMValue boot_llvm_pointer_step(BootLLVMScalarBody* body, usize id, usize pointer_id, BootLLVMValue base, BootLLVMValue offset, bool subtract) {
+  BootLLVMType element = boot_llvm_pointer_element(body,pointer_id);
+  if (element == null || base == null || offset == null) return boot_llvm_scalar_fail(body,id);
+  BootLLVMBackend* backend = body->registry->records->backend;
+  u8[1] name = {0};
+  if (subtract) offset = LLVMBuildNeg(backend->builder,offset,name);
+  // Raw pointer arithmetic carries no inbounds/provenance promise.
+  return LLVMBuildGEP2(backend->builder,element,base,&offset,1,name);
+}
+
+internal BootLLVMValue boot_llvm_pointer_difference(BootLLVMScalarBody* body, usize id, usize pointer_id, BootLLVMValue left, BootLLVMValue right, usize dest) {
+  BootTypes* types = &body->registry->unit->resolution.types;
+  BootLLVMBackend* backend = body->registry->records->backend;
+  BootLLVMType element = boot_llvm_pointer_element(body,pointer_id);
+  if (element == null || left == null || right == null) return boot_llvm_scalar_fail(body,id);
+  u64 stride = LLVMABISizeOfType(backend->target_data,element);
+  if (stride == 0 || (types->pointer_bits == 32 && stride > (u64)4294967295)) return boot_llvm_scalar_fail(body,id);
+  usize native_id = boot_sem_primitive(types,BOOT_TOK_ISIZE);
+  BootLLVMType native_type = boot_llvm_layout_type(body->registry->records,native_id);
+  if (native_type == null) return boot_llvm_scalar_fail(body,id);
+  BootLLVMBuilder builder = backend->builder;
+  u8[1] name = {0};
+  left = LLVMBuildPtrToInt(builder,left,native_type,name);
+  right = LLVMBuildPtrToInt(builder,right,native_type,name);
+  // A signed byte subtraction can overflow even if the element count fits.
+  BootLLVMValue negative = LLVMBuildICmp(builder,BOOT_LLVM_INT_ULT,left,right,name);
+  BootLLVMValue forward = LLVMBuildSub(builder,left,right,name);
+  BootLLVMValue backward = LLVMBuildSub(builder,right,left,name);
+  BootLLVMValue distance = LLVMBuildSelect(builder,negative,backward,forward,name);
+  BootLLVMValue count = LLVMBuildUDiv(builder,distance,LLVMConstInt(native_type,stride,0),name);
+  BootLLVMValue result = LLVMBuildSelect(builder,negative,LLVMBuildNeg(builder,count,name),count,name);
+  return boot_llvm_scalar_convert(body,id,result,native_id,dest);
+}
+
+// Signed offsets are extended to i64 before this unsigned comparison, so
+// negative indices and oversized unsigned indices both fail before GEP.
+internal bool boot_llvm_array_guard(BootLLVMScalarBody* body, usize id, BootLLVMValue offset, u64 extent) {
+  BootLLVMBackend* backend = body->registry->records->backend;
+  BootLLVMBuilder builder = backend->builder;
+  u8[16] runtime_name = {114,116,95,98,111,117,110,100,115,95,101,114,114,111,114,0};
+  BootLLVMType wide = LLVMIntTypeInContext(backend->context,64);
+  void*[2] args_type = uninitialized;
+  args_type[0] = wide;
+  args_type[1] = wide;
+  BootLLVMType signature = LLVMFunctionType(LLVMVoidTypeInContext(backend->context),&args_type[0],2,0);
+  BootLLVMValue callee = LLVMGetNamedFunction(backend->module,runtime_name);
+  if (LLVMGetNamedGlobal(backend->module,runtime_name) != null) { boot_llvm_scalar_fail(body,id); return false; }
+  if (callee != null) {
+    for (usize i = 0; i < body->registry->count; i++) {
+      if (body->registry->slots[i].value == callee) { boot_llvm_scalar_fail(body,id); return false; }
+    }
+    if (LLVMGlobalGetValueType(callee) != signature || LLVMCountBasicBlocks(callee) != 0) { boot_llvm_scalar_fail(body,id); return false; }
+  } else {
+    callee = LLVMAddFunction(backend->module,runtime_name,signature);
+    if (callee == null) { boot_llvm_scalar_fail(body,id); return false; }
+    body->new_bounds_error = callee;
+  }
+  u8[1] name = {0};
+  u8[11] fail_name = {97,114,114,97,121,46,102,97,105,108,0};
+  u8[11] safe_name = {97,114,114,97,121,46,115,97,102,101,0};
+  BootLLVMValue bound = LLVMConstInt(wide,extent,0);
+  BootLLVMValue invalid = LLVMBuildICmp(builder,BOOT_LLVM_INT_UGE,offset,bound,name);
+  BootLLVMBlock fail_block = LLVMAppendBasicBlockInContext(backend->context,body->entry->value,fail_name);
+  BootLLVMBlock safe_block = LLVMAppendBasicBlockInContext(backend->context,body->entry->value,safe_name);
+  if (invalid == null || fail_block == null || safe_block == null || LLVMBuildCondBr(builder,invalid,fail_block,safe_block) == null) { boot_llvm_scalar_fail(body,id); return false; }
+  LLVMPositionBuilderAtEnd(builder,fail_block);
+  void*[2] args = uninitialized;
+  args[0] = offset;
+  args[1] = bound;
+  if (LLVMBuildCall2(builder,signature,callee,&args[0],2,name) == null || LLVMBuildUnreachable(builder) == null) { boot_llvm_scalar_fail(body,id); return false; }
+  LLVMPositionBuilderAtEnd(builder,safe_block);
+  return true;
+}
+
+internal BootLLVMValue boot_llvm_array_address(BootLLVMScalarBody* body, usize id, usize type_id, BootLLVMValue base, BootLLVMValue offset) {
+  BootLLVMBackend* backend = body->registry->records->backend;
+  BootLLVMType array_type = boot_llvm_layout_type(body->registry->records,type_id);
+  if (array_type == null || base == null || offset == null) return boot_llvm_scalar_fail(body,id);
+  void*[2] indices = uninitialized;
+  indices[0] = LLVMConstInt(LLVMIntTypeInContext(backend->context,64),0,0);
+  indices[1] = offset;
+  u8[1] name = {0};
+  return LLVMBuildGEP2(backend->builder,array_type,base,&indices[0],2,name);
+}
+
+// Physical ordinals are mapped through verified LLVM layouts, including
+// synthetic alignment anchors. Never use the source ordinal as a GEP index.
+internal BootLLVMValue boot_llvm_record_address(BootLLVMScalarBody* body, usize id, usize owner, usize ordinal, BootLLVMValue base) {
+  BootLLVMRecordState* records = body->registry->records;
+  u32 index = 0;
+  BootLLVMType record_type = boot_llvm_layout_type(records,owner);
+  if (base == null || record_type == null || !boot_llvm_field_index(records,owner,ordinal,&index)) return boot_llvm_scalar_fail(body,id);
+  BootLLVMType index_type = LLVMIntTypeInContext(records->backend->context,32);
+  void*[2] indices = uninitialized;
+  indices[0] = LLVMConstInt(index_type,0,0);
+  indices[1] = LLVMConstInt(index_type,(u64)index,0);
+  u8[1] name = {0};
+  return LLVMBuildGEP2(records->backend->builder,record_type,base,&indices[0],2,name);
+}
+
+// Read-only aggregate addresses may materialize a call result in private
+// entry-block storage. This is not a source-level mutable place, and must
+// never be used by assignment, address-of or borrowed argument lowering.
+internal BootLLVMValue boot_llvm_access_address(BootLLVMScalarBody* body, usize id, usize depth, bool writable) {
+  if (depth >= 128) return boot_llvm_scalar_fail(body,id);
+  BootAstNode* node = boot_ast_get(body->ast,id);
+  BootTypedExpr* typed = boot_function_expression(body->session,id);
+  BootTypes* types = &body->registry->unit->resolution.types;
+  if (node == null || typed == null || !typed->inferred || !boot_llvm_storage_supported(types,typed->value.type_id) || node->anchor >= body->ast->buffer->count) return boot_llvm_scalar_fail(body,id);
+  if (writable && typed->place_status != BOOT_EXPR_TYPE_OK) return boot_llvm_scalar_fail(body,id);
+  if (node->kind == BOOT_AST_GROUP) return boot_llvm_access_address(body,node->first_child,depth + 1,writable);
+  if (!writable && node->kind == BOOT_AST_CALL) {
+    BootSemanticType* shape = boot_sem_type_get(types,typed->value.type_id);
+    if (shape == null || shape->key.kind != BOOT_SEM_STRUCT) return boot_llvm_scalar_fail(body,id);
+    BootLLVMType storage = boot_llvm_layout_type(body->registry->records,typed->value.type_id);
+    BootLLVMValue slot = boot_llvm_storage_alloc(body,id,typed->value.type_id);
+    if (storage == null || slot == null) return boot_llvm_scalar_fail(body,id);
+    BootLLVMValue value = boot_llvm_scalar_call(body,id,depth + 1);
+    if (value == null || LLVMTypeOf(value) != storage) return boot_llvm_scalar_fail(body,id);
+    if (LLVMBuildStore(body->registry->records->backend->builder,value,slot) == null) return boot_llvm_scalar_fail(body,id);
+    return slot;
+  }
+  if (node->kind == BOOT_AST_IDENT) {
+    if (typed->place_status != BOOT_EXPR_TYPE_OK) return boot_llvm_scalar_fail(body,id);
+    usize local = boot_llvm_scalar_local(body,id);
+    if (local == 0) {
+      usize symbol = boot_llvm_global_symbol(body,id);
+      BootGlobalValue* global_info = boot_global_get(&body->session->access,symbol);
+      if (global_info == null || global_info->constant || global_info->state != BOOT_GLOBAL_READY || global_info->type_id != typed->value.type_id) return boot_llvm_scalar_fail(body,id);
+      BootLLVMValue address = boot_llvm_global_get(body->registry,symbol);
+      if (address == null) return boot_llvm_scalar_fail(body,id);
+      return address;
+    }
+    if (body->slots[local - 1] == null) return boot_llvm_scalar_fail(body,id);
+    BootLocalType* info = body->session->bindings.info + local - 1;
+    usize declared_type = info->type_id;
+    if (info->late_type != 0) declared_type = info->late_type;
+    if ((info->shape != BOOT_SIG_VALUE && info->shape != BOOT_SIG_BORROW) || declared_type != typed->value.type_id || info->constant_type != 0) return boot_llvm_scalar_fail(body,id);
+    return body->slots[local - 1];
+  }
+  if (node->kind == BOOT_AST_MEMBER) {
+    BootTypedExpr* base_type = boot_function_expression(body->session,node->first_child);
+    BootAstNode* base_node = boot_ast_get(body->ast,node->first_child);
+    if (base_type == null || !base_type->inferred || base_node == null) return boot_llvm_scalar_fail(body,id);
+    BootAstNode* selector = boot_ast_get(body->ast,base_node->next_sibling);
+    BootName member_name = uninitialized;
+    if (selector == null || !boot_name_token(body->ast->buffer,selector->anchor,&member_name)) return boot_llvm_scalar_fail(body,id);
+    usize owner = base_type->value.type_id;
+    u32 token = body->ast->buffer->tokens[node->anchor].kind;
+    if (token == BOOT_TOK_ARROW) {
+      if (!boot_expr_pointer(types,owner)) return boot_llvm_scalar_fail(body,id);
+      owner = boot_sem_type_get(types,owner)->key.element;
+    } else if (token != BOOT_TOK_DOT) return boot_llvm_scalar_fail(body,id);
+    BootSemanticType* record = boot_sem_type_get(types,owner);
+    if (record == null || record->key.kind != BOOT_SEM_STRUCT) return boot_llvm_scalar_fail(body,id);
+    usize field_type = 0;
+    usize ordinal = 0;
+    if (boot_expr_field(types,&body->session->access,owner,member_name,&field_type,&ordinal) != BOOT_EXPR_TYPE_OK || field_type != typed->value.type_id) return boot_llvm_scalar_fail(body,id);
+    BootLLVMValue base = null;
+    if (token == BOOT_TOK_ARROW) base = boot_llvm_scalar_expr(body,node->first_child,base_type->value.type_id,depth + 1);
+    else base = boot_llvm_access_address(body,node->first_child,depth + 1,writable);
+    return boot_llvm_record_address(body,id,owner,ordinal,base);
+  }
+  if (node->kind == BOOT_AST_INDEX) {
+    BootTypedExpr* base_type = boot_function_expression(body->session,node->first_child);
+    BootAstNode* base_node = boot_ast_get(body->ast,node->first_child);
+    if (base_node == null) return boot_llvm_scalar_fail(body,id);
+    usize unsized = boot_expr_unsized_element(body->ast,&body->session->bindings,node->first_child,0);
+    if (unsized != 0) {
+      if (unsized != typed->value.type_id) return boot_llvm_scalar_fail(body,id);
+      BootLLVMValue base = boot_llvm_unsized_address(body,node->first_child,unsized);
+      if (base == null) return null;
+      BootLLVMValue offset = boot_llvm_pointer_offset(body,base_node->next_sibling,depth + 1);
+      BootLLVMType element = boot_llvm_layout_type(body->registry->records,unsized);
+      if (offset == null || element == null) return boot_llvm_scalar_fail(body,id);
+      u8[1] name = {0};
+      return LLVMBuildGEP2(body->registry->records->backend->builder,element,base,&offset,1,name);
+    }
+    if (base_type == null || !base_type->inferred) return boot_llvm_scalar_fail(body,id);
+    BootSemanticType* storage = boot_sem_type_get(types,base_type->value.type_id);
+    if (storage == null || storage->key.element != typed->value.type_id) return boot_llvm_scalar_fail(body,id);
+    if (storage->key.kind == BOOT_SEM_ARRAY) {
+      BootLLVMValue base = boot_llvm_access_address(body,node->first_child,depth + 1,writable);
+      if (base == null) return null;
+      BootLLVMValue offset = boot_llvm_pointer_offset(body,base_node->next_sibling,depth + 1);
+      if (offset == null || !boot_llvm_array_guard(body,id,offset,(u64)storage->key.extent)) return null;
+      return boot_llvm_array_address(body,id,base_type->value.type_id,base,offset);
+    }
+    if (!boot_expr_pointer(types,base_type->value.type_id)) return boot_llvm_scalar_fail(body,id);
+    usize pointer_id = base_type->value.type_id;
+    if (boot_sem_type_get(types,pointer_id)->key.element != typed->value.type_id) return boot_llvm_scalar_fail(body,id);
+    BootLLVMValue base = boot_llvm_scalar_expr(body,node->first_child,pointer_id,depth + 1);
+    if (base == null) return null;
+    BootLLVMValue offset = boot_llvm_pointer_offset(body,base_node->next_sibling,depth + 1);
+    return boot_llvm_pointer_step(body,id,pointer_id,base,offset,false);
+  }
+  if (node->kind == BOOT_AST_UNARY && body->ast->buffer->tokens[node->anchor].kind == BOOT_TOK_STAR) {
+    BootTypedExpr* operand = boot_function_expression(body->session,node->first_child);
+    if (operand == null || !operand->inferred || !boot_expr_pointer(types,operand->value.type_id)) return boot_llvm_scalar_fail(body,id);
+    BootSemanticType* pointer_type = boot_sem_type_get(types,operand->value.type_id);
+    if (pointer_type->key.element != typed->value.type_id) return boot_llvm_scalar_fail(body,id);
+    return boot_llvm_scalar_expr(body,node->first_child,operand->value.type_id,depth + 1);
+  }
+  return boot_llvm_scalar_fail(body,id);
+}
+
+internal BootLLVMValue boot_llvm_scalar_place(BootLLVMScalarBody* body, usize id, usize depth) {
+  return boot_llvm_access_address(body,id,depth,true);
+}
+
+// A decoded byte vector is copied into an LLVM-owned constant before the
+// scratch mark is restored. Each literal owns private module storage.
+internal BootLLVMValue boot_llvm_quoted(BootLLVMScalarBody* body, usize id, BootAstNode* node, bool character, BootLLVMType target) {
+  BootTokenBuffer* buffer = body->ast->buffer;
+  usize length = 0;
+  if (!boot_quoted_decode(buffer,node->anchor,null,&length)) return boot_llvm_scalar_fail(body,id);
+  if (character) {
+    u8 byte_value = 0;
+    if (!boot_quoted_decode(buffer,node->anchor,&byte_value,&length)) return boot_llvm_scalar_fail(body,id);
+    return LLVMConstInt(target,(u64)byte_value,0);
+  }
+  if (length >= (usize)4294967295) return boot_llvm_scalar_fail(body,id);
+  BootArena* arena = body->registry->unit->owner;
+  usize mark = arena->used;
+  u8* bytes = (u8*)boot_arena_push(arena,length + 1,1);
+  if (bytes == null) { body->error->status = BOOT_LLVM_BODY_SPACE; body->error->node = id; return null; }
+  BootLLVMBackend* backend = body->registry->records->backend;
+  BootLLVMValue data = null;
+  if (boot_quoted_decode(buffer,node->anchor,bytes,&length)) data = LLVMConstStringInContext(backend->context,bytes,(u32)length,0);
+  if (!boot_arena_rewind(arena,mark) || data == null) return boot_llvm_scalar_fail(body,id);
+  u8[13] name = {36,98,111,111,116,46,115,116,114,105,110,103,0};
+  BootLLVMValue storage = LLVMAddGlobal(backend->module,LLVMTypeOf(data),name);
+  if (storage == null) return boot_llvm_scalar_fail(body,id);
+  LLVMSetInitializer(storage,data);
+  LLVMSetGlobalConstant(storage,1);
+  LLVMSetLinkage(storage,BOOT_LLVM_PRIVATE_LINKAGE);
+  LLVMSetAlignment(storage,1);
+  // Opaque pointer to the array has the same address as its first byte.
+  return storage;
+}
+
+internal BootLLVMValue boot_llvm_scalar_expr(BootLLVMScalarBody* body, usize id, usize dest, usize depth) {
+  if (depth >= 128) return boot_llvm_scalar_fail(body,id);
+  BootAstNode* node = boot_ast_get(body->ast,id);
+  BootTypedExpr* typed = boot_function_expression(body->session,id);
+  BootTypes* types = &body->registry->unit->resolution.types;
+  if (node == null || !boot_llvm_scalar_context(types,typed,dest) || !boot_llvm_scalar_supported(types,dest)) return boot_llvm_scalar_fail(body,id);
+  BootLLVMType target = boot_llvm_layout_type(body->registry->records,dest);
+  if (target == null || node->anchor >= body->ast->buffer->count) return boot_llvm_scalar_fail(body,id);
+  u32 token = body->ast->buffer->tokens[node->anchor].kind;
+  if (node->kind == BOOT_AST_GROUP) return boot_llvm_scalar_expr(body,node->first_child,dest,depth + 1);
+  // Only a successful contextual check authorizes array-to-pointer decay.
+  // LLVM opaque pointers use the same address for the array and its first
+  // element. A selected row still runs the ordinary bounds checks.
+  if (boot_expr_pointer(types,dest) && typed->context_type == dest) {
+    BootSemanticType* pointer_type = boot_sem_type_get(types,dest);
+    usize element = pointer_type->key.element;
+    usize unsized = boot_expr_unsized_element(body->ast,&body->session->bindings,id,0);
+    if (unsized != 0) {
+      if (unsized != element) return boot_llvm_scalar_fail(body,id);
+      return boot_llvm_unsized_address(body,id,element);
+    }
+    if (typed->inferred) {
+      BootSemanticType* source = boot_sem_type_get(types,typed->value.type_id);
+      if (source != null && source->key.kind == BOOT_SEM_ARRAY) {
+        BootSemanticType* leaf = boot_sem_type_get(types,element);
+        if (source->key.extent == 0 || source->key.element != element || leaf == null || leaf->key.kind == BOOT_SEM_ARRAY || leaf->key.kind == BOOT_SEM_POINTER) return boot_llvm_scalar_fail(body,id);
+        return boot_llvm_scalar_place(body,id,depth + 1);
+      }
+    }
+  }
+  if (node->kind == BOOT_AST_IDENT) return boot_llvm_scalar_read(body,id,dest);
+  if (node->kind == BOOT_AST_LAYOUT_QUERY || node->kind == BOOT_AST_OFFSET) {
+    usize actual = boot_sem_primitive(types,BOOT_TOK_U64);
+    if (!typed->inferred || typed->value.type_id != actual || !typed->layout_known) return boot_llvm_scalar_fail(body,id);
+    BootLLVMType query_type = boot_llvm_layout_type(body->registry->records,actual);
+    if (query_type == null) return boot_llvm_scalar_fail(body,id);
+    BootLLVMValue value = LLVMConstInt(query_type,typed->layout_bits,0);
+    return boot_llvm_scalar_convert(body,id,value,actual,dest);
+  }
+  if (node->kind == BOOT_AST_CAST || node->kind == BOOT_AST_BITCAST) {
+    // Unlike implicit conversion, an explicit cast may change signedness
+    // and discard high bits. Use the operand's natural (not destination)
+    // type exactly as Stage 0 does. Integer bitcasts of equal width are
+    // LLVM identity operations; do not emit an invalid same-type cast.
+    if (!typed->inferred) return boot_llvm_scalar_fail(body,id);
+    usize actual = typed->value.type_id;
+    BootAstNode* syntax = boot_ast_get(body->ast,node->first_child);
+    if (syntax == null || syntax->next_sibling == 0) return boot_llvm_scalar_fail(body,id);
+    usize operand_id = syntax->next_sibling;
+    BootTypedExpr* operand = boot_function_expression(body->session,operand_id);
+    if (operand == null || !operand->inferred) return boot_llvm_scalar_fail(body,operand_id);
+    usize from = operand->value.type_id;
+    bool from_pointer = boot_expr_pointer(types,from);
+    bool to_pointer = boot_expr_pointer(types,actual);
+    if (from_pointer || to_pointer) {
+      if (node->kind != BOOT_AST_CAST || boot_expr_cast_status(types,operand->value,actual,false) != BOOT_EXPR_TYPE_OK) return boot_llvm_scalar_fail(body,id);
+      BootLLVMType to_type = boot_llvm_layout_type(body->registry->records,actual);
+      if (to_type == null) return boot_llvm_scalar_fail(body,id);
+      BootLLVMValue value = null;
+      if (operand->value.literal == BOOT_VALUE_NULL) value = boot_llvm_scalar_expr(body,operand_id,actual,depth + 1);
+      else {
+        value = boot_llvm_scalar_expr(body,operand_id,from,depth + 1);
+        if (value == null) return null;
+        BootLLVMBuilder cast_builder = body->registry->records->backend->builder;
+        u8[1] cast_name = {0};
+        if (from_pointer && !to_pointer) value = LLVMBuildPtrToInt(cast_builder,value,to_type,cast_name);
+        else if (!from_pointer && to_pointer) value = LLVMBuildIntToPtr(cast_builder,value,to_type,cast_name);
+      }
+      if (value == null || LLVMTypeOf(value) != to_type) return boot_llvm_scalar_fail(body,id);
+      return boot_llvm_scalar_convert(body,id,value,actual,dest);
+    }
+    u32 from_bits = boot_sem_integer_bits(types,from);
+    u32 to_bits = boot_sem_integer_bits(types,actual);
+    if (from_bits == 0 || to_bits == 0 || (node->kind == BOOT_AST_BITCAST && from_bits != to_bits)) return boot_llvm_scalar_fail(body,id);
+    BootLLVMType from_type = boot_llvm_layout_type(body->registry->records,from);
+    BootLLVMType to_type = boot_llvm_layout_type(body->registry->records,actual);
+    if (from_type == null || to_type == null) return boot_llvm_scalar_fail(body,id);
+    BootLLVMValue value = boot_llvm_scalar_expr(body,operand_id,from,depth + 1);
+    if (value == null) return null;
+    if (LLVMTypeOf(value) != from_type) return boot_llvm_scalar_fail(body,id);
+    BootLLVMBuilder cast_builder = body->registry->records->backend->builder;
+    u8[1] cast_name = {0};
+    if (from_bits > to_bits) value = LLVMBuildTrunc(cast_builder,value,to_type,cast_name);
+    else if (from_bits < to_bits) {
+      if (boot_sem_signed(types,from)) value = LLVMBuildSExt(cast_builder,value,to_type,cast_name);
+      else value = LLVMBuildZExt(cast_builder,value,to_type,cast_name);
+    }
+    if (value == null || LLVMTypeOf(value) != to_type) return boot_llvm_scalar_fail(body,id);
+    return boot_llvm_scalar_convert(body,id,value,actual,dest);
+  }
+  if (node->kind == BOOT_AST_CALL) {
+    BootLLVMValue value = boot_llvm_scalar_call(body,id,depth);
+    if (value == null) return null;
+    return boot_llvm_scalar_convert(body,id,value,typed->call.result,dest);
+  }
+  usize bool_id = boot_sem_primitive(types,BOOT_TOK_BOOL);
+  if (node->kind == BOOT_AST_LITERAL || (node->kind == BOOT_AST_UNARY && token == BOOT_TOK_MINUS)) {
+    if (typed->inferred && typed->value.literal == BOOT_VALUE_INTEGER && boot_sem_integer_bits(types,dest) != 0) {
+      u64 bits = typed->value.magnitude;
+      if (typed->value.negative) bits = (u64)0 - bits;
+      return boot_llvm_scalar_int(types,dest,target,bits);
+    }
+    if (node->kind == BOOT_AST_LITERAL) {
+      if (dest == boot_sem_primitive(types,BOOT_TOK_CHAR) && token == BOOT_TOK_CHAR_LITERAL) return boot_llvm_quoted(body,id,node,true,target);
+      if (dest == boot_sem_primitive(types,BOOT_TOK_STR) && token == BOOT_TOK_STRING_LITERAL) return boot_llvm_quoted(body,id,node,false,target);
+      if (dest == bool_id && token == BOOT_TOK_TRUE) return LLVMConstInt(target,1,0);
+      if (dest == bool_id && token == BOOT_TOK_FALSE) return LLVMConstInt(target,0,0);
+      if (token == BOOT_TOK_NULL && boot_expr_pointer(types,dest)) return LLVMConstNull(target);
+      return boot_llvm_scalar_fail(body,id);
+    }
+  }
+  BootLLVMBuilder builder = body->registry->records->backend->builder;
+  u8[1] name = {0};
+  if (node->kind == BOOT_AST_INDEX || node->kind == BOOT_AST_MEMBER) {
+    usize actual = typed->value.type_id;
+    BootLLVMType element = boot_llvm_layout_type(body->registry->records,actual);
+    if (!typed->inferred || element == null || !boot_llvm_scalar_supported(types,actual)) return boot_llvm_scalar_fail(body,id);
+    BootLLVMValue address = boot_llvm_access_address(body,id,depth + 1,false);
+    if (address == null) return null;
+    return boot_llvm_scalar_convert(body,id,LLVMBuildLoad2(builder,element,address,name),actual,dest);
+  }
+  if (node->kind == BOOT_AST_UNARY) {
+    if (!typed->inferred) return boot_llvm_scalar_fail(body,id);
+    usize actual = typed->value.type_id;
+    usize operand_type = actual;
+    if (token == BOOT_TOK_AMPERSAND) {
+      if (!boot_expr_pointer(types,actual)) return boot_llvm_scalar_fail(body,id);
+      BootLLVMValue address = boot_llvm_scalar_place(body,node->first_child,depth + 1);
+      return boot_llvm_scalar_convert(body,id,address,actual,dest);
+    }
+    if (token == BOOT_TOK_STAR) {
+      BootLLVMType element = boot_llvm_layout_type(body->registry->records,actual);
+      if (element == null || !boot_llvm_scalar_supported(types,actual)) return boot_llvm_scalar_fail(body,id);
+      BootLLVMValue address = boot_llvm_scalar_place(body,id,depth + 1);
+      if (address == null) return null;
+      BootLLVMValue loaded = LLVMBuildLoad2(builder,element,address,name);
+      return boot_llvm_scalar_convert(body,id,loaded,actual,dest);
+    }
+    if (token == BOOT_TOK_MINUS) {
+      if (!boot_sem_signed(types,dest) || !boot_sem_signed(types,actual)) return boot_llvm_scalar_fail(body,id);
+      operand_type = dest;
+    } else if (token == BOOT_TOK_BANG) {
+      if (actual != bool_id || dest != bool_id) return boot_llvm_scalar_fail(body,id);
+    } else if (token == BOOT_TOK_TILDE) {
+      if (boot_sem_integer_bits(types,actual) == 0) return boot_llvm_scalar_fail(body,id);
+    } else return boot_llvm_scalar_fail(body,id);
+    BootLLVMValue operand = boot_llvm_scalar_expr(body,node->first_child,operand_type,depth + 1);
+    if (operand == null) return null;
+    if (token == BOOT_TOK_MINUS) return LLVMBuildNeg(builder,operand,name);
+    BootLLVMValue result = LLVMBuildNot(builder,operand,name);
+    return boot_llvm_scalar_convert(body,id,result,actual,dest);
+  }
+  if (node->kind != BOOT_AST_BINARY) return boot_llvm_scalar_fail(body,id);
+  BootAstNode* lhs = boot_ast_get(body->ast,node->first_child);
+  if (lhs == null || lhs->next_sibling == 0) return boot_llvm_scalar_fail(body,id);
+  usize right_id = lhs->next_sibling;
+  if (token == BOOT_TOK_AND_AND || token == BOOT_TOK_OR_OR) {
+    if (dest != bool_id) return boot_llvm_scalar_fail(body,id);
+    BootLLVMValue left = boot_llvm_scalar_expr(body,node->first_child,bool_id,depth + 1);
+    if (left == null) return null;
+    BootLLVMBlock left_end = LLVMGetInsertBlock(builder);
+    BootLLVMBackend* backend = body->registry->records->backend;
+    u8[4] rhs_name = {114,104,115,0};
+    u8[6] join_name = {108,111,103,105,99,0};
+    BootLLVMBlock rhs_block = LLVMAppendBasicBlockInContext(backend->context,body->entry->value,rhs_name);
+    BootLLVMBlock join = LLVMAppendBasicBlockInContext(backend->context,body->entry->value,join_name);
+    if (rhs_block == null || join == null) return boot_llvm_scalar_fail(body,id);
+    bool and_op = token == BOOT_TOK_AND_AND;
+    if (and_op) {
+      if (LLVMBuildCondBr(builder,left,rhs_block,join) == null) return boot_llvm_scalar_fail(body,id);
+    } else if (LLVMBuildCondBr(builder,left,join,rhs_block) == null) return boot_llvm_scalar_fail(body,id);
+    LLVMPositionBuilderAtEnd(builder,rhs_block);
+    BootLLVMValue right = boot_llvm_scalar_expr(body,right_id,bool_id,depth + 1);
+    if (right == null) return null;
+    // Nested logical expressions and guards can change the actual predecessor.
+    BootLLVMBlock right_end = LLVMGetInsertBlock(builder);
+    if (LLVMBuildBr(builder,join) == null) return boot_llvm_scalar_fail(body,id);
+    LLVMPositionBuilderAtEnd(builder,join);
+    BootLLVMValue phi = LLVMBuildPhi(builder,target,name);
+    if (phi == null) return boot_llvm_scalar_fail(body,id);
+    void*[2] values = {left,right};
+    void*[2] blocks = {left_end,right_end};
+    LLVMAddIncoming(phi,&values[0],&blocks[0],2);
+    return phi;
+  }
+  bool arithmetic = token == BOOT_TOK_PLUS || token == BOOT_TOK_MINUS || token == BOOT_TOK_STAR || token == BOOT_TOK_SLASH || token == BOOT_TOK_PERCENT;
+  bool bitwise = token == BOOT_TOK_AMPERSAND || token == BOOT_TOK_PIPE || token == BOOT_TOK_CARET;
+  bool shift = token == BOOT_TOK_SHIFT_LEFT || token == BOOT_TOK_SHIFT_RIGHT;
+  bool comparison = boot_llvm_scalar_predicate(token,false) != 0;
+  usize actual = dest;
+  usize operand_type = dest;
+  if (arithmetic) {
+    BootTypedExpr* a = boot_function_expression(body->session,node->first_child);
+    BootTypedExpr* b = boot_function_expression(body->session,right_id);
+    if (a != null && a->inferred && boot_expr_pointer(types,a->value.type_id)) {
+      if (b == null || !b->inferred || !typed->inferred) return boot_llvm_scalar_fail(body,id);
+      BootExprValue checked = uninitialized;
+      BootExprTypeError check_error = {0,0};
+      if (!boot_expr_pointer_binary(types,token,a->value,b->value,id,&checked,&check_error) || checked.type_id != typed->value.type_id) return boot_llvm_scalar_fail(body,id);
+      usize pointer_id = a->value.type_id;
+      BootLLVMValue base = boot_llvm_scalar_expr(body,node->first_child,pointer_id,depth + 1);
+      if (base == null) return null;
+      if (boot_expr_pointer(types,b->value.type_id)) {
+        BootLLVMValue other = boot_llvm_scalar_expr(body,right_id,pointer_id,depth + 1);
+        if (other == null) return null;
+        return boot_llvm_pointer_difference(body,id,pointer_id,base,other,dest);
+      }
+      BootLLVMValue offset = boot_llvm_pointer_offset(body,right_id,depth + 1);
+      if (offset == null) return null;
+      BootLLVMValue result = boot_llvm_pointer_step(body,id,pointer_id,base,offset,token == BOOT_TOK_MINUS);
+      return boot_llvm_scalar_convert(body,id,result,pointer_id,dest);
+    }
+    if (boot_sem_integer_bits(types,dest) == 0) return boot_llvm_scalar_fail(body,id);
+  } else if (bitwise || shift || comparison) {
+    BootTypedExpr* a = boot_function_expression(body->session,node->first_child);
+    BootTypedExpr* b = boot_function_expression(body->session,right_id);
+    if (!typed->inferred || a == null || b == null || !a->inferred || !b->inferred) return boot_llvm_scalar_fail(body,id);
+    actual = typed->value.type_id;
+    if (comparison) {
+      if (actual != bool_id || dest != bool_id) return boot_llvm_scalar_fail(body,id);
+      if (a->value.type_id == b->value.type_id && (a->value.type_id == bool_id || a->value.type_id == boot_sem_primitive(types,BOOT_TOK_CHAR)) && (token == BOOT_TOK_EQUAL_EQUAL || token == BOOT_TOK_BANG_EQUAL)) operand_type = a->value.type_id;
+      else if (boot_expr_pointer_value(types,a->value) || boot_expr_pointer_value(types,b->value)) {
+        BootExprValue checked = uninitialized;
+        BootExprTypeError check_error = {0,0};
+        if (!boot_expr_pointer_binary(types,token,a->value,b->value,id,&checked,&check_error)) return boot_llvm_scalar_fail(body,id);
+        operand_type = a->value.type_id;
+        if (a->value.literal == BOOT_VALUE_NULL) operand_type = b->value.type_id;
+        if (!boot_expr_pointer(types,operand_type)) return boot_llvm_scalar_fail(body,id);
+      } else {
+        operand_type = boot_expr_numeric_common(types,a->value,b->value);
+        if (boot_sem_integer_bits(types,operand_type) == 0) return boot_llvm_scalar_fail(body,id);
+      }
+    } else {
+      operand_type = actual;
+      if (boot_sem_integer_bits(types,actual) == 0) return boot_llvm_scalar_fail(body,id);
+      if (shift && boot_sem_integer_bits(types,b->value.type_id) == 0) return boot_llvm_scalar_fail(body,id);
+    }
+  } else return boot_llvm_scalar_fail(body,id);
+  BootLLVMType operand_llvm = boot_llvm_layout_type(body->registry->records,operand_type);
+  if (operand_llvm == null) return boot_llvm_scalar_fail(body,id);
+  BootLLVMValue left = boot_llvm_scalar_expr(body,node->first_child,operand_type,depth + 1);
+  if (left == null) return null;
+  BootLLVMValue right = null;
+  if (shift) {
+    BootTypedExpr* amount = boot_function_expression(body->session,right_id);
+    if (amount == null || !amount->inferred) return boot_llvm_scalar_fail(body,right_id);
+    if (amount->value.literal == BOOT_VALUE_INTEGER) {
+      if (amount->value.negative || amount->value.magnitude >= (u64)boot_sem_integer_bits(types,actual)) return boot_llvm_scalar_fail(body,id);
+      right = LLVMConstInt(operand_llvm,amount->value.magnitude,0);
+    } else {
+      right = boot_llvm_scalar_expr(body,right_id,amount->value.type_id,depth + 1);
+      if (right == null) return null;
+      BootLLVMValue shifted = boot_llvm_scalar_shift(body,id,actual,left,amount->value.type_id,right,token == BOOT_TOK_SHIFT_RIGHT);
+      return boot_llvm_scalar_convert(body,id,shifted,actual,dest);
+    }
+  } else right = boot_llvm_scalar_expr(body,right_id,operand_type,depth + 1);
+  if (right == null) return null;
+  if (LLVMTypeOf(left) != operand_llvm || LLVMTypeOf(right) != operand_llvm) return boot_llvm_scalar_fail(body,id);
+  if (comparison) return LLVMBuildICmp(builder,boot_llvm_scalar_predicate(token,boot_sem_signed(types,operand_type)),left,right,name);
+  if (token == BOOT_TOK_PLUS) return LLVMBuildAdd(builder,left,right,name);
+  if (token == BOOT_TOK_MINUS) return LLVMBuildSub(builder,left,right,name);
+  if (token == BOOT_TOK_STAR) return LLVMBuildMul(builder,left,right,name);
+  if (token == BOOT_TOK_SLASH || token == BOOT_TOK_PERCENT) return boot_llvm_scalar_divrem(body,id,operand_type,left,right,token == BOOT_TOK_PERCENT);
+  BootLLVMValue result = null;
+  if (token == BOOT_TOK_AMPERSAND) result = LLVMBuildAnd(builder,left,right,name);
+  else if (token == BOOT_TOK_PIPE) result = LLVMBuildOr(builder,left,right,name);
+  else if (token == BOOT_TOK_CARET) result = LLVMBuildXor(builder,left,right,name);
+  else if (token == BOOT_TOK_SHIFT_LEFT) result = LLVMBuildShl(builder,left,right,name);
+  else if (boot_sem_signed(types,actual)) result = LLVMBuildAShr(builder,left,right,name);
+  else result = LLVMBuildLShr(builder,left,right,name);
+  return boot_llvm_scalar_convert(body,id,result,actual,dest);
+}
+
+// Overlap-safe copy, including self assignment. The intrinsic declaration
+// is owned by this body only if it was not already present in the module.
+internal bool boot_llvm_aggregate_copy(BootLLVMScalarBody* body, usize id, usize dest, BootLLVMValue address, BootLLVMValue source) {
+  BootLLVMBackend* backend = body->registry->records->backend;
+  BootLLVMType storage = boot_llvm_layout_type(body->registry->records,dest);
+  if (storage == null || address == null || source == null) { boot_llvm_scalar_fail(body,id); return false; }
+  u64 bytes = LLVMABISizeOfType(backend->target_data,storage);
+  if (bytes == 0) { boot_llvm_scalar_fail(body,id); return false; }
+  u8[23] intrinsic_name = {108,108,118,109,46,109,101,109,109,111,118,101,46,112,48,46,112,48,46,105,54,52,0};
+  BootLLVMValue previous = LLVMGetNamedFunction(backend->module,intrinsic_name);
+  BootLLVMValue count = LLVMConstInt(LLVMIntTypeInContext(backend->context,64),bytes,0);
+  BootLLVMValue copy = LLVMBuildMemMove(backend->builder,address,1,source,1,count);
+  if (previous == null) body->new_memmove = LLVMGetNamedFunction(backend->module,intrinsic_name);
+  if (copy == null) { boot_llvm_scalar_fail(body,id); return false; }
+  return true;
+}
+
+// Initialize fixed array or record storage at the declaration/assignment site. Broadcast
+// evaluates a single scalar then fills the contiguous leaf elements in a loop.
+internal bool boot_llvm_aggregate_init(BootLLVMScalarBody* body, usize id, usize dest, BootLLVMValue address, usize depth) {
+  BootTypes* types = &body->registry->unit->resolution.types;
+  BootLLVMBackend* backend = body->registry->records->backend;
+  BootLLVMBuilder builder = backend->builder;
+  BootAstNode* node = boot_ast_get(body->ast,id);
+  BootSemanticType* shape = boot_sem_type_get(types,dest);
+  if (depth >= 128 || node == null || shape == null || address == null) { boot_llvm_scalar_fail(body,id); return false; }
+  if (shape->key.kind != BOOT_SEM_ARRAY && shape->key.kind != BOOT_SEM_STRUCT) {
+    BootLLVMValue value = boot_llvm_scalar_expr(body,id,dest,depth + 1);
+    return value != null && LLVMBuildStore(builder,value,address) != null;
+  }
+  BootLLVMType wide = LLVMIntTypeInContext(backend->context,64);
+  u8[1] name = {0};
+  if (node->kind == BOOT_AST_GROUP) return boot_llvm_aggregate_init(body,node->first_child,dest,address,depth + 1);
+  if (node->kind == BOOT_AST_INIT_LIST) {
+    usize child = node->first_child;
+    usize extent = shape->key.extent;
+    BootPhysicalLayouts* layouts = &body->registry->unit->layouts;
+    if (shape->key.kind == BOOT_SEM_STRUCT) {
+      BootPhysicalType* record = boot_phys_get(layouts,dest);
+      if (record == null || record->field_count == 0) { boot_llvm_scalar_fail(body,id); return false; }
+      extent = record->field_count;
+    }
+    for (usize i = 0; i < extent; i++) {
+      BootAstNode* item = boot_ast_get(body->ast,child);
+      if (item == null || item->kind == BOOT_AST_INIT_DESIGNATED) { boot_llvm_scalar_fail(body,id); return false; }
+      BootLLVMValue element_address = null;
+      usize element_type = shape->key.element;
+      if (shape->key.kind == BOOT_SEM_STRUCT) {
+        BootPhysicalField* field = boot_phys_field(layouts,dest,i);
+        if (field == null) { boot_llvm_scalar_fail(body,id); return false; }
+        element_type = field->type_id;
+        element_address = boot_llvm_record_address(body,id,dest,i,address);
+      } else element_address = boot_llvm_array_address(body,id,dest,address,LLVMConstInt(wide,(u64)i,0));
+      if (!boot_llvm_aggregate_init(body,child,element_type,element_address,depth + 1)) return false;
+      child = item->next_sibling;
+    }
+    if (child != 0) { boot_llvm_scalar_fail(body,id); return false; }
+    return true;
+  }
+  BootTypedExpr* typed = boot_function_expression(body->session,id);
+  if (typed == null) { boot_llvm_scalar_fail(body,id); return false; }
+  if (typed->inferred && typed->value.type_id == dest) {
+    if (node->kind == BOOT_AST_CALL) {
+      BootLLVMValue value = boot_llvm_scalar_call(body,id,depth + 1);
+      BootLLVMType storage = boot_llvm_layout_type(body->registry->records,dest);
+      if (value == null || storage == null || LLVMTypeOf(value) != storage) { boot_llvm_scalar_fail(body,id); return false; }
+      return LLVMBuildStore(builder,value,address) != null;
+    }
+    BootLLVMValue source = boot_llvm_access_address(body,id,depth + 1,false);
+    return boot_llvm_aggregate_copy(body,id,dest,address,source);
+  }
+  if (shape->key.kind != BOOT_SEM_ARRAY) { boot_llvm_scalar_fail(body,id); return false; }
+  usize leaf = dest;
+  u64 count = 1;
+  for (usize level = 0; level < 128; level++) {
+    BootSemanticType* item = boot_sem_type_get(types,leaf);
+    if (item == null) { boot_llvm_scalar_fail(body,id); return false; }
+    if (item->key.kind != BOOT_SEM_ARRAY) break;
+    u64 extent = (u64)item->key.extent;
+    if (extent == 0 || count > ~((u64)0) / extent) { boot_llvm_scalar_fail(body,id); return false; }
+    count *= extent;
+    leaf = item->key.element;
+  }
+  if (typed->checked_type != dest || typed->context_type != leaf) { boot_llvm_scalar_fail(body,id); return false; }
+  BootSemanticType* leaf_type = boot_sem_type_get(types,leaf);
+  if (leaf_type == null) { boot_llvm_scalar_fail(body,id); return false; }
+  BootLLVMType element = boot_llvm_layout_type(body->registry->records,leaf);
+  if (element == null) { boot_llvm_scalar_fail(body,id); return false; }
+  BootLLVMValue value = null;
+  if (leaf_type->key.kind == BOOT_SEM_STRUCT) {
+    // Capture the complete record before the first destination store. This
+    // handles calls and overlapping fills such as records = records[0].
+    // Reuse the aggregate initializer; the leaf is no longer an array, so
+    // this cannot recurse into the array fill path for the same expression.
+    if (!typed->inferred || typed->value.type_id != leaf) { boot_llvm_scalar_fail(body,id); return false; }
+    BootLLVMValue seed = boot_llvm_storage_alloc(body,id,leaf);
+    if (seed == null || !boot_llvm_aggregate_init(body,id,leaf,seed,depth + 1)) return false;
+    value = LLVMBuildLoad2(builder,element,seed,name);
+  } else {
+    if (!boot_llvm_scalar_supported(types,leaf)) { boot_llvm_scalar_fail(body,id); return false; }
+    value = boot_llvm_scalar_expr(body,id,leaf,depth + 1);
+  }
+  if (value == null || LLVMTypeOf(value) != element) { boot_llvm_scalar_fail(body,id); return false; }
+  BootLLVMBlock entry_block = LLVMGetInsertBlock(builder);
+  u8[11] loop_name = {97,114,114,97,121,46,102,105,108,108,0};
+  u8[10] end_name = {97,114,114,97,121,46,101,110,100,0};
+  BootLLVMBlock loop = LLVMAppendBasicBlockInContext(backend->context,body->entry->value,loop_name);
+  BootLLVMBlock finish = LLVMAppendBasicBlockInContext(backend->context,body->entry->value,end_name);
+  if (entry_block == null || loop == null || finish == null || LLVMBuildBr(builder,loop) == null) return false;
+  LLVMPositionBuilderAtEnd(builder,loop);
+  BootLLVMValue index = LLVMBuildPhi(builder,wide,name);
+  BootLLVMValue zero = LLVMConstInt(wide,0,0);
+  LLVMAddIncoming(index,&zero,&entry_block,1);
+  BootLLVMValue slot = LLVMBuildGEP2(builder,element,address,&index,1,name);
+  if (slot == null || LLVMBuildStore(builder,value,slot) == null) return false;
+  BootLLVMValue next = LLVMBuildAdd(builder,index,LLVMConstInt(wide,1,0),name);
+  BootLLVMValue done = LLVMBuildICmp(builder,BOOT_LLVM_INT_EQ,next,LLVMConstInt(wide,count,0),name);
+  if (done == null || LLVMBuildCondBr(builder,done,finish,loop) == null) return false;
+  LLVMAddIncoming(index,&next,&loop,1);
+  LLVMPositionBuilderAtEnd(builder,finish);
+  return true;
+}
+
+// A branch body is one AST statement, not a sibling list: the next sibling
+// of a then statement can be its else statement. Blocks own their lists.
+// A terminated path has no fallthrough; its insertion block remains valid.
+internal bool boot_llvm_scalar_statements(BootLLVMScalarBody* body, usize stmt_id, usize depth, bool* terminated, bool siblings) {
+  BootTypes* types = &body->registry->unit->resolution.types;
+  BootLLVMBuilder builder = body->registry->records->backend->builder;
+  bool is_void = body->sig->result == boot_sem_primitive(types,BOOT_TOK_VOID);
+  if (depth >= 128) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+  while (stmt_id != 0) {
+    BootAstNode* stmt = boot_ast_get(body->ast,stmt_id);
+    if (stmt == null) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+    // The semantic session already checked all source statements, even dead
+    // ones. Match Stage 0 by emitting nothing beyond a terminating edge.
+    if (*terminated) return true;
+    if (stmt->kind == BOOT_AST_DECL_PREFIX) {
+      // Only automatic aligned storage belongs to the entry-block allocator.
+      // Never silently lower persist/thread_local as ordinary locals.
+      usize child = stmt->first_child;
+      while (child != stmt->last_child) {
+        BootAstNode* prefix = boot_ast_get(body->ast,child);
+        if (prefix == null || prefix->kind != BOOT_AST_ALIGNMENT) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+        child = prefix->next_sibling;
+      }
+      BootAstNode* decl = boot_ast_get(body->ast,child);
+      if (decl == null || decl->kind != BOOT_AST_VAR_DECL) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+      if (!boot_llvm_scalar_statements(body,child,depth + 1,terminated,false)) return false;
+    } else if (stmt->kind == BOOT_AST_BLOCK) {
+      if (!boot_llvm_scalar_statements(body,stmt->first_child,depth + 1,terminated,true)) return false;
+    } else if (stmt->kind == BOOT_AST_IF) {
+      BootAstNode* cond = boot_ast_get(body->ast,stmt->first_child);
+      if (cond == null) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+      usize then_id = cond->next_sibling;
+      BootAstNode* then_node = boot_ast_get(body->ast,then_id);
+      if (then_node == null) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+      usize else_id = then_node->next_sibling;
+      usize bool_id = boot_sem_primitive(types,BOOT_TOK_BOOL);
+      BootLLVMValue condition = boot_llvm_scalar_expr(body,stmt->first_child,bool_id,0);
+      if (condition == null) return false;
+      BootLLVMBackend* backend = body->registry->records->backend;
+      u8[3] then_name = {105,102,0};
+      u8[5] else_name = {101,108,115,101,0};
+      u8[5] join_name = {106,111,105,110,0};
+      BootLLVMBlock then_block = LLVMAppendBasicBlockInContext(backend->context,body->entry->value,then_name);
+      BootLLVMBlock else_block = LLVMAppendBasicBlockInContext(backend->context,body->entry->value,else_name);
+      if (then_block == null || else_block == null || LLVMBuildCondBr(builder,condition,then_block,else_block) == null) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+      LLVMPositionBuilderAtEnd(builder,then_block);
+      bool then_returns = false;
+      if (!boot_llvm_scalar_statements(body,then_id,depth + 1,&then_returns,false)) return false;
+      BootLLVMBlock then_end = LLVMGetInsertBlock(builder);
+      if (else_id == 0) {
+        if (!then_returns && LLVMBuildBr(builder,else_block) == null) return false;
+        LLVMPositionBuilderAtEnd(builder,else_block);
+      } else {
+        LLVMPositionBuilderAtEnd(builder,else_block);
+        bool else_returns = false;
+        if (!boot_llvm_scalar_statements(body,else_id,depth + 1,&else_returns,false)) return false;
+        if (then_returns && else_returns) *terminated = true;
+        else {
+          // Only live exits get a branch to the continuation. Nested branches
+          // may have changed the insertion block, so use actual exit blocks.
+          BootLLVMBlock join = LLVMAppendBasicBlockInContext(backend->context,body->entry->value,join_name);
+          if (join == null) return false;
+          if (!else_returns && LLVMBuildBr(builder,join) == null) return false;
+          if (!then_returns) {
+            LLVMPositionBuilderAtEnd(builder,then_end);
+            if (LLVMBuildBr(builder,join) == null) return false;
+          }
+          LLVMPositionBuilderAtEnd(builder,join);
+        }
+      }
+    } else if (stmt->kind == BOOT_AST_WHILE || stmt->kind == BOOT_AST_DO_WHILE || stmt->kind == BOOT_AST_FOR) {
+      usize cond_id = stmt->first_child;
+      usize loop_id = 0;
+      usize step_id = 0;
+      bool post_test = stmt->kind == BOOT_AST_DO_WHILE;
+      bool counted = stmt->kind == BOOT_AST_FOR;
+      BootAstNode* first = boot_ast_get(body->ast,stmt->first_child);
+      if (first == null) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+      if (counted) {
+        BootAstNode* cond = boot_ast_get(body->ast,first->next_sibling);
+        if (first->kind != BOOT_AST_FOR_INIT || cond == null || cond->kind != BOOT_AST_FOR_CONDITION) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+        BootAstNode* step = boot_ast_get(body->ast,cond->next_sibling);
+        if (step == null || step->kind != BOOT_AST_FOR_UPDATE) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+        cond_id = cond->first_child;
+        step_id = step->first_child;
+        loop_id = step->next_sibling;
+        bool init_terminated = false;
+        if (!boot_llvm_scalar_statements(body,first->first_child,depth + 1,&init_terminated,false) || init_terminated) return false;
+      } else if (post_test) {
+        loop_id = stmt->first_child;
+        cond_id = first->next_sibling;
+      } else loop_id = first->next_sibling;
+      if (loop_id == 0 || (!counted && cond_id == 0)) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+      BootLLVMBackend* backend = body->registry->records->backend;
+      u8[10] cond_name = {108,111,111,112,46,99,111,110,100,0};
+      u8[10] body_name = {108,111,111,112,46,98,111,100,121,0};
+      u8[10] step_name = {108,111,111,112,46,115,116,101,112,0};
+      u8[10] exit_name = {108,111,111,112,46,101,120,105,116,0};
+      BootLLVMBlock cond_block = LLVMAppendBasicBlockInContext(backend->context,body->entry->value,cond_name);
+      BootLLVMBlock loop_block = LLVMAppendBasicBlockInContext(backend->context,body->entry->value,body_name);
+      BootLLVMBlock exit_block = LLVMAppendBasicBlockInContext(backend->context,body->entry->value,exit_name);
+      BootLLVMBlock step_block = cond_block;
+      if (counted) step_block = LLVMAppendBasicBlockInContext(backend->context,body->entry->value,step_name);
+      if (cond_block == null || loop_block == null || exit_block == null || step_block == null) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+      BootLLVMBlock start = cond_block;
+      if (post_test) start = loop_block;
+      if (LLVMBuildBr(builder,start) == null) return false;
+      LLVMPositionBuilderAtEnd(builder,cond_block);
+      if (cond_id == 0) {
+        if (LLVMBuildBr(builder,loop_block) == null) return false;
+      } else {
+        BootLLVMValue condition = boot_llvm_scalar_expr(body,cond_id,boot_sem_primitive(types,BOOT_TOK_BOOL),0);
+        if (condition == null || LLVMBuildCondBr(builder,condition,loop_block,exit_block) == null) return false;
+      }
+      // Nesting uses the recursive statement walk, not an unbounded table.
+      BootLLVMBlock outer_break = body->break_block;
+      BootLLVMBlock outer_continue = body->continue_block;
+      body->break_block = exit_block;
+      body->continue_block = step_block;
+      LLVMPositionBuilderAtEnd(builder,loop_block);
+      bool loop_terminated = false;
+      bool loop_ok = boot_llvm_scalar_statements(body,loop_id,depth + 1,&loop_terminated,false);
+      body->break_block = outer_break;
+      body->continue_block = outer_continue;
+      if (!loop_ok) return false;
+      if (!loop_terminated && LLVMBuildBr(builder,step_block) == null) return false;
+      if (counted) {
+        LLVMPositionBuilderAtEnd(builder,step_block);
+        bool step_terminated = false;
+        if (!boot_llvm_scalar_statements(body,step_id,depth + 1,&step_terminated,false) || step_terminated) return false;
+        if (LLVMBuildBr(builder,cond_block) == null) return false;
+      }
+      // Keep a conservative continuation even when a loop has no live exit.
+      LLVMPositionBuilderAtEnd(builder,exit_block);
+    } else if (stmt->kind == BOOT_AST_BREAK || stmt->kind == BOOT_AST_CONTINUE) {
+      BootLLVMBlock dest = body->break_block;
+      if (stmt->kind == BOOT_AST_CONTINUE) dest = body->continue_block;
+      if (dest == null) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+      if (LLVMBuildBr(builder,dest) == null) return false;
+      *terminated = true;
+    } else if (stmt->kind == BOOT_AST_EXPR_STMT) {
+      BootTypedExpr* typed = boot_function_expression(body->session,stmt->first_child);
+      if (typed == null || !typed->called || typed->call.nodiscard) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+      if (boot_llvm_scalar_call(body,stmt->first_child,0) == null) return false;
+    } else if (stmt->kind == BOOT_AST_RETURN) {
+      if (is_void && stmt->first_child == 0) {
+        if (LLVMBuildRetVoid(builder) == null) return false;
+      } else {
+        usize dest = body->sig->result;
+        BootSemanticType* result_type = boot_sem_type_get(types,dest);
+        BootLLVMValue value = null;
+        if (result_type != null && (result_type->key.kind == BOOT_SEM_ARRAY || result_type->key.kind == BOOT_SEM_STRUCT)) {
+          // Materialize the return value in bounded entry-block storage. This
+          // is independent of the lifetime of a borrowed/local aggregate.
+          BootLLVMValue slot = boot_llvm_storage_alloc(body,stmt_id,dest);
+          if (slot == null || !boot_llvm_aggregate_init(body,stmt->first_child,dest,slot,0)) return false;
+          BootLLVMType storage = boot_llvm_layout_type(body->registry->records,dest);
+          if (storage == null) return false;
+          u8[1] name = {0};
+          value = LLVMBuildLoad2(builder,storage,slot,name);
+        } else value = boot_llvm_scalar_expr(body,stmt->first_child,dest,0);
+        if (value == null || LLVMBuildRet(builder,value) == null) return false;
+      }
+      *terminated = true;
+    } else if (stmt->kind == BOOT_AST_CONST_DECL || stmt->kind == BOOT_AST_VAR_DECL) {
+      usize local = boot_llvm_scalar_local(body,stmt_id);
+      if (local == 0) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+      BootLocalType* info = body->session->bindings.info + local - 1;
+      if (stmt->kind == BOOT_AST_CONST_DECL) {
+        if (info->constant_type == 0 || (boot_sem_integer_bits(types,info->constant_type) == 0 && info->constant_type != boot_sem_primitive(types,BOOT_TOK_BOOL))) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+      } else {
+        usize dest = info->type_id;
+        if (info->late_type != 0) dest = info->late_type;
+        BootSemanticType* storage = boot_sem_type_get(types,dest);
+        BootAstNode* init = boot_ast_get(body->ast,stmt->last_child);
+        if (storage == null || init == null) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+        if (init->kind == BOOT_AST_UNINITIALIZED) {
+          // Reserve the slot, but emit no store (including no implicit zero).
+          if (boot_llvm_storage_slot(body,stmt_id,local,dest) == null) return false;
+        } else if (storage->key.kind == BOOT_SEM_ARRAY || storage->key.kind == BOOT_SEM_STRUCT) {
+          BootLLVMValue slot = boot_llvm_storage_slot(body,stmt_id,local,dest);
+          if (slot == null || !boot_llvm_aggregate_init(body,stmt->last_child,dest,slot,0)) return false;
+        } else {
+          BootLLVMValue value = boot_llvm_scalar_expr(body,stmt->last_child,dest,0);
+          if (value == null || !boot_llvm_scalar_slot(body,stmt_id,local,dest,value)) return false;
+        }
+      }
+    } else if (stmt->kind == BOOT_AST_ASSIGN || stmt->kind == BOOT_AST_UPDATE) {
+      usize left_id = stmt->first_child;
+      BootAstNode* left = boot_ast_get(body->ast,left_id);
+      BootTypedExpr* place_type = boot_function_expression(body->session,left_id);
+      if (left == null || place_type == null || !place_type->inferred || stmt->anchor >= body->ast->buffer->count) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+      usize dest = place_type->value.type_id;
+      BootLLVMValue address = boot_llvm_scalar_place(body,left_id,0);
+      if (address == null) return false;
+      u32 op = body->ast->buffer->tokens[stmt->anchor].kind;
+      BootLLVMValue value = null;
+      if (op == BOOT_TOK_EQUAL) {
+        BootSemanticType* storage = boot_sem_type_get(types,dest);
+        if (storage != null && (storage->key.kind == BOOT_SEM_ARRAY || storage->key.kind == BOOT_SEM_STRUCT)) {
+          usize rhs_id = boot_call_ungroup(body->ast,left->next_sibling);
+          BootAstNode* rhs_node = boot_ast_get(body->ast,rhs_id);
+          if (rhs_node == null) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+          if (rhs_node->kind == BOOT_AST_INIT_LIST) {
+            // Evaluate every positional item before replacing the target,
+            // since an item may read from the aggregate being assigned.
+            BootLLVMValue temp = boot_llvm_storage_alloc(body,stmt_id,dest);
+            if (temp == null || !boot_llvm_aggregate_init(body,rhs_id,dest,temp,0) || !boot_llvm_aggregate_copy(body,stmt_id,dest,address,temp)) return false;
+          } else if (!boot_llvm_aggregate_init(body,left->next_sibling,dest,address,0)) return false;
+          if (!siblings) return true;
+          stmt_id = stmt->next_sibling;
+          continue;
+        }
+        value = boot_llvm_scalar_expr(body,left->next_sibling,dest,0);
+      }
+      else if (boot_expr_pointer(types,dest)) {
+        if (op != BOOT_TOK_PLUS_EQUAL && op != BOOT_TOK_MINUS_EQUAL && op != BOOT_TOK_PLUS_PLUS && op != BOOT_TOK_MINUS_MINUS) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+        BootLLVMType storage_type = boot_llvm_layout_type(body->registry->records,dest);
+        if (storage_type == null) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+        u8[1] load_name = {0};
+        BootLLVMValue previous = LLVMBuildLoad2(builder,storage_type,address,load_name);
+        if (previous == null) return false;
+        BootLLVMValue offset = null;
+        if (op == BOOT_TOK_PLUS_PLUS || op == BOOT_TOK_MINUS_MINUS) offset = LLVMConstInt(LLVMIntTypeInContext(body->registry->records->backend->context,64),1,0);
+        else offset = boot_llvm_pointer_offset(body,left->next_sibling,0);
+        if (offset == null) return false;
+        value = boot_llvm_pointer_step(body,stmt_id,dest,previous,offset,op == BOOT_TOK_MINUS_EQUAL || op == BOOT_TOK_MINUS_MINUS);
+      } else {
+        if (boot_sem_integer_bits(types,dest) == 0 || (op != BOOT_TOK_PLUS_EQUAL && op != BOOT_TOK_MINUS_EQUAL && op != BOOT_TOK_STAR_EQUAL && op != BOOT_TOK_SLASH_EQUAL && op != BOOT_TOK_PERCENT_EQUAL && op != BOOT_TOK_SHIFT_LEFT_EQUAL && op != BOOT_TOK_SHIFT_RIGHT_EQUAL && op != BOOT_TOK_AND_EQUAL && op != BOOT_TOK_OR_EQUAL && op != BOOT_TOK_XOR_EQUAL && op != BOOT_TOK_PLUS_PLUS && op != BOOT_TOK_MINUS_MINUS)) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+        BootLLVMType storage_type = boot_llvm_layout_type(body->registry->records,dest);
+        if (storage_type == null) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+        u8[1] load_name = {0};
+        BootLLVMValue previous = LLVMBuildLoad2(builder,storage_type,address,load_name);
+        if (previous == null) return false;
+        BootLLVMValue rhs = null;
+        if (op == BOOT_TOK_SHIFT_LEFT_EQUAL || op == BOOT_TOK_SHIFT_RIGHT_EQUAL) {
+          BootTypedExpr* amount = boot_function_expression(body->session,left->next_sibling);
+          if (amount == null || !amount->inferred) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+          rhs = boot_llvm_scalar_expr(body,left->next_sibling,amount->value.type_id,0);
+          if (rhs == null) return false;
+          value = boot_llvm_scalar_shift(body,stmt_id,dest,previous,amount->value.type_id,rhs,op == BOOT_TOK_SHIFT_RIGHT_EQUAL);
+        } else {
+          if (op == BOOT_TOK_PLUS_PLUS || op == BOOT_TOK_MINUS_MINUS) rhs = LLVMConstInt(LLVMTypeOf(previous),1,0);
+          else rhs = boot_llvm_scalar_expr(body,left->next_sibling,dest,0);
+          if (rhs == null || LLVMTypeOf(previous) != LLVMTypeOf(rhs)) { boot_llvm_scalar_fail(body,stmt_id); return false; }
+          u8[1] name = {0};
+          if (op == BOOT_TOK_PLUS_EQUAL || op == BOOT_TOK_PLUS_PLUS) value = LLVMBuildAdd(builder,previous,rhs,name);
+          else if (op == BOOT_TOK_MINUS_EQUAL || op == BOOT_TOK_MINUS_MINUS) value = LLVMBuildSub(builder,previous,rhs,name);
+          else if (op == BOOT_TOK_AND_EQUAL) value = LLVMBuildAnd(builder,previous,rhs,name);
+          else if (op == BOOT_TOK_OR_EQUAL) value = LLVMBuildOr(builder,previous,rhs,name);
+          else if (op == BOOT_TOK_XOR_EQUAL) value = LLVMBuildXor(builder,previous,rhs,name);
+          else if (op == BOOT_TOK_SLASH_EQUAL || op == BOOT_TOK_PERCENT_EQUAL) value = boot_llvm_scalar_divrem(body,stmt_id,dest,previous,rhs,op == BOOT_TOK_PERCENT_EQUAL);
+          else value = LLVMBuildMul(builder,previous,rhs,name);
+        }
+      }
+      if (value == null || LLVMBuildStore(builder,value,address) == null) return false;
+    } else { boot_llvm_scalar_fail(body,stmt_id); return false; }
+    if (!siblings) return true;
+    stmt_id = stmt->next_sibling;
+  }
+  return true;
+}
+
+internal bool boot_llvm_scalar_emit(BootLLVMScalarBody* body) {
+  BootTypes* types = &body->registry->unit->resolution.types;
+  BootAstNode* fn = boot_ast_get(body->ast,body->sig->node);
+  BootAstNode* block = boot_ast_get(body->ast,fn->last_child);
+  if (block == null || block->kind != BOOT_AST_BLOCK) { boot_llvm_scalar_fail(body,body->sig->node); return false; }
+  if (body->sig->external) {
+    if (body->sig->result != boot_sem_primitive(types,BOOT_TOK_VOID) && !boot_llvm_scalar_supported(types,body->sig->result)) { boot_llvm_scalar_fail(body,body->sig->node); return false; }
+    for (usize i = 0; i < body->sig->count; i++) {
+      BootSignatureParam* param = body->registry->unit->signatures.params + body->sig->first + i;
+      if (param->shape == BOOT_SIG_VALUE && !boot_llvm_scalar_supported(types,param->type_id)) { boot_llvm_scalar_fail(body,param->node); return false; }
+    }
+  }
+  if (!boot_llvm_scalar_params(body)) return false;
+  bool terminated = false;
+  if (!boot_llvm_scalar_statements(body,block->first_child,0,&terminated,true)) return false;
+  if (terminated) return true;
+  if (body->sig->result == boot_sem_primitive(types,BOOT_TOK_VOID)) return LLVMBuildRetVoid(body->registry->records->backend->builder) != null;
+  if (body->sig->entry_point && body->sig->result == boot_sem_primitive(types,BOOT_TOK_I64)) {
+    BootLLVMBackend* backend = body->registry->records->backend;
+    return LLVMBuildRet(backend->builder,LLVMConstInt(LLVMIntTypeInContext(backend->context,64),0,0)) != null;
+  }
+  boot_llvm_scalar_fail(body,body->sig->node);
+  return false;
+}
+
+// Drop all newly emitted instructions before deleting any blocks. First
+// detach SSA users (which can live in other blocks); then remove instructions
+// including branches, which reference blocks. This does not require a CFG
+// traversal or a particular block ordering. Only the failed body's own values
+// are touched, and the builder must already have no insertion point.
+internal void boot_llvm_scalar_discard(BootLLVMValue function) {
+  BootLLVMBlock block = LLVMGetFirstBasicBlock(function);
+  while (block != null) {
+    BootLLVMValue instruction = LLVMGetFirstInstruction(block);
+    while (instruction != null) {
+      if (LLVMGetFirstUse(instruction) != null) LLVMReplaceAllUsesWith(instruction,LLVMGetUndef(LLVMTypeOf(instruction)));
+      instruction = LLVMGetNextInstruction(instruction);
+    }
+    block = LLVMGetNextBasicBlock(block);
+  }
+  block = LLVMGetFirstBasicBlock(function);
+  while (block != null) {
+    BootLLVMValue instruction = LLVMGetFirstInstruction(block);
+    while (instruction != null) {
+      LLVMInstructionEraseFromParent(instruction);
+      instruction = LLVMGetFirstInstruction(block);
+    }
+    block = LLVMGetNextBasicBlock(block);
+  }
+  block = LLVMGetFirstBasicBlock(function);
+  while (block != null) {
+    LLVMDeleteBasicBlock(block);
+    block = LLVMGetFirstBasicBlock(function);
+  }
+}
+
+// The registry owns declarations, this transaction owns all new blocks.
+// No existing body or declaration is modified on failure.
+bool boot_llvm_scalar_body(BootLLVMFunctions* registry, BootUnitLimits* limits, usize occurrence, BootLLVMBodyError* error, BootUnitReport* report) {
+  if (error == null) return false;
+  BootLLVMBodyError initial = {BOOT_LLVM_BODY_STATE,occurrence,0};
+  *error = initial;
+  if (registry == null || limits == null || report == null) return false;
+  BootLLVMFunction* entry = boot_llvm_function_get(registry,occurrence);
+  if (entry == null || !entry->definition || entry->finished || LLVMCountBasicBlocks(entry->value) != 0) return false;
+  BootLLVMBackend* backend = registry->records->backend;
+  if (LLVMGetInsertBlock(backend->builder) != null) return false;
+  usize canonical = boot_overload_canonical(&registry->unit->overloads,occurrence);
+  BootSignature* sig = boot_sig_get(&registry->unit->signatures,canonical);
+  if (sig == null || !sig->definition) return false;
+  BootFunctionState session = uninitialized;
+  boot_function_state_init(&session);
+  if (boot_function_open(registry->unit,limits,canonical,&session,report) != BOOT_UNIT_OK) { error->status = BOOT_LLVM_BODY_SEMANTIC; return false; }
+  BootAst* ast = &registry->unit->graph.files[sig->file - 1].ast;
+  BootArena* arena = registry->unit->owner;
+  usize scratch = arena->used;
+  usize count = session.bindings.locals.symbol_count;
+  BootLLVMValue* slots = null;
+  if (count != 0 && count <= ~((usize)0) / (usize)size(BootLLVMValue)) slots = (BootLLVMValue*)boot_arena_push(arena,count * (usize)size(BootLLVMValue),(usize)alignment(BootLLVMValue));
+  if (count != 0 && slots == null) {
+    error->status = BOOT_LLVM_BODY_SPACE;
+    if (!boot_function_close(&session)) error->status = BOOT_LLVM_BODY_STATE;
+    return false;
+  }
+  for (usize i = 0; i < count; i++) slots[i] = null;
+  BootLLVMScalarBody body = {registry,&session,sig,ast,entry,error,slots,null,null,null,null,null,null,null,null,null,null,null};
+  BootLLVMValue last_global = LLVMGetLastGlobal(backend->module);
+  u8[6] label = {101,110,116,114,121,0};
+  BootLLVMBlock block = LLVMAppendBasicBlockInContext(backend->context,entry->value,label);
+  bool ok = block != null;
+  if (ok) {
+    LLVMPositionBuilderAtEnd(backend->builder,block);
+    ok = boot_llvm_scalar_emit(&body);
+    LLVMClearInsertionPosition(backend->builder);
+  }
+  if (ok && LLVMVerifyFunction(entry->value,BOOT_LLVM_RETURN_STATUS) != 0) { error->status = BOOT_LLVM_BODY_VERIFY; ok = false; }
+  if (!boot_arena_rewind(arena,scratch)) { error->status = BOOT_LLVM_BODY_STATE; ok = false; }
+  if (!boot_function_close(&session)) { error->status = BOOT_LLVM_BODY_STATE; ok = false; }
+  if (ok) ok = boot_llvm_function_finish(registry,canonical);
+  if (!ok) {
+    boot_llvm_scalar_discard(entry->value);
+    if (body.new_arithmetic_error != null) LLVMDeleteFunction(body.new_arithmetic_error);
+    if (body.new_bounds_error != null) LLVMDeleteFunction(body.new_bounds_error);
+    if (body.new_memmove != null) LLVMDeleteFunction(body.new_memmove);
+    if (body.new_print_i32 != null) LLVMDeleteFunction(body.new_print_i32);
+    if (body.new_print_i64 != null) LLVMDeleteFunction(body.new_print_i64);
+    if (body.new_print_u64 != null) LLVMDeleteFunction(body.new_print_u64);
+    if (body.new_print_char != null) LLVMDeleteFunction(body.new_print_char);
+    if (body.new_print_str != null) LLVMDeleteFunction(body.new_print_str);
+    if (body.new_print_bool != null) LLVMDeleteFunction(body.new_print_bool);
+    // Only string literal globals are appended during a function transaction.
+    BootLLVMValue added = LLVMGetFirstGlobal(backend->module);
+    if (last_global != null) added = LLVMGetNextGlobal(last_global);
+    while (added != null) {
+      BootLLVMValue next = LLVMGetNextGlobal(added);
+      LLVMDeleteGlobal(added);
+      added = next;
+    }
+    return false;
+  }
+  error->status = BOOT_LLVM_BODY_OK;
+  return true;
+}

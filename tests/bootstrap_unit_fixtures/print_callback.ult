@@ -1,0 +1,2 @@
+callback i32 Handler(i32);
+void f(Handler cb) { print(cb); }

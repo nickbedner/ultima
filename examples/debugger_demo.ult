@@ -1,7 +1,7 @@
 // Set a breakpoint on the return or the call to inspect a native frame.
 struct point alias point {
   f32 x, y;
-}
+};
 
 global u32 updates = 0;
 

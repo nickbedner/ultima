@@ -52,7 +52,7 @@ arithmetic, or addresses of automatic locals is not supported. A layout query
 can mention runtime expressions because it does not execute its operand.
 
 ```c
-struct Point alias Point { f32 x, y; const ZERO = {0.0, 0.0}; }
+struct Point alias Point { f32 x, y; const ZERO = {0.0, 0.0}; };
 global Point origin = Point.ZERO;
 global i32 counter = 0;
 global i32* counter_pointer = &counter;
@@ -103,11 +103,11 @@ backing memory.
 ## Explicit aggregate alignment
 
 ```c
-align(64) struct Body alias Body { u8 kind; i32 id; }
+align(64) struct Body alias Body { u8 kind; i32 id; };
 struct WorkerState alias WorkerState {
   align(64) u64 completed;
   align(64) u64 pending;
-}
+};
 ```
 
 `align(N)` on a struct sets its minimum ABI alignment, while `align(N)` on

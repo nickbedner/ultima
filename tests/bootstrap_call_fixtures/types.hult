@@ -1,0 +1,5 @@
+callback i32 Op(i32);
+callback i32 Checked(i32) @nodiscard;
+callback i64 Wide(i64);
+struct Holder alias Holder { Op fn; };
+i32 choose(i32 value);

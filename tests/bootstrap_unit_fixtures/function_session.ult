@@ -1,0 +1,11 @@
+extern i32 external(i32 value);
+i32 work(i32 value) {
+  const N = 4;
+  align(16) i32[N] data = 0;
+  data[0] = external(choose(value));
+  print(value);
+  return data[0];
+}
+i32 second(i32 value) { return value + 1; }
+i32 choose(i32 value) { return value; }
+i64 choose(i64 value) { return value; }

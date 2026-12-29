@@ -1,0 +1,13 @@
+struct Cell alias Cell {
+  i32 value;
+  u16[4] flags;
+};
+struct Grid alias Grid {
+  Cell cell;
+  i32[2][3] matrix;
+  Cell* next;
+};
+union Word alias Word {
+  i32 signed_value;
+  u32 unsigned_value;
+};

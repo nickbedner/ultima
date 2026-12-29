@@ -1,0 +1,1 @@
+i32 work() { align(32) thread_local i32 count = 1; return count; }

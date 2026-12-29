@@ -1,0 +1,2 @@
+alias void Nothing;
+Nothing bad() @nodiscard {}

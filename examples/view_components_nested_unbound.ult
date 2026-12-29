@@ -1,3 +1,3 @@
 include "../lib/vector_aliases.hult";
 
-struct T alias T{vec3 pos;f64 mass;} struct E alias E{T t;u32 tag;} i64 main(){view aosoa_components(4) E[] v;return (i64)v.blocks[0].t.pos.x[0];}
+struct T alias T{vec3 pos;f64 mass;}; struct E alias E{T t;u32 tag;}; i64 main(){view aosoa_components(4) E[] v;return (i64)v.blocks[0].t.pos.x[0];}

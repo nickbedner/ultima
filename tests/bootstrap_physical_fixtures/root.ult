@@ -1,0 +1,11 @@
+include "types.hult";
+struct Outer alias Outer { u8 tag; Inner body; u8 tail; };
+alias Outer[3] OuterArray;
+align(64) struct Aligned alias Aligned { u8 start; align(16) u32 a, b; u8 end; };
+struct Natural alias Natural { u8 start; align(2) u64 wide; };
+struct Node alias Node { u8 tag; Node* next; };
+struct Mixed alias Mixed { bool flag; char letter; str text; Action callback_value; EntityID id; Mode mode; };
+union Choice alias Choice { u8[9] bytes; u64 word; };
+struct MatrixHolder alias MatrixHolder { u16[2][3] matrix; u8 tail; };
+struct ForwardOuter alias ForwardOuter { u8 first; Later value; u8 last; };
+struct Later alias Later { u32 data; };

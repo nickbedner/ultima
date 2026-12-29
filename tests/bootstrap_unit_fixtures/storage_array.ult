@@ -1,0 +1,3 @@
+const N = 3;
+global i32[N] data = {1,N,3};
+i32 work() { data[1] = 4; return data[1]; }

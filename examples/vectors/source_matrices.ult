@@ -1,7 +1,7 @@
 include "../../lib/math.hult";
 // Matrices contain columns, not rows. Each column is a native SIMD value.
 mat3 copy_matrix(mat3 m) { return m; }
-struct Transform alias Transform { mat3 basis; vec3 translation; }
+struct Transform alias Transform { mat3 basis; vec3 translation; };
 
 bool verify_matrices() {
   mat2 a = {{{1.0,2.0},{3.0,4.0}}};

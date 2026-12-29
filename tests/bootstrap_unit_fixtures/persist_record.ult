@@ -1,0 +1,2 @@
+struct Pair alias Pair { i32 x; bool y; };
+i32 work() { thread_local Pair pair = {7,true}; pair.x = 9; return pair.x; }

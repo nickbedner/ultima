@@ -1,0 +1,1 @@
+void work() { align(1 << 29) u8 value = 0; }

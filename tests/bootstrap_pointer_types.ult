@@ -1,0 +1,112 @@
+include "../bootstrap/expression_types.ult";
+
+bool boot_test_sig_load(BootArena* arena, u8* path, usize length, BootFiles* graph, BootDeclarations* declarations, BootTypeResolution* result) {
+  BootFileError file_error = uninitialized;
+  BootCollectError collect_error = uninitialized;
+  BootResolveError resolve_error = uninitialized;
+  if (!boot_files_build(arena, path, length, 8, 8, graph, &file_error)) return false;
+  if (!boot_collect_build(arena, graph, 64, 64, 7, declarations, &collect_error)) return false;
+  return boot_resolve_build(arena, graph, declarations, 128, 1, 64, result, &resolve_error);
+}
+
+usize boot_test_sig_find(BootDeclarations* declarations, u8* name, usize length, u32 space) {
+  BootName key = {name,length};
+  usize symbol = boot_symbol_lookup(&declarations->table, key, space, false);
+  if (symbol == 0) return 0;
+  return declarations->groups[symbol - 1].first;
+}
+
+bool boot_test_pointer_cases(BootArena* arena, u32 width) {
+  usize mark = boot_arena_mark(arena);
+  u8[8] path = {114,111,111,116,46,117,108,116};
+  BootFiles graph = {null,null,0,0,0,0,0};
+  BootDeclarations declarations = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+  BootTypeResolution result = {{null,null,0,0,0,0},null,0};
+  BootFileError file_error = uninitialized;
+  BootCollectError collect_error = uninitialized;
+  BootResolveError resolve_error = uninitialized;
+  if (!boot_files_build(arena, path, 8, 8, 8, &graph, &file_error)) return false;
+  if (!boot_collect_build(arena, &graph, 64, 64, 7, &declarations, &collect_error)) return false;
+  if (!boot_resolve_build(arena, &graph, &declarations, 128, 1, width, &result, &resolve_error)) return false;
+  BootSignatures sigs = {null,null,0,0,0};
+  BootSignatureError sig_error = uninitialized;
+  if (!boot_sig_build(arena, &graph, &declarations, &result, 64, &sigs, &sig_error)) return false;
+  u8[4] name = {119,111,114,107};
+  usize occurrence = boot_test_sig_find(&declarations, name, 4, BOOT_NAME_VALUE);
+  BootBindings bindings = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+  BootBindError bind_error = uninitialized;
+  if (!boot_bind_build(arena, &graph, &declarations, &result, &sigs, occurrence, 128, 128, 7, &bindings, &bind_error)) return false;
+  BootSignature* sig = boot_sig_get(&sigs, occurrence);
+  BootFile* file = graph.files + (sig->file - 1);
+  BootTypes* types = &result.types;
+  usize i_id = boot_sem_primitive(types, BOOT_TOK_I32);
+  usize p_id = boot_sem_pointer(types, i_id);
+  usize pp_id = boot_sem_pointer(types, p_id);
+  usize bool_id = boot_sem_primitive(types, BOOT_TOK_BOOL);
+  usize diff_id = boot_sem_primitive(types, BOOT_TOK_ISIZE);
+  usize ppp_id = 0;
+  usize found = 0;
+  u32[40] expected_type = {0,2,3,1,2,1,2,2,2,5,4,4,4,4,4,0,0,6,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,2,1,2,0,6};
+  i32[40] expected_infer = {BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_DEFERRED,BOOT_EXPR_TYPE_DEFERRED,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_DEFERRED,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_DEFERRED,BOOT_EXPR_TYPE_OK};
+  i32[40] expected_context = {BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_OK,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_INVALID,BOOT_EXPR_TYPE_DEFERRED,BOOT_EXPR_TYPE_INVALID};
+  for (usize i = 0; i < file->ast.count; i++) {
+    BootAstNode* n = file->ast.nodes + i;
+    if (n->kind != BOOT_AST_VAR_DECL) continue;
+    if (found >= 40) return false;
+    usize type_node = n->first_child;
+    usize name_node = boot_ast_get(&file->ast, type_node)->next_sibling;
+    usize init = boot_ast_get(&file->ast, name_node)->next_sibling;
+    BootBindingRef binding = bindings.refs[i];
+    if (binding.kind != BOOT_BIND_LOCAL || binding.id == 0) return false;
+    usize dest = bindings.info[binding.id - 1].type_id;
+    usize count = types->count;
+    usize used = arena->used;
+    usize head = types->buckets[0];
+    BootExprTypeError error = uninitialized;
+    bool context = boot_expr_check_context(types, &file->ast, &bindings, init, dest, &error);
+    if (context != (expected_context[found] == BOOT_EXPR_TYPE_OK) || error.status != expected_context[found]) { print(found); print(error.status); return false; }
+    if (!context && (types->count != count || types->buckets[0] != head)) return false;
+    count = types->count;
+    head = types->buckets[0];
+    BootExprValue value = {0,0,0,false};
+    bool ok = boot_expr_infer(types, &file->ast, &bindings, init, &value, &error);
+    if (ok != (expected_infer[found] == BOOT_EXPR_TYPE_OK) || error.status != expected_infer[found] || arena->used != used) { print(found); print(error.status); return false; }
+    if (!ok) {
+      if (types->count != count || types->buckets[0] != head || value.type_id != 0) return false;
+    } else {
+      usize expected = 0;
+      u32 kind = expected_type[found];
+      if (kind == 1) expected = i_id;
+      if (kind == 2) expected = p_id;
+      if (kind == 3) expected = pp_id;
+      if (kind == 4) expected = bool_id;
+      if (kind == 5) expected = diff_id;
+      if (kind == 6) {
+        if (ppp_id == 0) {
+          ppp_id = value.type_id;
+          if (!boot_expr_pointer(types, ppp_id) || boot_sem_type_get(types, ppp_id)->key.element != pp_id || types->count != count + 1) return false;
+        }
+        expected = ppp_id;
+      }
+      if (value.type_id != expected) return false;
+    }
+    if (found == 0) {
+      usize cap = types->capacity;
+      types->capacity = types->count;
+      if (boot_expr_infer(types, &file->ast, &bindings, init, &value, &error) || error.status != BOOT_EXPR_TYPE_SPACE || types->count != count || types->buckets[0] != head) return false;
+      types->capacity = cap;
+    }
+    found++;
+  }
+  return found == 40 && boot_arena_rewind(arena, mark);
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena, 256)) return 100;
+  if (!boot_test_pointer_cases(&arena, 64)) return 1;
+  if (!boot_test_pointer_cases(&arena, 32)) return 2;
+  if (!boot_arena_dispose(&arena)) return 99;
+  print("bootstrap pointer types ok");
+  return 0;
+}

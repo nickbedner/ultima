@@ -1,8 +1,8 @@
 include "../../lib/vector_aliases.hult";
 
-struct Motion alias Motion { vec3 position; dvec2 uv; i32 code; }
-struct Transform alias Transform { Motion local; struct Motion previous; bool dirty; }
-struct Entity alias Entity { Transform transform; vec3 velocity; u32 blocks; }
+struct Motion alias Motion { vec3 position; dvec2 uv; i32 code; };
+struct Transform alias Transform { Motion local; struct Motion previous; bool dirty; };
+struct Entity alias Entity { Transform transform; vec3 velocity; u32 blocks; };
 i32 next(i32[1] calls){calls[0]+=1;return 4;}
 Entity update(Entity e){e.transform.local.position+=e.velocity;e.blocks=e.blocks+1;return e;}
 Motion update_motion(Motion m){m.position+=vec3(1);m.code=m.code+1;return m;}

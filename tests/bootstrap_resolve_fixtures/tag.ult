@@ -1,0 +1,2 @@
+struct Node alias Node { i32 v; };
+alias union Node Nope;

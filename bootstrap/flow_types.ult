@@ -1,0 +1,152 @@
+include "statement_types.ult";
+
+const i32 BOOT_FLOW_MISSING_RETURN = 10;
+const i32 BOOT_FLOW_DISCARDED_RESULT = 11;
+
+// All statements are checked, even after an unconditional return. The flow
+// result is deliberately conservative: a loop alone never proves a return.
+struct BootFlowContext alias BootFlowContext {
+  BootTypes* types;
+  BootAst* ast;
+  BootBindings* bindings;
+  BootExprAccess* access;
+  usize result;
+  BootExprTypeError* error;
+};
+
+bool boot_flow_fail(BootFlowContext* ctx, i32 status, usize id) {
+  return boot_expr_type_fail(ctx->error, status, id);
+}
+
+bool boot_flow_condition(BootFlowContext* ctx, usize id) {
+  return boot_expr_check_inner(ctx->types, ctx->ast, ctx->bindings, ctx->access, id, boot_sem_primitive(ctx->types, BOOT_TOK_BOOL), 0, ctx->error);
+}
+
+bool boot_flow_visit(BootFlowContext* ctx, usize id, usize depth, usize loops, bool* returns) {
+  *returns = false;
+  if (depth >= 128) return boot_flow_fail(ctx, BOOT_EXPR_TYPE_DEPTH, id);
+  BootAstNode* n = boot_ast_get(ctx->ast, id);
+  if (n == null) return boot_flow_fail(ctx, BOOT_EXPR_TYPE_STATE, id);
+  u32 kind = n->kind;
+  usize first = n->first_child;
+  if (kind == BOOT_AST_RETURN || kind == BOOT_AST_TAIL_RESULT) {
+    bool is_void = ctx->result == boot_sem_primitive(ctx->types, BOOT_TOK_VOID);
+    if (is_void != (first == 0) || (kind == BOOT_AST_TAIL_RESULT && first == 0)) return boot_flow_fail(ctx, BOOT_EXPR_TYPE_INVALID, id);
+    if (first != 0) {
+      BootAstNode* value = boot_ast_get(ctx->ast, first);
+      BootSemanticType* dest = boot_sem_type_get(ctx->types, ctx->result);
+      if (value == null || dest == null) return boot_flow_fail(ctx, BOOT_EXPR_TYPE_STATE, id);
+      if (value->kind == BOOT_AST_INIT_LIST && dest->key.kind != BOOT_SEM_STRUCT && dest->key.kind != BOOT_SEM_SIMD && dest->key.kind != BOOT_SEM_MASK) return boot_flow_fail(ctx, BOOT_EXPR_TYPE_INVALID, first);
+      if (!boot_expr_check_inner(ctx->types, ctx->ast, ctx->bindings, ctx->access, first, ctx->result, 0, ctx->error)) return false;
+    }
+    *returns = true;
+    return true;
+  }
+  if (kind == BOOT_AST_BLOCK) {
+    usize child = first;
+    while (child != 0) {
+      bool child_returns = false;
+      if (!boot_flow_visit(ctx, child, depth + 1, loops, &child_returns)) return false;
+      if (child_returns) *returns = true;
+      child = boot_ast_get(ctx->ast, child)->next_sibling;
+    }
+    return true;
+  }
+  if (kind == BOOT_AST_EXPR_STMT) {
+    BootCallResolution call = uninitialized;
+    if (!boot_call_inner(ctx->types, ctx->ast, ctx->bindings, ctx->access, first, 0, &call, ctx->error)) return false;
+    if (call.nodiscard) return boot_flow_fail(ctx, BOOT_FLOW_DISCARDED_RESULT, first);
+    return true;
+  }
+  if (kind == BOOT_AST_IF || kind == BOOT_AST_WHILE) {
+    BootAstNode* cond = boot_ast_get(ctx->ast, first);
+    if (cond == null) return boot_flow_fail(ctx, BOOT_EXPR_TYPE_STATE, id);
+    if (!boot_flow_condition(ctx, first)) return false;
+    usize body = cond->next_sibling;
+    bool left = false;
+    usize nested = loops;
+    if (kind == BOOT_AST_WHILE) nested++;
+    if (!boot_flow_visit(ctx, body, depth + 1, nested, &left)) return false;
+    if (kind == BOOT_AST_IF) {
+      usize other = boot_ast_get(ctx->ast, body)->next_sibling;
+      if (other != 0) {
+        bool right = false;
+        if (!boot_flow_visit(ctx, other, depth + 1, loops, &right)) return false;
+        *returns = left && right;
+      }
+    }
+    return true;
+  }
+  if (kind == BOOT_AST_DO_WHILE) {
+    bool ignored = false;
+    if (!boot_flow_visit(ctx, first, depth + 1, loops + 1, &ignored)) return false;
+    return boot_flow_condition(ctx, boot_ast_get(ctx->ast, first)->next_sibling);
+  }
+  if (kind == BOOT_AST_FOR) {
+    BootAstNode* init = boot_ast_get(ctx->ast, first);
+    if (init == null || init->kind != BOOT_AST_FOR_INIT) return boot_flow_fail(ctx, BOOT_EXPR_TYPE_STATE, id);
+    BootAstNode* cond = boot_ast_get(ctx->ast, init->next_sibling);
+    if (cond == null || cond->kind != BOOT_AST_FOR_CONDITION) return boot_flow_fail(ctx, BOOT_EXPR_TYPE_STATE, id);
+    BootAstNode* step = boot_ast_get(ctx->ast, cond->next_sibling);
+    if (step == null || step->kind != BOOT_AST_FOR_UPDATE) return boot_flow_fail(ctx, BOOT_EXPR_TYPE_STATE, id);
+    bool ignored = false;
+    if (init->first_child != 0 && !boot_flow_visit(ctx, init->first_child, depth + 1, loops, &ignored)) return false;
+    if (cond->first_child != 0 && !boot_flow_condition(ctx, cond->first_child)) return false;
+    if (!boot_flow_visit(ctx, step->next_sibling, depth + 1, loops + 1, &ignored)) return false;
+    if (step->first_child != 0 && !boot_flow_visit(ctx, step->first_child, depth + 1, loops, &ignored)) return false;
+    return true;
+  }
+  if (kind == BOOT_AST_HINTED_LOOP || kind == BOOT_AST_LOOP_LABEL || kind == BOOT_AST_DEFER) {
+    bool ignored = false;
+    return boot_flow_visit(ctx, n->last_child, depth + 1, loops, &ignored);
+  }
+  if (kind == BOOT_AST_BREAK || kind == BOOT_AST_CONTINUE) {
+    if (loops == 0) return boot_flow_fail(ctx, BOOT_EXPR_TYPE_INVALID, id);
+    return true;
+  }
+  if (kind == BOOT_AST_ESCAPE) {
+    if (first == 0 || first > ctx->bindings->node_count) return boot_flow_fail(ctx, BOOT_EXPR_TYPE_STATE, id);
+    if (ctx->bindings->refs[first - 1].kind != BOOT_BIND_LABEL) return boot_flow_fail(ctx, BOOT_EXPR_TYPE_INVALID, id);
+    return true;
+  }
+  // Switch case constants, array iteration bindings and compile-time
+  // selection need later semantic passes. Do not certify those functions.
+  return boot_stmt_type_inner(ctx->types, ctx->ast, ctx->bindings, ctx->access, id, ctx->error);
+}
+
+// Discard evaluated local values and late types without changing lexical bindings.
+void boot_flow_clear_constants(BootBindings* bindings) {
+  for (usize i = 0; i < bindings->locals.symbol_count; i++) {
+    bindings->info[i].constant_type = 0;
+    bindings->info[i].constant_bits = 0;
+    bindings->info[i].late_type = 0;
+    bindings->info[i].explicit_align = 0;
+  }
+}
+
+// Validate a bound function definition transactionally. Only successful
+// type interning and local constant values survive. Main follows Stage
+// 0's missing-return exemption. No code generation is attempted.
+bool boot_flow_check_function(BootTypes* types, BootAst* ast, BootBindings* bindings, BootExprAccess* access, BootExprTypeError* error) {
+  if (error == null) return false;
+  BootExprTypeError clean = {0,0};
+  *error = clean;
+  if (types == null || types->entries == null || ast == null || ast->buffer == null || ast->buffer->tokens == null || bindings == null || bindings->refs == null || bindings->info == null || access == null || access->signatures == null || access->overloads == null || !boot_call_context(types, ast, access)) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_STATE, 0);
+  BootSignature* sig = boot_sig_get(access->signatures, bindings->occurrence);
+  if (sig == null || !sig->definition || sig->callback_type != 0 || sig->file != access->file || bindings->node_count != ast->count) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_STATE, 0);
+  BootAstNode* fn = boot_ast_get(ast, sig->node);
+  if (fn == null || fn->kind != BOOT_AST_FUNCTION) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_STATE, sig->node);
+  BootAstNode* body = boot_ast_get(ast, fn->last_child);
+  if (body == null || body->kind != BOOT_AST_BLOCK) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_STATE, sig->node);
+  boot_flow_clear_constants(bindings);
+  usize mark = types->count;
+  BootFlowContext ctx = {types,ast,bindings,access,sig->result,error};
+  bool returns = false;
+  bool ok = boot_flow_visit(&ctx, fn->last_child, 0, 0, &returns);
+  if (ok && !returns && !sig->entry_point && sig->result != boot_sem_primitive(types, BOOT_TOK_VOID)) ok = boot_flow_fail(&ctx, BOOT_FLOW_MISSING_RETURN, sig->node);
+  if (!ok) {
+    boot_flow_clear_constants(bindings);
+    boot_expr_type_rewind(types, mark);
+  }
+  return ok;
+}

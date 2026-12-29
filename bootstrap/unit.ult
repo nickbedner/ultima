@@ -1,0 +1,453 @@
+include "globals.ult";
+include "flow_types.ult";
+
+// The report owns its diagnostic path even after arena rewind. A checked
+// unit can optionally retain its arena-owned declaration metadata.
+const i32 BOOT_UNIT_OK = 0;
+const i32 BOOT_UNIT_PARTIAL = 1;
+const i32 BOOT_UNIT_FAILED = 2;
+const u32 BOOT_UNIT_CONFIG = 1;
+const u32 BOOT_UNIT_FILES = 2;
+const u32 BOOT_UNIT_COLLECT = 3;
+const u32 BOOT_UNIT_RESOLVE = 4;
+const u32 BOOT_UNIT_SIGNATURES = 5;
+const u32 BOOT_UNIT_LAYOUT = 6;
+const u32 BOOT_UNIT_OVERLOADS = 7;
+const u32 BOOT_UNIT_GLOBALS = 8;
+const u32 BOOT_UNIT_BIND = 9;
+const u32 BOOT_UNIT_FLOW = 10;
+const u32 BOOT_UNIT_UNCHECKED = 11;
+
+struct BootUnitLimits alias BootUnitLimits {
+  usize files;
+  usize edges;
+  usize symbols;
+  usize occurrences;
+  usize buckets;
+  usize types;
+  usize params;
+  usize fields;
+  usize locals;
+  usize scopes;
+  u32 pointer_bits;
+  usize wide_align;
+};
+struct BootUnitReport alias BootUnitReport {
+  i32 status;
+  u32 stage;
+  i32 detail;
+  i32 cause;
+  usize file;
+  usize node;
+  usize line;
+  usize column;
+  usize path_length;
+  u8[4096] path;
+  u32 node_kind;
+  u32 token_kind;
+  usize token_length;
+  usize preview_length;
+  u8[64] token_preview;
+  usize files;
+  usize edges;
+  usize declarations;
+  usize types;
+  usize globals_deferred;
+  usize functions_seen;
+  usize functions_checked;
+  usize functions_deferred;
+  usize unchecked_nodes;
+  usize deferred_branches;
+};
+
+// Caller-owned, noncopyable handle. Initialize once before open; do not
+// reset or move a live handle. Arena allocations must obey stack order.
+struct BootUnitState alias BootUnitState {
+  BootArena* owner;
+  usize mark;
+  usize end;
+  BootFiles graph;
+  BootDeclarations declarations;
+  BootTypeResolution resolution;
+  BootSignatures signatures;
+  BootPhysicalLayouts layouts;
+  BootOverloads overloads;
+  BootGlobals globals;
+  void* active_function;
+};
+
+// Caller-owned, noncopyable handle. Metadata is valid only until close.
+struct BootFunctionState alias BootFunctionState {
+  BootUnitState* unit;
+  usize mark;
+  usize end;
+  usize type_mark;
+  BootBindings bindings;
+  BootExprAccess access;
+  BootTypedExpressions expressions;
+};
+
+void boot_function_state_init(BootFunctionState* state) {
+  BootFunctionState empty = {null,0,0,0,
+    {{null,null,null,0,0,0,0,0,0},null,null,0,0,0},
+    {null,null,null,null,0,null,null,null,null,null},
+    {null,0}};
+  *state = empty;
+}
+
+void boot_unit_state_init(BootUnitState* state) {
+  BootUnitState empty = {
+    null,0,0,
+    {null,null,0,0,0,0,0},
+    {{null,null,null,0,0,0,0,0,0},null,null,0,0,0},
+    {{null,null,0,0,0,0},null,0},
+    {null,null,0,0,0},
+    {null,null,0,0,0},
+    {null,null,null,0,0,0},
+    {null,0,0},null
+  };
+  *state = empty;
+}
+
+// Release only the topmost unit. A failed close leaves the handle intact.
+bool boot_unit_close(BootUnitState* state) {
+  if (state == null || state->owner == null || state->active_function != null || state->owner->used != state->end) return false;
+  if (!boot_arena_rewind(state->owner,state->mark)) return false;
+  boot_unit_state_init(state);
+  return true;
+}
+
+void boot_unit_location(BootUnitReport* report, u8* path, usize length, usize line, usize column) {
+  if (path == null) length = 0;
+  if (length > 4095) length = 4095;
+  report->path_length = length;
+  report->line = line;
+  report->column = column;
+  for (usize i = 0; i < length; i++) report->path[i] = path[i];
+  report->path[length] = 0;
+}
+
+// Keep the first partial diagnostic; any hard failure replaces it.
+void boot_unit_issue(BootUnitReport* report, BootFiles* graph, i32 status, u32 stage, i32 detail, i32 cause, usize file, usize node) {
+  if (report->status != BOOT_UNIT_OK && status == BOOT_UNIT_PARTIAL) return;
+  report->status = status;
+  report->stage = stage;
+  report->detail = detail;
+  report->cause = cause;
+  report->file = file;
+  report->node = node;
+  report->node_kind = 0;
+  report->token_kind = 0;
+  report->token_length = 0;
+  report->preview_length = 0;
+  boot_unit_location(report, null, 0, 0, 0);
+  if (graph == null || file == 0 || file > graph->file_count) return;
+  BootFile* source = graph->files + (file - 1);
+  BootAstNode* n = boot_ast_get(&source->ast, node);
+  usize line = 0;
+  usize column = 0;
+  if (n != null) {
+    report->node_kind = n->kind;
+    if (n->first < source->tokens.count) {
+      BootToken* token = source->tokens.tokens + n->first;
+      line = token->line;
+      column = token->column;
+      report->token_kind = token->kind;
+      if (token->start <= source->source.length && token->length <= source->source.length - token->start) {
+        report->token_length = token->length;
+        usize count = token->length;
+        if (count > 64) count = 64;
+        for (usize i = 0; i < count; i++) report->token_preview[i] = source->source.bytes[token->start + i];
+        report->preview_length = count;
+      }
+    }
+  }
+  boot_unit_location(report, source->path, source->path_length, line, column);
+}
+
+void boot_unit_resolution_issue(BootUnitReport* report, BootFiles* graph, u32 stage, i32 detail, BootResolveError* error, usize file, usize node) {
+  i32 status = BOOT_UNIT_FAILED;
+  if (error->status == BOOT_RESOLVE_DEFERRED) status = BOOT_UNIT_PARTIAL;
+  if (error->file != 0) { file = error->file; node = error->node; }
+  boot_unit_issue(report, graph, status, stage, detail, error->status, file, node);
+}
+
+// These declarations have syntax and some type/layout support, but are not
+// included in the current free-function semantic passes. Never silently
+// certify their contents. Pending member references inside a checked body
+// are not counted here: the expression checker resolves those directly.
+void boot_unit_unchecked(BootFiles* graph, BootUnitReport* report) {
+  for (usize f = 0; f < graph->file_count; f++) {
+    BootAst* ast = &graph->files[f].ast;
+    for (usize i = 1; i <= ast->count; i++) {
+      u32 kind = boot_ast_get(ast, i)->kind;
+      if (kind == BOOT_AST_METHOD || kind == BOOT_AST_OPERATOR || kind == BOOT_AST_MEMBER_CONST || kind == BOOT_AST_ENUM_DEF) {
+        report->unchecked_nodes++;
+        boot_unit_issue(report, graph, BOOT_UNIT_PARTIAL, BOOT_UNIT_UNCHECKED, (i32)kind, 0, f + 1, i);
+      }
+    }
+  }
+}
+
+// Close the exact live handle, and only after newer scratch is rewound.
+// Type IDs created by binding, checking or later expression queries expire.
+bool boot_function_close(BootFunctionState* session) {
+  if (session == null || session->unit == null) return false;
+  BootUnitState* state = session->unit;
+  BootArena* arena = state->owner;
+  if (arena == null || state->active_function != (void*)session || state->end != session->mark || arena->used != session->end || state->resolution.types.count < session->type_mark) return false;
+  if (!boot_arena_rewind(arena,session->mark)) return false;
+  boot_expr_type_rewind(&state->resolution.types,session->type_mark);
+  state->active_function = null;
+  boot_function_state_init(session);
+  return true;
+}
+
+// Shared body transaction. Returns its own status even when the aggregate
+// unit report already contains an earlier partial diagnostic.
+i32 boot_function_run(BootUnitState* state, BootUnitLimits* limits, usize occurrence, BootFunctionState* session, bool retain_expressions, BootUnitReport* report) {
+  if (state == null || state->owner == null || state->active_function != null || state->owner->used != state->end || limits == null || session == null || session->unit != null) {
+    boot_unit_issue(report,null,BOOT_UNIT_FAILED,BOOT_UNIT_CONFIG,0,0,0,0);
+    return BOOT_UNIT_FAILED;
+  }
+  BootSignature* sig = boot_sig_get(&state->signatures,occurrence);
+  if (sig == null || !sig->definition || sig->callback_type != 0 || sig->file == 0 || sig->file > state->graph.file_count) {
+    boot_unit_issue(report,null,BOOT_UNIT_FAILED,BOOT_UNIT_CONFIG,0,0,0,0);
+    return BOOT_UNIT_FAILED;
+  }
+  BootArena* arena = state->owner;
+  usize mark = arena->used;
+  usize type_mark = state->resolution.types.count;
+  BootBindError bind_error = uninitialized;
+  i32 status = BOOT_UNIT_OK;
+  if (!boot_bind_build(arena,&state->graph,&state->declarations,&state->resolution,&state->signatures,occurrence,limits->locals,limits->scopes,limits->buckets,&session->bindings,&bind_error)) {
+    boot_unit_resolution_issue(report,&state->graph,BOOT_UNIT_BIND,bind_error.status,&bind_error.resolution,bind_error.file,bind_error.node);
+    status = BOOT_UNIT_FAILED;
+    if (bind_error.resolution.status == BOOT_RESOLVE_DEFERRED) status = BOOT_UNIT_PARTIAL;
+  } else {
+    BootExprAccess access = {&state->graph,&state->layouts,&state->declarations,&state->resolution,sig->file,&state->signatures,&state->overloads,arena,&state->globals,null};
+    session->access = access;
+    if (retain_expressions) {
+      usize count = session->bindings.node_count;
+      BootTypedExpr* entries = null;
+      if (count != 0 && count <= ~((usize)0) / (usize)size(BootTypedExpr)) entries = (BootTypedExpr*)boot_arena_push(arena,count * (usize)size(BootTypedExpr),(usize)alignment(BootTypedExpr));
+      if (entries == null) {
+        status = BOOT_UNIT_FAILED;
+        boot_unit_issue(report,&state->graph,status,BOOT_UNIT_FLOW,BOOT_EXPR_TYPE_SPACE,0,sig->file,sig->node);
+      } else {
+        BootTypedExpr empty = {{0,0,0,false},false,0,0,0,false,{0,0,false,false},false,0};
+        for (usize i = 0; i < count; i++) entries[i] = empty;
+        session->expressions.entries = entries;
+        session->expressions.count = count;
+        session->access.capture = &session->expressions;
+      }
+    }
+    BootExprTypeError flow_error = uninitialized;
+    if (status == BOOT_UNIT_OK && !boot_flow_check_function(&state->resolution.types,&state->graph.files[sig->file - 1].ast,&session->bindings,&session->access,&flow_error)) {
+      status = BOOT_UNIT_FAILED;
+      if (flow_error.status == BOOT_EXPR_TYPE_DEFERRED) status = BOOT_UNIT_PARTIAL;
+      boot_unit_issue(report,&state->graph,status,BOOT_UNIT_FLOW,flow_error.status,0,sig->file,flow_error.node);
+    }
+  }
+  // Public access is read-only with respect to retained expression results.
+  session->access.capture = null;
+  if (status != BOOT_UNIT_OK) {
+    boot_expr_type_rewind(&state->resolution.types,type_mark);
+    boot_arena_rewind(arena,mark);
+    boot_function_state_init(session);
+    return status;
+  }
+  session->unit = state;
+  session->mark = mark;
+  session->end = arena->used;
+  session->type_mark = type_mark;
+  state->active_function = (void*)session;
+  return BOOT_UNIT_OK;
+}
+
+void boot_unit_check_bodies(BootUnitLimits* limits, BootUnitState* state, BootUnitReport* report) {
+  boot_unit_unchecked(&state->graph,report);
+  for (usize i = 1; i <= state->signatures.count; i++) {
+    BootSignature* sig = boot_sig_get(&state->signatures,i);
+    if (sig == null || !sig->definition || sig->callback_type != 0) continue;
+    report->functions_seen++;
+    BootFunctionState session = uninitialized;
+    boot_function_state_init(&session);
+    i32 status = boot_function_run(state,limits,i,&session,false,report);
+    if (status == BOOT_UNIT_PARTIAL) report->functions_deferred++;
+    else if (status == BOOT_UNIT_FAILED) return;
+    else {
+      if (!boot_function_close(&session)) {
+        boot_unit_issue(report,null,BOOT_UNIT_FAILED,BOOT_UNIT_CONFIG,0,0,0,0);
+        return;
+      }
+      report->functions_checked++;
+    }
+  }
+  report->types = state->resolution.types.count;
+}
+
+void boot_unit_run(BootArena* arena, u8* path, usize length, BootUnitLimits* limits, BootUnitState* state, BootUnitReport* report) {
+  BootFiles* graph = &state->graph;
+  BootFileError file_error = uninitialized;
+  if (!boot_files_build(arena,path,length,limits->files,limits->edges,graph,&file_error)) {
+    boot_unit_issue(report,null,BOOT_UNIT_FAILED,BOOT_UNIT_FILES,file_error.status,file_error.detail,0,0);
+    boot_unit_location(report,(u8*)&file_error.path[0],file_error.path_length,file_error.line,file_error.column);
+    return;
+  }
+  report->files = graph->file_count;
+  report->edges = graph->edge_count;
+  report->deferred_branches = graph->deferred;
+  BootDeclarations* declarations = &state->declarations;
+  BootCollectError collect_error = uninitialized;
+  if (!boot_collect_build(arena,graph,limits->symbols,limits->occurrences,limits->buckets,declarations,&collect_error)) {
+    boot_unit_issue(report,graph,BOOT_UNIT_FAILED,BOOT_UNIT_COLLECT,collect_error.status,0,collect_error.file,collect_error.node);
+    return;
+  }
+  report->declarations = declarations->count;
+  BootTypeResolution* resolution = &state->resolution;
+  BootResolveError resolve_error = uninitialized;
+  if (!boot_resolve_build(arena,graph,declarations,limits->types,limits->buckets,limits->pointer_bits,resolution,&resolve_error)) {
+    boot_unit_resolution_issue(report,graph,BOOT_UNIT_RESOLVE,resolve_error.status,&resolve_error,0,0);
+    return;
+  }
+  BootSignatures* sigs = &state->signatures;
+  BootSignatureError sig_error = uninitialized;
+  if (!boot_sig_build(arena,graph,declarations,resolution,limits->params,sigs,&sig_error)) {
+    boot_unit_resolution_issue(report,graph,BOOT_UNIT_SIGNATURES,sig_error.status,&sig_error.resolution,sig_error.file,sig_error.node);
+    return;
+  }
+  BootPhysicalLayouts* layouts = &state->layouts;
+  BootPhysicalError phys_error = uninitialized;
+  if (!boot_phys_build(arena,graph,declarations,resolution,limits->fields,limits->wide_align,layouts,&phys_error)) {
+    boot_unit_resolution_issue(report,graph,BOOT_UNIT_LAYOUT,phys_error.status,&phys_error.resolution,phys_error.file,phys_error.node);
+    return;
+  }
+  BootOverloads* overloads = &state->overloads;
+  BootOverloadError overload_error = uninitialized;
+  if (!boot_overload_build(arena,graph,declarations,&resolution->types,sigs,overloads,&overload_error)) {
+    usize file = 0;
+    usize node = 0;
+    if (overload_error.occurrence != 0 && overload_error.occurrence <= declarations->count) {
+      BootDeclEntry* entry = declarations->entries + (overload_error.occurrence - 1);
+      file = entry->file;
+      node = entry->node;
+    }
+    boot_unit_issue(report,graph,BOOT_UNIT_FAILED,BOOT_UNIT_OVERLOADS,overload_error.status,0,file,node);
+    return;
+  }
+  BootExprAccess access = {graph,layouts,declarations,resolution,0,sigs,overloads,arena,null,null};
+  BootGlobals* globals = &state->globals;
+  BootGlobalError global_error = uninitialized;
+  if (!boot_globals_build(arena,&access,globals,&global_error)) {
+    boot_unit_issue(report,graph,BOOT_UNIT_FAILED,BOOT_UNIT_GLOBALS,global_error.status,0,global_error.file,global_error.node);
+    return;
+  }
+  access.globals = globals;
+  report->globals_deferred = globals->deferred;
+  if (globals->deferred != 0) {
+    for (usize i = 1; i <= globals->count; i++) {
+      if (boot_global_get(&access,i)->state != BOOT_GLOBAL_DEFERRED) continue;
+      BootSymbol* symbol = boot_symbol_get(&declarations->table,i);
+      boot_unit_issue(report,graph,BOOT_UNIT_PARTIAL,BOOT_UNIT_GLOBALS,BOOT_EXPR_TYPE_DEFERRED,0,symbol->file,symbol->node);
+      break;
+    }
+  }
+  state->end = boot_arena_mark(arena);
+  boot_unit_check_bodies(limits,state,report);
+}
+
+void boot_unit_report_init(BootUnitReport* report) {
+  report->status = 0;
+  report->stage = 0;
+  report->detail = 0;
+  report->cause = 0;
+  report->file = 0;
+  report->node = 0;
+  report->line = 0;
+  report->column = 0;
+  report->path_length = 0;
+  report->node_kind = 0;
+  report->token_kind = 0;
+  report->token_length = 0;
+  report->preview_length = 0;
+  for (usize i = 0; i < 64; i++) report->token_preview[i] = 0;
+  report->files = 0;
+  report->edges = 0;
+  report->declarations = 0;
+  report->types = 0;
+  report->globals_deferred = 0;
+  report->functions_seen = 0;
+  report->functions_checked = 0;
+  report->functions_deferred = 0;
+  report->unchecked_nodes = 0;
+  report->deferred_branches = 0;
+  for (usize i = 0; i < 4096; i++) report->path[i] = 0;
+}
+
+// Open a retained unit only after all supported semantic passes succeed.
+// Partial and failed calls rewind all allocations and leave a closed handle.
+// The caller must initialize the handle before the first call.
+i32 boot_unit_open(BootArena* arena, u8* path, usize length, BootUnitLimits* limits, BootUnitState* state, BootUnitReport* report) {
+  if (report == null) return BOOT_UNIT_FAILED;
+  boot_unit_report_init(report);
+  if (state == null || state->owner != null || arena == null || arena->base == null || arena->capacity == 0 || arena->page_size == 0 || arena->capacity > arena->reserved || arena->used > arena->capacity || limits == null || path == null || length == 0 || (limits->pointer_bits != 32 && limits->pointer_bits != 64) || (limits->wide_align != 4 && limits->wide_align != 8)) {
+    boot_unit_issue(report,null,BOOT_UNIT_FAILED,BOOT_UNIT_CONFIG,0,0,0,0);
+    return report->status;
+  }
+  usize mark = boot_arena_mark(arena);
+  state->owner = arena;
+  state->mark = mark;
+  boot_unit_run(arena,path,length,limits,state,report);
+  if (report->status != BOOT_UNIT_OK) {
+    boot_arena_rewind(arena,mark);
+    boot_unit_state_init(state);
+    return report->status;
+  }
+  state->owner = arena;
+  state->mark = mark;
+  state->end = boot_arena_mark(arena);
+  return BOOT_UNIT_OK;
+}
+
+// Open one previously checked function. Limits supply only scratch capacities
+// (locals, scopes and buckets); target/layout metadata belongs to the unit.
+// A failure does not invalidate the unit or an already open session.
+i32 boot_function_open(BootUnitState* state, BootUnitLimits* limits, usize occurrence, BootFunctionState* session, BootUnitReport* report) {
+  if (report == null) return BOOT_UNIT_FAILED;
+  boot_unit_report_init(report);
+  return boot_function_run(state,limits,occurrence,session,true,report);
+}
+
+// Borrow an observed expression. Missing entries are not a semantic proof
+// of invalidity: type syntax, compile-time-only expressions and some borrow
+// operands do not pass through the runtime expression checker.
+BootTypedExpr* boot_function_expression(BootFunctionState* session, usize id) {
+  if (session == null || session->unit == null || session->unit->active_function != (void*)session || session->expressions.entries == null || id == 0 || id > session->expressions.count) return null;
+  BootTypedExpr* entry = session->expressions.entries + (id - 1);
+  if (!entry->inferred && entry->checked_type == 0 && !entry->called) return null;
+  return entry;
+}
+
+// Borrow declaration-level metadata. File zero means file-independent
+// access; otherwise use a one-based source ID. The context expires at close.
+bool boot_unit_access(BootUnitState* state, usize file, BootExprAccess* out) {
+  if (state == null || state->owner == null || out == null || file > state->graph.file_count) return false;
+  BootExprAccess access = {&state->graph,&state->layouts,&state->declarations,&state->resolution,file,&state->signatures,&state->overloads,state->owner,&state->globals,null};
+  *out = access;
+  return true;
+}
+
+// Compatibility checker: never retain data, including on success.
+i32 boot_unit_check(BootArena* arena, u8* path, usize length, BootUnitLimits* limits, BootUnitReport* report) {
+  BootUnitState state = uninitialized;
+  boot_unit_state_init(&state);
+  i32 result = boot_unit_open(arena,path,length,limits,&state,report);
+  if (result == BOOT_UNIT_OK) {
+    if (!boot_unit_close(&state)) {
+      boot_unit_issue(report,null,BOOT_UNIT_FAILED,BOOT_UNIT_CONFIG,0,0,0,0);
+      return BOOT_UNIT_FAILED;
+    }
+  }
+  return result;
+}

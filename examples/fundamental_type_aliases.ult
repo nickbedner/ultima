@@ -8,10 +8,10 @@ alias i32[4] Row;
 alias Row OtherRow;
 alias i32* IntPtr;
 alias Row* RowPtr;
-struct Item alias Item { ID id; Vec position; Row data; }
+struct Item alias Item { ID id; Vec position; Row data; };
 alias Item Record;
 alias struct Item Tagged;
-union Word { u32 u; f32 f; }
+union Word { u32 u; f32 f; };
 alias union Word Bits;
 enum State : u8 { Idle, Active }
 alias State Status;

@@ -1,17 +1,17 @@
 include "../lib/vector_aliases.hult";
 
-struct Motion alias Motion { vec3 position; u32 flags; }
-struct Particle alias Particle { Motion motion; vec3 velocity; }
-struct Body alias Body { vec3 position; f32 mass; }
+struct Motion alias Motion { vec3 position; u32 flags; };
+struct Particle alias Particle { Motion motion; vec3 velocity; };
+struct Body alias Body { vec3 position; f32 mass; };
 struct System alias System {
   view i32[] ids;
   view soa Body[] columns;
   view aosoa(4) Body[] blocked;
   view aosoa_components(4) Particle[] particles;
   usize count;
-}
-struct World alias World { System system; }
-struct BlockOwner alias BlockOwner { view aosoa(4) Body[] blocks; }
+};
+struct World alias World { System system; };
+struct BlockOwner alias BlockOwner { view aosoa(4) Body[] blocks; };
 global i32 calls = 0;
 i32 pick() { calls++; return 1; }
 void update(System* s) {

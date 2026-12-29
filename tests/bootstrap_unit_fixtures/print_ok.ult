@@ -1,0 +1,1 @@
+i64 main() { print("ready"); print(42); print(true); print((u64)4); print(1.5); return 0; }

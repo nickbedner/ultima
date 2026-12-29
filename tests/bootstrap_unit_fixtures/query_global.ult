@@ -1,0 +1,4 @@
+const u64 BYTES = size(u32);
+const u64 ALIGN = alignment(u32);
+u64 f() { return BYTES + ALIGN; }
+i64 main() { return 0; }

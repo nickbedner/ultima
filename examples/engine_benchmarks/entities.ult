@@ -2,7 +2,7 @@ include "shared.hult";
 
 struct entity alias entity {
   u32 position, velocity, health;
-}
+};
 
 u32 workload(u32 seed, u32 rounds) {
   entity empty = {0, 0, 0};

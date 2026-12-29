@@ -1,0 +1,2 @@
+i32 f(i32 x);
+i64 f(i32 x) { return (i64)x; }

@@ -1,0 +1,2 @@
+align(32) struct P alias P { i32 x; };
+struct H alias H { view aosoa_components(4) P[] value; };

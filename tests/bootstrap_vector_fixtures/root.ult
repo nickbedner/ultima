@@ -1,0 +1,12 @@
+include "types.hult";
+alias simd f32[3] V3;
+alias simd Real[3] Again;
+alias simd f32[4] V4;
+alias mask[3] M3;
+alias mask[64] M64;
+alias simd u8[64] U64x;
+alias simd usize[2] Native;
+alias V3[3] Array;
+alias V3* Pointer;
+struct Record alias Record { u8 tag; V3 vector; M3 mask_value; u8 tail; };
+union Choice alias Choice { V3 vector; M64 mask_value; };

@@ -1,0 +1,32 @@
+include "types.hult";
+Pair make(i32 x) { return {x,x}; }
+i32 work(i32 n, i32* ptr, Pair pair, Other other, i32[3] arr, i32[2] short_arr, MatrixBox grid_holder, i32[] unknown) {
+  Pair v0 = {1,2};
+  Pair v1 = {.y = 2};
+  Pair v2 = {.x = 1,2};
+  Pair v7 = pair;
+  Pair v9 = make(n);
+  i32[3] v10 = {1,2,3};
+  i32[3] v12 = {[2] = 4};
+  i32[3] v13 = {[1] = 4,5};
+  i32[3] v19 = arr;
+  i32[3] v21 = n;
+  i32[2][3] v23 = {{1,2,3},{4,5,6}};
+  i32[2][3] v24 = {[0][1] = 1,2,3};
+  i32[2][3] v27 = grid_holder.grid;
+  Box v28 = {{1,2},{3,4,5}};
+  Box v29 = {.pair.x = 1,.pair.y = 2,.data[2] = 3};
+  Box v30 = {.pair.y = 2,{3,4,5}};
+  Value v32 = {1};
+  Value v33 = {.real = 1.5};
+  simd f32[3] v36 = {1.0,2.0,3.0};
+  mask[2] v39 = {true,false};
+  i32*[2] v41 = {ptr,null};
+  i32*[2] v42 = null;
+  PtrBox v43 = {ptr,{1,2}};
+  PtrBox v44 = {.ptr = null,.item.y = 2};
+  PtrBox v50 = {.ptr = (i32*)null,.item.x = 2};
+  Pair v51 = {.x = 1, .y = 2};
+  i32[100000] v53 = {[99999] = 7};
+  return n;
+}

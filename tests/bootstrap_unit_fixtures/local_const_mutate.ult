@@ -1,0 +1,1 @@
+i32 work() { const A = 1; A++; return A; }

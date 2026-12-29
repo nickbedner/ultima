@@ -1,0 +1,7 @@
+i32 helper(i32 value);
+i32 helper(i32 value) { return value; }
+i32 choose(i32 value) { return value; }
+i64 choose(i64 value) { return value; }
+internal i32 hidden(i32 value) { return value; }
+extern i32 foreign(i32 value);
+i64 main() { return 0; }

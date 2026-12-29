@@ -1,0 +1,20 @@
+// A call returns an address, not a local variable. Evaluate each base once.
+struct Entry alias Entry { i32 value; };
+global i32 calls = 0;
+Entry* entry_address(Entry* entry) { calls++; return entry; }
+i32* int_address(i32* data) { calls++; return data; }
+void set_first(i32[] data) { data[0] += 7; }
+i64 main() {
+  Entry entry = {0};
+  i32[2] data = 0;
+  entry_address(&entry)->value = 4;
+  int_address(&data[0])[0] += 3;
+  *(int_address(&data[0]) + 1) = 5;
+  i32* field = &entry_address(&entry)->value;
+  *field += 2;
+  set_first(int_address(&data[0]));
+  i32 result = entry_address(&entry)->value + int_address(&data[0])[0] + *(int_address(&data[0]) + 1);
+  print(result);
+  print(calls);
+  return 0;
+}

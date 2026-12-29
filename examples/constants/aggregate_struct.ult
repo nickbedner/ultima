@@ -1,5 +1,5 @@
-struct vec alias vec { f32 x,y; }
-struct pair alias pair { vec a,b; }
+struct vec alias vec { f32 x,y; };
+struct pair alias pair { vec a,b; };
 const vec UP = {0.0,1.0};
 const pair P = {UP,{2.0,3.0}};
 const V = P.b;

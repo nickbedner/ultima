@@ -10,13 +10,13 @@ struct Key alias Key {
   bool operator >(Key rhs) @expression { value > rhs.value; }
   bool operator >=(Key rhs) @expression { value >= rhs.value; }
   Key operator +(Key rhs) { Key result={value+rhs.value}; return result; }
-}
+};
 alias Key KeyAlias;
-struct Holder alias Holder { Key key; }
+struct Holder alias Holder { Key key; };
 struct Threshold alias Threshold {
   i32 value;
   bool operator <(i32 rhs) { value+=1; return value<rhs; }
-}
+};
 Key key(i32 n) { Key k={n}; return k; }
 i32 check() {
   Key a={2}; KeyAlias b={5}; Key c={2};

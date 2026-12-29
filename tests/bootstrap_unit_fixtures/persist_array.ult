@@ -1,0 +1,1 @@
+i32 work() { const N = 3; persist i32[N] data = {1,N,3}; data[2] = 4; return data[2]; }

@@ -1,2 +1,2 @@
-struct s alias s { u32 x; u32 f() @naked { asm { ret; }; } }
+struct s alias s { u32 x; u32 f() @naked { asm { ret; }; } };
 i64 main() { return 0; }

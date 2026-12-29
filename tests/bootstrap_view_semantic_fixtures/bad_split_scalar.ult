@@ -1,0 +1,2 @@
+alias u32 Word;
+struct H alias H { view soa Word[] value; };

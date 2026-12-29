@@ -36,7 +36,7 @@ def workloads():
         text += ''.join(f'x += G{j};\n' for j in range(180))
         text += 'return x; }\n'
     yield 'many_globals', text + 'i64 main() { return 0; }\n'
-    text = ''.join(f'struct Tag{i} alias Alias{i} {{ u32 value; }}\n' for i in range(96))
+    text = ''.join(f'struct Tag{i} alias Alias{i} {{ u32 value; }};\n' for i in range(96))
     for i in range(12):
         text += f'u32 use{i}(Alias{i}* a) {{ u32 x = 0;\n'
         text += 'x += a->value;\n' * 180

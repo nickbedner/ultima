@@ -1,0 +1,5 @@
+i64 main() {
+  persist i32 value = 0;
+  value++;
+  return (i64)value;
+}

@@ -7,7 +7,7 @@ alias simd f32[3] Position;
 struct Particle alias Particle {
   Position position;
   f32 lifetime;
-}
+};
 
 const SAME = same_type(Position, simd f32[3]); // true
 const LANES = lane_count(Position);             // usize 3

@@ -24,8 +24,8 @@ with tempfile.TemporaryDirectory(prefix='ultima-backend-') as directory:
         assert p.returncode == 0, p.stderr
         return p.stdout.strip()
     if case == 'nested_constants':
-        source.write_text('struct Pair alias Pair { u32 x, y; }\n'
-                          'struct Outer alias Outer { Pair p; u32 z; }\n'
+        source.write_text('struct Pair alias Pair { u32 x, y; };\n'
+                          'struct Outer alias Outer { Pair p; u32 z; };\n'
                           'global Outer[2048] data = {' + ','.join('{{%d,%d},%d}' % (i, i+1, i+2) for i in range(2048)) + '};\n'
                           'i64 main() { print(data[2047].p.y + data[0].z); return 0; }\n')
         a = compile(source, '-o', 'program.exe')['backend_scratch']

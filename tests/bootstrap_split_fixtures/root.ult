@@ -1,0 +1,13 @@
+struct Particle alias Particle {
+  u8 active;
+  simd f32[3] pos;
+  u16 flags;
+};
+struct Nested alias Nested {
+  u8 lead;
+  Particle particle;
+  u64 end;
+};
+struct Bad alias Bad { simd f32[8] vector; };
+struct PointerRecord alias PointerRecord { i32* ptr; };
+struct Aligned alias Aligned { align(1) u8 x; };

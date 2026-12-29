@@ -48,8 +48,8 @@ with tempfile.TemporaryDirectory(prefix='ultima-backend-symbols-') as directory:
     elif case == 'types':
         # Distinct tag and alias namespaces; null aliases must not enter the table.
         names = colliding_names(64, 255)
-        text = ''.join(f'struct {n} alias A{i} {{ u32 value; }}\n' for i, n in enumerate(names))
-        text += ''.join(f'struct A{i} {{ u64 wide; }}\n' for i in range(64))
+        text = ''.join(f'struct {n} alias A{i} {{ u32 value; }};\n' for i, n in enumerate(names))
+        text += ''.join(f'struct A{i} {{ u64 wide; }};\n' for i in range(64))
         text += f'const WIDTH = size(struct A63);\ni64 main() {{ A63 a = {{20}}; struct A63 b = {{22}}; struct {names[0]} c = {{1}}; '
         invoke(text + 'print((u64)a.value + b.wide); print(WIDTH); print(c.value); return 0; }', '42\n8\n1')
     elif case == 'globals':
@@ -81,16 +81,16 @@ with tempfile.TemporaryDirectory(prefix='ultima-backend-symbols-') as directory:
         i64 main() { print(f(4)); print(small()); return 0; }'''
         invoke(text, '62\n10', flags=('-O0',))
     elif case == 'layout':
-        text = ''.join(f'struct Tag{i} alias Alias{i} {{ u64 value; }}\n' for i in range(16))
-        text += '''struct Outer alias Outer { Alias15 tail; struct Tag0 head; }
+        text = ''.join(f'struct Tag{i} alias Alias{i} {{ u64 value; }};\n' for i in range(16))
+        text += '''struct Outer alias Outer { Alias15 tail; struct Tag0 head; };
         @comptime if (size(Outer) == 16) { const SELECT = 42; } else { const SELECT = 0; }
-        struct Late alias Late { Outer value; u64 other; }
+        struct Late alias Late { Outer value; u64 other; };
         const L = size(Late);
         i64 main() { Late a = {{{20},{22}},0}; print(a.value.tail.value + a.value.head.value); print(SELECT); print(L); return 0; }'''
         invoke(text, '42\n42\n24')
     elif case == 'callbacks':
         text = 'callback u32 Op(u32);\n' + ''.join(f'u32 f{i}(u32 n) {{ return n + {i}; }}\n' for i in range(20))
-        text += '''struct Item alias Item { Op run; u32 get(u32 n) { return run(n); } }
+        text += '''struct Item alias Item { Op run; u32 get(u32 n) { return run(n); } };
         i64 main() { Item item = {f19}; Op cb = f0; print(item.get(23)); print(cb(42)); return 0; }'''
         invoke(text, '42\n42')
     elif case == 'capacity':

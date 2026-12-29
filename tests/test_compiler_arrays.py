@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory(prefix='ultima-arrays-') as directory:
   u32 value;
   u32 get() @expression {{ value; }}
   u32 add({params}) @expression {{ value + a30; }}
-}}
+}};
 u32 compute() {{ state s = {{12}}; return s.get() + s.add({args}); }}
 @comptime if (true) {{ const X = 1; }}
 @comptime if (X == 1) {{ const Y = 1; }}
@@ -58,8 +58,8 @@ i64 main() {{ print(compute()); return 0; }}'''
         members = ', '.join(f'M{i}' for i in range(256))
         array = ', '.join(str(i) for i in range(2048))
         run(f'''enum E : u16 {{ {members} }}
-struct big alias big {{ u32 {fields}; const VALUES = {{{vals}}}; }}
-struct outer alias outer {{ big item; u32 value; }}
+struct big alias big {{ u32 {fields}; const VALUES = {{{vals}}}; }};
+struct outer alias outer {{ big item; u32 value; }};
 i64 main() {{ u32[2048] values = {{{array}}}; outer o = {{{{{vals}}}, 3}}; print(values[2047]); print(o.item.field_63); print((u16)E.M255); return 0; }}''', '2047\n63\n255')
     elif case == 'blocks':
         run('i64 main() { u32 x = 0; ' + 'x += 1; ' * 253 + 'print(x); return 0; }', '253')

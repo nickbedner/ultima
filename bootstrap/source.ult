@@ -1,0 +1,33 @@
+include "arena.ult";
+include "lexer.ult";
+
+struct BootSource alias BootSource {
+  u8* bytes;
+  usize length;
+};
+
+// Own a copy in the arena; the output is unchanged on failure.
+// Input must be readable and must not overlap the arena's unused storage.
+// Preserve the exact bytes (including CRLF); reject embedded NULs.
+bool boot_source_copy(BootArena* arena, u8* input, usize length, BootSource* out) {
+  if (arena == null || out == null || arena->base == null || arena->used > arena->capacity || arena->capacity > arena->reserved || arena->page_size == 0) return false;
+  if (input == null && length != 0) return false;
+  usize max_size = ~((usize)0);
+  if (length == max_size || arena->capacity - arena->used <= length) return false;
+  for (usize i = 0; i < length; i++) {
+    if (input[i] == 0) return false;
+  }
+  u8* bytes = boot_arena_push(arena, length + 1, 1);
+  if (bytes == null) return false;
+  for (usize i = 0; i < length; i++) {
+    bytes[i] = input[i];
+  }
+  bytes[length] = 0;
+  out->bytes = bytes;
+  out->length = length;
+  return true;
+}
+
+void boot_source_lexer(BootSource* source, BootLexer* lexer) {
+  boot_lexer_init(lexer, source->bytes, source->length);
+}

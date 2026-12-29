@@ -351,6 +351,8 @@
         ultima_add_error_test(reject_fundamental_index_setter_bad_index examples/fundamental_index_setter_bad_index.ult "custom indexing setter requires an integer index and one value parameter")
         ultima_add_run_test(program_fundamental_designated_index examples/fundamental_designated_index.ult tests/expected/fundamental_designated_index.txt)
         ultima_add_error_test(reject_fundamental_index_bad_scalar examples/fundamental_index_bad_scalar.ult "@index requires an inline array field")
+        ultima_add_error_test(reject_fundamental_struct_missing_semicolon examples/fundamental_struct_missing_semicolon.ult "Expected ';' after struct definition")
+        ultima_add_error_test(reject_fundamental_union_missing_semicolon examples/fundamental_union_missing_semicolon.ult "Expected ';' after union definition")
         ultima_add_error_test(reject_fundamental_index_bad_duplicate examples/fundamental_index_bad_duplicate.ult "struct may designate only one @index field")
         ultima_add_error_test(reject_fundamental_index_bad_comma examples/fundamental_index_bad_comma.ult "@index must designate a single named field")
         ultima_add_error_test(reject_fundamental_index_bad_union examples/fundamental_index_bad_union.ult "@index requires an ordinary struct")

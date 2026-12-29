@@ -1,0 +1,21 @@
+i32 work(i32* p, i32* q, u32* other, void* raw, i32** pp, i32 n) {
+  const i32 K = 1;
+  i32* v0 = &n;
+  i32** v1 = &p;
+  i32 v2 = *p;
+  i32* v3 = *pp;
+  i32 v4 = **pp;
+  i32* v5 = &*p;
+  i32* v6 = p + 2;
+  i32* v7 = p - n;
+  isize v8 = p - q;
+  bool v9 = p == q;
+  bool v10 = p != null;
+  bool v11 = null == p;
+  bool v12 = p < q;
+  bool v13 = raw == null;
+  i32* v14 = null;
+  void* v15 = (null);
+  return n;
+}
+i64 main() { return 0; }

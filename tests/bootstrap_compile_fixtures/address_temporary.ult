@@ -1,0 +1,2 @@
+i32* identity(i32* data) { return data; }
+i64 main() { i32 value = 0; i32** address = &identity(&value); return 0; }

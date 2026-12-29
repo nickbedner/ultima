@@ -1,0 +1,7 @@
+struct FillRecord alias FillRecord { i32 value; };
+struct OtherRecord alias OtherRecord { i32 value; };
+i64 main() {
+  OtherRecord seed = {1};
+  FillRecord[3] data = seed;
+  return 0;
+}

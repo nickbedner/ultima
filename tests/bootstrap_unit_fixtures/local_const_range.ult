@@ -1,0 +1,1 @@
+i32 work() { const u8 A = 256; return 0; }

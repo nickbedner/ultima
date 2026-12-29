@@ -1,0 +1,93 @@
+include "../bootstrap/bindings.ult";
+
+bool boot_test_sig_load(BootArena* arena, u8* path, usize length, BootFiles* graph, BootDeclarations* declarations, BootTypeResolution* result) {
+  BootFileError file_error = uninitialized;
+  BootCollectError collect_error = uninitialized;
+  BootResolveError resolve_error = uninitialized;
+  if (!boot_files_build(arena, path, length, 8, 8, graph, &file_error)) return false;
+  if (!boot_collect_build(arena, graph, 64, 64, 7, declarations, &collect_error)) return false;
+  return boot_resolve_build(arena, graph, declarations, 128, 1, 64, result, &resolve_error);
+}
+
+usize boot_test_sig_find(BootDeclarations* declarations, u8* name, usize length, u32 space) {
+  BootName key = {name,length};
+  usize symbol = boot_symbol_lookup(&declarations->table, key, space, false);
+  if (symbol == 0) return 0;
+  return declarations->groups[symbol - 1].first;
+}
+
+bool boot_test_binding_case(BootArena* arena, u8* path, usize length, i32 expected) {
+  usize start = boot_arena_mark(arena);
+  BootFiles graph = {null,null,0,0,0,0,0};
+  BootDeclarations declarations = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+  BootTypeResolution result = {{null,null,0,0,0,0},null,0};
+  if (!boot_test_sig_load(arena, path, length, &graph, &declarations, &result)) return false;
+  BootSignatures sigs = {null,null,0,0,0};
+  BootSignatureError sig_error = uninitialized;
+  if (!boot_sig_build(arena, &graph, &declarations, &result, 64, &sigs, &sig_error)) return false;
+  u8[4] work_name = {119,111,114,107};
+  usize occurrence = boot_test_sig_find(&declarations, work_name, 4, BOOT_NAME_VALUE);
+  if (occurrence == 0) return false;
+  BootBindings table = {{null,null,null,0,0,0,0,0,0},null,null,0,0,0};
+  BootBindError error = uninitialized;
+  usize mark = boot_arena_mark(arena);
+  usize type_mark = result.types.count;
+  if (expected != 0) {
+    if (boot_bind_build(arena, &graph, &declarations, &result, &sigs, occurrence, 64, 64, 7, &table, &error)) return false;
+    if (error.status != expected || error.file == 0 || error.node == 0 || arena->used != mark || result.types.count != type_mark || table.refs != null || table.locals.symbols != null) return false;
+    if (expected == BOOT_BIND_DUPLICATE && error.previous == 0) return false;
+    return boot_arena_rewind(arena, start);
+  }
+  if (boot_bind_build(arena, &graph, &declarations, &result, &sigs, occurrence, 2, 64, 7, &table, &error)) return false;
+  if (error.status != BOOT_BIND_SPACE || arena->used != mark || result.types.count != type_mark || table.refs != null) return false;
+  if (boot_bind_build(arena, &graph, &declarations, &result, &sigs, occurrence, 64, 1, 7, &table, &error)) return false;
+  if (error.status != BOOT_BIND_SPACE || arena->used != mark || result.types.count != type_mark || table.refs != null) return false;
+  if (!boot_bind_build(arena, &graph, &declarations, &result, &sigs, occurrence, 64, 64, 7, &table, &error)) return false;
+  if (table.locals.symbol_count != 13 || table.locals.current != 1 || table.pending != 2) return false;
+  usize i32_id = boot_sem_primitive(&result.types, BOOT_TOK_I32);
+  if (table.info[0].type_id != i32_id || table.info[1].shape != BOOT_SIG_UNSIZED || table.info[2].type_id != i32_id) return false;
+  BootSignature* sig = boot_sig_get(&sigs, occurrence);
+  BootFile* file = graph.files + (sig->file - 1);
+  usize[3] x_counts = {0,0,0};
+  usize global_count = 0;
+  usize label_count = 0;
+  u8[1] x_name = {120};
+  for (usize i = 0; i < table.node_count; i++) {
+    BootBindingRef ref = table.refs[i];
+    BootAstNode* n = file->ast.nodes + i;
+    if (ref.kind == BOOT_BIND_GLOBAL) global_count++;
+    if (ref.kind == BOOT_BIND_LABEL) label_count++;
+    if (n->kind != BOOT_AST_IDENT || ref.kind != BOOT_BIND_LOCAL) continue;
+    if (!boot_token_text_equal(&file->tokens, file->tokens.tokens + n->anchor, x_name, 1)) continue;
+    if (ref.id == 1) x_counts[0]++;
+    else if (ref.id == 4) x_counts[1]++;
+    else if (ref.id == 5) x_counts[2]++;
+    else return false;
+  }
+  if (x_counts[0] != 6 || x_counts[1] != 2 || x_counts[2] != 2 || global_count != 2 || label_count != 2) return false;
+  return boot_arena_rewind(arena, start);
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena, 256)) return 100;
+  u8[8] path1 = {114,111,111,116,46,117,108,116};
+  if (!boot_test_binding_case(&arena, path1, 8, BOOT_BIND_OK)) return 1;
+  u8[13] path2 = {100,117,112,108,105,99,97,116,101,46,117,108,116};
+  if (!boot_test_binding_case(&arena, path2, 13, BOOT_BIND_DUPLICATE)) return 2;
+  u8[8] path3 = {115,101,108,102,46,117,108,116};
+  if (!boot_test_binding_case(&arena, path3, 8, BOOT_BIND_UNKNOWN)) return 3;
+  u8[11] path4 = {101,120,112,105,114,101,100,46,117,108,116};
+  if (!boot_test_binding_case(&arena, path4, 11, BOOT_BIND_UNKNOWN)) return 4;
+  u8[10] path5 = {98,114,97,110,99,104,46,117,108,116};
+  if (!boot_test_binding_case(&arena, path5, 10, BOOT_BIND_UNKNOWN)) return 5;
+  u8[8] path6 = {116,121,112,101,46,117,108,116};
+  if (!boot_test_binding_case(&arena, path6, 8, BOOT_BIND_TYPE)) return 6;
+  u8[12] path7 = {114,111,108,108,98,97,99,107,46,117,108,116};
+  if (!boot_test_binding_case(&arena, path7, 12, BOOT_BIND_UNKNOWN)) return 7;
+  u8[9] path8 = {108,97,98,101,108,46,117,108,116};
+  if (!boot_test_binding_case(&arena, path8, 9, BOOT_BIND_UNKNOWN)) return 8;
+  if (!boot_arena_dispose(&arena)) return 99;
+  print("bootstrap bindings ok");
+  return 0;
+}

@@ -1,0 +1,2 @@
+alias u64 Wide;
+struct Record alias Record { u32* first; simd Wide[16] bad; };

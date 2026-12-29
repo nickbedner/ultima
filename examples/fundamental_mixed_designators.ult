@@ -1,12 +1,12 @@
 struct Point alias Point {
   i32 x, y;
-}
+};
 struct Item alias Item {
   i32 id;
   Point position;
   i32[4] slots;
   i32 flags;
-}
+};
 enum Slot : u8 { A, B, C, D }
 const i32[8] LUT = {10, 20, [5] = 50, 60};
 i32 record_order(i32[1] trace, i32 n) {

@@ -4,7 +4,7 @@ struct Particle alias Particle {
   vec3 position;
   i32 lifetime;
   bool active;
-}
+};
 i64 main() {
   Particle[3] original = {{vec3(1,2,3),4,false}, {vec3(5,6,7),8,true}, {vec3(9,10,11),12,false}};
   soa Particle[3] particles = original;

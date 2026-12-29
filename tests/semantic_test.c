@@ -39,7 +39,7 @@ static void parser_scratch_lifetime(void) {
   struct CompilerArena storage = {0};
   parser_init(&parser,
     "alias i32 Number; "
-    "struct Data alias Data { Number a,b,c,d,e,f,g,h,i; } "
+    "struct Data alias Data { Number a,b,c,d,e,f,g,h,i; }; "
     "Number sum() { Data d = {.i=9,.h=8,.g=7,.f=6,.e=5,.d=4,.c=3,.b=2,.a=1}; "
     "char letter = 'A'; if (letter == 'A') return d.a+d.b+d.c+d.d+d.e+d.f+d.g+d.h+d.i; return 0; } "
     "const RESULT = sum(); i64 main() { print(RESULT); return 0; }");
@@ -209,7 +209,7 @@ static void compact_ast_lifetime(void) {
   struct CompilerArena storage = {0};
   int calls = 0;
   parser_init(&parser,
-    "enum E : u8 { A, B } struct item alias item { u32 value; } "
+    "enum E : u8 { A, B } struct item alias item { u32 value; }; "
     "callback u32 cb(u32 x); const N = 42; "
     "u32 id(u32 x) { return x; } "
     "@comptime if (N == 42) { const M = N; } "
@@ -240,8 +240,8 @@ static void member_ordinals(void) {
   struct Parser parser;
   struct CompilerArena storage = {0};
   parser_init(&parser,
-    "struct W alias W { u32 a,b,c,d,e,f,g,h,i,j; } "
-    "struct P alias P { W w; } "
+    "struct W alias W { u32 a,b,c,d,e,f,g,h,i,j; }; "
+    "struct P alias P { W w; }; "
     "i64 main() { P p = {{0,1,2,3,4,5,6,7,8,9}}; "
     "p.w.j = p.w.i; print(p.w.j); return 0; }");
   struct Ast* program = parse_program(&parser);
@@ -369,7 +369,7 @@ static void simd_keyword(void) {
     "const W = add(V,V); "
     "i64 main() { simd f32[4] v=add(V,W); print(v[2]); return 0; }", TRUE);
   check_program(
-    "struct vec3 alias vec3 { f32 x,y,z; } "
+    "struct vec3 alias vec3 { f32 x,y,z; }; "
     "i64 main() { vec3 p={1.0,2.0,3.0}; i32 vector=1; print(p.x); print(vector); return 0; }", TRUE);
 }
 
@@ -427,17 +427,17 @@ static void game_aliases(void) {
   }
   check_program(TEST_ALIAS_VEC3 "vec3 sum(vec3 a,simd f32[3] b){return a+b;} "
     "const vec3 A={1.0,2.0,3.0}; const vec3 B=sum(A,A); "
-    "struct Holder alias Holder { vec3 p; } "
+    "struct Holder alias Holder { vec3 p; }; "
     "i64 main(){vec3 a=B; simd f32[3] b=a; vec3 c=sum(a,b); "
     "vec3[2] array={{1.0,2.0,3.0},{4.0,5.0,6.0}}; "
     "vec3* ptr=&array[0]; Holder h={c}; vec3 d=(vec3)2.0; "
     "print(h.p[2]); print(ptr[1][2]); print(d[0]); "
     "print(size(vec3)); print(alignment(vec3)); print(size(vec3[2])); "
     "print(size(vec3*)); return 0;}", TRUE);
-  check_program("struct vec3 alias vec3 { i32 x; } "
+  check_program("struct vec3 alias vec3 { i32 x; }; "
     "vec3 copy(vec3 a){return a;} i64 main(){vec3 p={1}; vec3 q=copy(p); "
     "print(q.x); print(size(vec3)); return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct vec3 { i32 x; } i64 main(){struct vec3 s={1}; "
+  check_program(TEST_ALIAS_VEC3 "struct vec3 { i32 x; }; i64 main(){struct vec3 s={1}; "
     "vec3 v={1.0,2.0,3.0}; print(s.x); print(v[2]);return 0;}", TRUE);
   check_program("enum ivec2 : u8 { A } i64 main(){ivec2 a=ivec2.A; return 0;}", TRUE);
   check_program("i64 main(){i32 vec3=7; print((vec3)); print(size(vec3)-1); return 0;}", TRUE);
@@ -490,7 +490,7 @@ static void scalar_broadcast(void) {
 static void vector_compound(void) {
   struct Parser parser;
   parser_init(&parser,
-    TEST_ALIAS_IVEC3 TEST_ALIAS_UVEC3 TEST_ALIAS_VEC3 "struct Particle alias Particle { vec3 position; }\n"
+    TEST_ALIAS_IVEC3 TEST_ALIAS_UVEC3 TEST_ALIAS_VEC3 "struct Particle alias Particle { vec3 position; };\n"
     "bool verify() {\n"
     "  vec3 p = {1.0,2.0,3.0};\n"
     "  vec3 v = {2.0,4.0,6.0};\n"
@@ -528,7 +528,7 @@ static void vector_compound(void) {
   compiler_arena_dispose(&storage);
   parser_dispose(&parser);
   check_program(TEST_ALIAS_VEC3 "void f(vec3* v){*v *= 2.0;} i64 main(){vec3 v={1.0,2.0,3.0}; f(&v);return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P { vec3 pos; void step(f32 dt){pos *= dt;} } i64 main(){P p={{1.0,2.0,3.0}}; p.step(2.0);return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P { vec3 pos; void step(f32 dt){pos *= dt;} }; i64 main(){P p={{1.0,2.0,3.0}}; p.step(2.0);return 0;}", TRUE);
   check_program(TEST_ALIAS_VEC3 "i64 main(){vec3 a={1.0,2.0,3.0}; for(i32 i=0;i<2;a+=1.0){i++;} return 0;}", TRUE);
   check_program(TEST_ALIAS_VEC3 "i64 main(){vec3 a={1.0,2.0,3.0}; f64 x=1.0; a*=x;return 0;}", FALSE);
   check_program(TEST_ALIAS_VEC3 TEST_ALIAS_VEC4 "i64 main(){vec3 a={1.0,2.0,3.0}; vec4 b={1.0,2.0,3.0,4.0}; a+=b;return 0;}", FALSE);
@@ -541,14 +541,14 @@ static void vector_compound(void) {
   check_program(TEST_ALIAS_VEC3 "const vec3 A={1.0,2.0,3.0}; i64 main(){A+=1.0;return 0;}", FALSE);
   check_program(TEST_ALIAS_VEC3 "i64 main(){vec3[1] a={{1.0,2.0,3.0}}; a[1]+=1.0;return 0;}", FALSE);
   check_program(TEST_ALIAS_VEC3 "i64 main(){vec3 a={1.0,2.0,3.0}; a[0]+=1.0;return 0;}", TRUE);
-  check_program("struct P alias P {i32 n;} i64 main(){P p={1};p.n+=1;return 0;}", TRUE);
+  check_program("struct P alias P {i32 n;}; i64 main(){P p={1};p.n+=1;return 0;}", TRUE);
   check_program(TEST_ALIAS_IVEC3 TEST_ALIAS_UVEC3 "bool f(){uvec3 a={1,2,3}; ivec3 n={0,1,32}; a<<=n;return true;} const BAD=f(); i64 main(){return 0;}", FALSE);
 }
 
 static void named_components(void) {
   struct Parser parser;
   parser_init(&parser,
-    TEST_ALIAS_DVEC2 TEST_ALIAS_UVEC3 TEST_ALIAS_VEC3 TEST_ALIAS_VEC4 "struct Particle alias Particle { vec3 position; }\n"
+    TEST_ALIAS_DVEC2 TEST_ALIAS_UVEC3 TEST_ALIAS_VEC3 TEST_ALIAS_VEC4 "struct Particle alias Particle { vec3 position; };\n"
     "bool verify(){\n"
     "  vec3 p={1.0,2.0,3.0}; p.x=7.0; p.g+=4.0; p.z*=2.0;\n"
     "  vec4 c={1.0,2.0,3.0,4.0}; c.a/=2.0; c.r=c.b;\n"
@@ -568,8 +568,8 @@ static void named_components(void) {
   compiler_arena_dispose(&storage);
   parser_dispose(&parser);
   check_program(TEST_ALIAS_VEC3 "i64 main(){vec3 v={1.0,2.0,3.0}; vec3* p=&v; p->z=4.0; f32* q=&p->y; *q=5.0; return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos; void step(){pos.x+=1.0;} } i64 main(){P p={{1.0,2.0,3.0}}; p.step(); return 0;}", TRUE);
-  check_program("struct vec3 alias vec3 {i32 x;} i64 main(){vec3 v={1}; v.x=2; return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos; void step(){pos.x+=1.0;} }; i64 main(){P p={{1.0,2.0,3.0}}; p.step(); return 0;}", TRUE);
+  check_program("struct vec3 alias vec3 {i32 x;}; i64 main(){vec3 v={1}; v.x=2; return 0;}", TRUE);
   check_program(TEST_ALIAS_VEC3 "const vec3 V={1.0,2.0,3.0}; const X=V.z; i64 main(){return 0;}", TRUE);
   check_program(TEST_ALIAS_VEC3 "const vec3 V={1.0,2.0,3.0}; i64 main(){V.x=2.0;return 0;}", FALSE);
   check_program(TEST_ALIAS_VEC3 "const vec3 V={1.0,2.0,3.0}; i64 main(){f32* p=&V.x;return 0;}", FALSE);
@@ -589,7 +589,7 @@ static void named_components(void) {
 static void vector_swizzles(void) {
   struct Parser parser;
   parser_init(&parser,
-    TEST_ALIAS_DVEC2 TEST_ALIAS_DVEC4 TEST_ALIAS_UVEC3 TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 TEST_ALIAS_VEC4 "struct P alias P { vec3 position; }\n"
+    TEST_ALIAS_DVEC2 TEST_ALIAS_DVEC4 TEST_ALIAS_UVEC3 TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 TEST_ALIAS_VEC4 "struct P alias P { vec3 position; };\n"
     "bool verify(){\n"
     "  vec3 v={1.0,2.0,3.0}; vec2 xz=v.xz; vec4 repeat=v.zzxx;\n"
     "  vec3 rev=v.zyx; v.xy=v.yx; v.yz+=v.zy; v.xz*=2.0;\n"
@@ -609,8 +609,8 @@ static void vector_swizzles(void) {
   parser_dispose(&parser);
   check_program(TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "const vec3 V={1.0,2.0,3.0}; const vec2 Q=V.zy; i64 main(){return 0;}", TRUE);
   check_program(TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "vec2 pick(vec3 v){return v.yx;} i64 main(){vec3 v={1.0,2.0,3.0}; vec3* p=&v; p->xz=pick(v); return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 p; void step(){p.xy=p.yx;} } i64 main(){P a={{1.0,2.0,3.0}}; a.step(); return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC2 "struct Q alias Q {vec2 xy;} i64 main(){Q q={{1.0,2.0}}; q.xy*=2.0; return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 p; void step(){p.xy=p.yx;} }; i64 main(){P a={{1.0,2.0,3.0}}; a.step(); return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC2 "struct Q alias Q {vec2 xy;}; i64 main(){Q q={{1.0,2.0}}; q.xy*=2.0; return 0;}", TRUE);
   check_program(TEST_ALIAS_VEC3 "i64 main(){vec3 v={1.0,2.0,3.0}; v.xx=v.xy;return 0;}", FALSE);
   check_program(TEST_ALIAS_VEC3 "i64 main(){vec3 v={1.0,2.0,3.0}; v.rr+=1.0;return 0;}", FALSE);
   check_program(TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "i64 main(){vec3 v={1.0,2.0,3.0}; vec2 q=v.xg;return 0;}", FALSE);
@@ -744,8 +744,8 @@ static void vector_constructors(void) {
                 "ivec2 g=ivec2(1);ivec3 h=ivec3(1);ivec4 i=ivec4(1);"
                 "uvec2 j=uvec2(1);uvec3 k=uvec3(1);uvec4 l=uvec4(1);return 0;}", TRUE);
   check_program("i32 vec3(i32 x){return x+1;} const V=vec3(2); i64 main(){print(vec3(1));return 0;}", TRUE);
-  check_program("struct vec3 alias vec3 {f32 x;} i64 main(){vec3 x={1.0};print(x.x);return 0;}", TRUE);
-  check_program("struct vec3 alias vec3 {f32 x;} i64 main(){print(vec3(1).x);return 0;}", FALSE);
+  check_program("struct vec3 alias vec3 {f32 x;}; i64 main(){vec3 x={1.0};print(x.x);return 0;}", TRUE);
+  check_program("struct vec3 alias vec3 {f32 x;}; i64 main(){print(vec3(1).x);return 0;}", FALSE);
   check_program(TEST_ALIAS_VEC3 "i64 main(){vec3 a=vec3();return 0;}", FALSE);
   check_program(TEST_ALIAS_VEC3 "i64 main(){vec3 a=vec3(1,2);return 0;}", FALSE);
   check_program(TEST_ALIAS_VEC3 "i64 main(){vec3 a=vec3(1,2,3,4);return 0;}", FALSE);
@@ -1247,7 +1247,7 @@ static void math_library_file(const char* path) {
 
 static void soa_storage(void) {
   const char* source =
-    TEST_ALIAS_VEC3 "struct Particle alias Particle {vec3 position;vec3 velocity;f32 lifetime;} "
+    TEST_ALIAS_VEC3 "struct Particle alias Particle {vec3 position;vec3 velocity;f32 lifetime;}; "
     "i64 compute(){soa Particle[4] p;soa struct Particle[4] q;"
     "if(p.position[3].z!=0.0 || p.lifetime[0]!=0.0)return 0;"
     "for(i32 i=0;i<4;i++){p.velocity[i]=vec3(1,2,3);p.position[i]+=p.velocity[i]*2.0;p.lifetime[i]+=1.0;}"
@@ -1268,25 +1268,25 @@ static void soa_storage(void) {
   assert(soa_count == 1);
   assert(program->function.program->globals->var_decl.value->comptime.bits == 1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {i32 n;vec3 v;} i64 main(){soa P[3] p; p.n[2]=7; p.n[1]+=2; vec3* q=&p.v[0]; print(size(p)); print(size(p.v)); return 0;}", TRUE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] p; print(p.n[3]);return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] p; print(p.n[-1]);return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] p; print(p[0].n);return 0;}", TRUE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] p; soa P[4] q; p=q;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] p; p.n=1;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[9223372036854775807] p;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} global soa P[3] p; i64 main(){return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){persist soa P[3] p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_DVEC3 "struct P alias P {bool active;char c;u32 flags;dvec3 p;} i64 main(){soa P[5] s;s.active[4]=true;s.flags[2]|=4; s.p[1]=dvec3(1);return 0;}", TRUE);
-  check_program("struct P alias P {i32 n;} struct Q alias Q {i32 n;} i64 main(){soa P[3] p;soa Q[3] q;p=q;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] p;P a={1};p=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] p; P* q=&p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {i32 n;vec3 v;}; i64 main(){soa P[3] p; p.n[2]=7; p.n[1]+=2; vec3* q=&p.v[0]; print(size(p)); print(size(p.v)); return 0;}", TRUE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] p; print(p.n[3]);return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] p; print(p.n[-1]);return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] p; print(p[0].n);return 0;}", TRUE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] p; soa P[4] q; p=q;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] p; p.n=1;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[9223372036854775807] p;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; global soa P[3] p; i64 main(){return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){persist soa P[3] p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_DVEC3 "struct P alias P {bool active;char c;u32 flags;dvec3 p;}; i64 main(){soa P[5] s;s.active[4]=true;s.flags[2]|=4; s.p[1]=dvec3(1);return 0;}", TRUE);
+  check_program("struct P alias P {i32 n;}; struct Q alias Q {i32 n;}; i64 main(){soa P[3] p;soa Q[3] q;p=q;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] p;P a={1};p=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] p; P* q=&p;return 0;}", FALSE);
   check_program("i64 main(){i32 soa=3;return soa;}", TRUE);
 }
 
 static void soa_views(void) {
   const char* source =
-    TEST_ALIAS_VEC3 "struct P alias P {f32 life;vec3 pos;vec3 vel;} "
+    TEST_ALIAS_VEC3 "struct P alias P {f32 life;vec3 pos;vec3 vel;}; "
     "i32 bump(f32[2] a,f32[2] b){a[0]+=2.0;b[0]+=3.0;return 1;} "
     "i32 update(vec3[3] p,vec3[3] v,f32[3] life){"
     "for(i32 i=0;i<3;i++){p[i]+=v[i]*2.0;life[i]+=1.0;}return bump(life,life);} "
@@ -1301,26 +1301,26 @@ static void soa_views(void) {
   assert(semantic_analyze(program,&storage));
   assert(program->function.program->globals->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program("struct P alias P {f32 n;} void f(f32[2] n){n[1]+=1.0;} i64 main(){soa P[3] p;f(p.n);return 0;}", TRUE);
+  check_program("struct P alias P {f32 n;}; void f(f32[2] n){n[1]+=1.0;} i64 main(){soa P[3] p;f(p.n);return 0;}", TRUE);
   check_program("void inner(i32[3] a){} void outer(i32[2] a){inner(a);} i64 main(){return 0;}", FALSE);
   check_program("i32 f(i32[2] a){a[0]+=1;return a[0];} global i32[2] A=0; i32 g(){return f(A);} const X=g();i64 main(){return 0;}", FALSE);
   check_program("i32 f(i32[2] a){a[0]+=1;return a[0];} i32 g(){persist i32[2] a=0;return f(a);} const X=g();i64 main(){return 0;}", FALSE);
-  check_program("struct P alias P {f32 n;} void f(f32[4] n){} i64 main(){soa P[3] p;f(p.n);return 0;}", FALSE);
-  check_program("struct P alias P {f32 n;} void f(i32[3] n){} i64 main(){soa P[3] p;f(p.n);return 0;}", FALSE);
-  check_program("struct P alias P {f32 n;} void f(f32[3] n){} i64 main(){soa P[3] p;f(&p.n[0]);return 0;}", FALSE);
+  check_program("struct P alias P {f32 n;}; void f(f32[4] n){} i64 main(){soa P[3] p;f(p.n);return 0;}", FALSE);
+  check_program("struct P alias P {f32 n;}; void f(i32[3] n){} i64 main(){soa P[3] p;f(p.n);return 0;}", FALSE);
+  check_program("struct P alias P {f32 n;}; void f(f32[3] n){} i64 main(){soa P[3] p;f(&p.n[0]);return 0;}", FALSE);
   check_program("i32 f(i32[2] a){a[2]=4;return 0;} i64 main(){return 0;}", FALSE);
   check_program("i32 f(i32[2] a,i32 i){a[i]=4;return 0;} i32 g(){i32[3] a=0;return f(a,2);} const X=g();i64 main(){return 0;}", FALSE);
   check_program("i32 f(i32[2] a){a[0]=4;return 0;} i32 g(){const i32[2] A={1,2};return f(A);} const X=g();i64 main(){return 0;}", FALSE);
   check_program("i32 f(i32[] a){return a[0];} i32 g(){i32[2] a=1;return f(a);} const X=g();i64 main(){return 0;}", FALSE);
   check_program("i32 f(i32* a){return a[0];} i32 g(){i32[2] a=1;return f(a);} const X=g();i64 main(){return 0;}", FALSE);
   check_program("i32 f(i32[2] a){return a[0];} i64 main(){i32[2] a=1;print(@comptime f(a));return 0;}", FALSE);
-  check_program("struct P alias P {f32 n;} i64 main(){soa P[4] p;simd f32[4] v=vector_load_unaligned(p.n,4);vector_store_unaligned(p.n,v+1.0);return 0;}", TRUE);
-  check_program("struct P alias P {f32 n;} i64 main(){soa P[3] p;simd f32[4] v=vector_load_unaligned(p.n,4);return 0;}", FALSE);
+  check_program("struct P alias P {f32 n;}; i64 main(){soa P[4] p;simd f32[4] v=vector_load_unaligned(p.n,4);vector_store_unaligned(p.n,v+1.0);return 0;}", TRUE);
+  check_program("struct P alias P {f32 n;}; i64 main(){soa P[3] p;simd f32[4] v=vector_load_unaligned(p.n,4);return 0;}", FALSE);
 }
 
 static void soa_records(void) {
   const char* source =
-    TEST_ALIAS_VEC3 "struct P alias P {vec3 v;i32 n;bool b;} "
+    TEST_ALIAS_VEC3 "struct P alias P {vec3 v;i32 n;bool b;}; "
     "P identity(P x){return x;} "
     "bool verify(){soa P[3] p; P x={vec3(1,2,3),7,true};p[1]=x; "
     "P y=identity(p[1]);p[2]=p[1];p[1].n+=3;p[1].v.xy=p[1].v.yx; "
@@ -1333,21 +1333,21 @@ static void soa_records(void) {
   assert(semantic_analyze(program,&storage));
   assert(program->function.program->globals->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] p;P* x=&p[0];return 0;}", FALSE);
-  check_program("struct P alias P {i32 n; void update(){n=4;}} i64 main(){soa P[3] p;p[0].update();return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] p;print(p[0].missing);return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} P fetch(i32 i){soa P[3] p;return p[i];} i64 main(){P x=fetch(0);return 0;}", TRUE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] p;i32* x=&p[0].n;*x=4;return 0;}", TRUE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] p;P x=p[3];return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] p;p[-1].n=4;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} struct Q alias Q {i32 n;} i64 main(){soa P[3] p;Q x={1};p[0]=x;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] p;P x={1};p[0]+=x;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i32 f(i32 i){soa P[3] p;P x=p[i];return x.n;} const X=f(3);i64 main(){return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] p;P* x=&p[0];return 0;}", FALSE);
+  check_program("struct P alias P {i32 n; void update(){n=4;}}; i64 main(){soa P[3] p;p[0].update();return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] p;print(p[0].missing);return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; P fetch(i32 i){soa P[3] p;return p[i];} i64 main(){P x=fetch(0);return 0;}", TRUE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] p;i32* x=&p[0].n;*x=4;return 0;}", TRUE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] p;P x=p[3];return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] p;p[-1].n=4;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; struct Q alias Q {i32 n;}; i64 main(){soa P[3] p;Q x={1};p[0]=x;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] p;P x={1};p[0]+=x;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i32 f(i32 i){soa P[3] p;P x=p[i];return x.n;} const X=f(3);i64 main(){return 0;}", FALSE);
 }
 
 static void soa_initialization(void) {
   const char* source =
-    TEST_ALIAS_VEC3 "struct P alias P {vec3 v;i32 n;bool b;} "
+    TEST_ALIAS_VEC3 "struct P alias P {vec3 v;i32 n;bool b;}; "
     "P make(i32[1] calls){calls[0]+=1;P x={vec3(1,2,3),calls[0],true};return x;} "
     "bool verify(){i32[1] calls=0;soa P[3] p=make(calls); "
     "P initial={vec3(7),9,false};soa P[3] q=initial; "
@@ -1363,21 +1363,21 @@ static void soa_initialization(void) {
   assert(semantic_analyze(program,&storage));
   assert(program->function.program->globals->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program("struct P alias P {i32 n;} i64 main(){P[2] a={ {1},{2} };soa P[3] p=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){P[4] a={ {1},{2},{3},{4} };soa P[3] p=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} struct Q alias Q {i32 n;} i64 main(){Q[3] a={ {1},{2},{3} };soa P[3] p=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){i32[3] a=1;soa P[3] p=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] p=1;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] p={1,2};return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} void f(P[] a){soa P[3] p=a;} i64 main(){return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} void f(P[3] a){soa P[3] p=a;} i64 main(){return 0;}", TRUE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] a={4};soa P[2] b=a[1];return 0;}", TRUE);
-  check_program("struct P alias P {i32 n;} const P[3] A={{1},{2},{3}}; i64 main(){soa P[3] p=A;return 0;}", TRUE);
+  check_program("struct P alias P {i32 n;}; i64 main(){P[2] a={ {1},{2} };soa P[3] p=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){P[4] a={ {1},{2},{3},{4} };soa P[3] p=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; struct Q alias Q {i32 n;}; i64 main(){Q[3] a={ {1},{2},{3} };soa P[3] p=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){i32[3] a=1;soa P[3] p=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] p=1;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] p={1,2};return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; void f(P[] a){soa P[3] p=a;} i64 main(){return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; void f(P[3] a){soa P[3] p=a;} i64 main(){return 0;}", TRUE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] a={4};soa P[2] b=a[1];return 0;}", TRUE);
+  check_program("struct P alias P {i32 n;}; const P[3] A={{1},{2},{3}}; i64 main(){soa P[3] p=A;return 0;}", TRUE);
 }
 
 static void soa_conversion(void) {
   const char* source =
-    TEST_ALIAS_VEC3 "struct P alias P {vec3 v;i32 n;bool b;} "
+    TEST_ALIAS_VEC3 "struct P alias P {vec3 v;i32 n;bool b;}; "
     "bool verify(){P[3] a={{vec3(1,2,3),4,false},{vec3(5,6,7),8,true},{vec3(9,10,11),12,false}}; "
     "soa P[3] s=a;s[1].v.y+=10.0;s[2].n+=3;P[3] b=s; "
     "s[1].n=99;b[0].v=vec3(0);soa P[3] t=b;P[3] c=t; "
@@ -1391,18 +1391,18 @@ static void soa_conversion(void) {
   assert(semantic_analyze(program,&storage));
   assert(program->function.program->globals->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] s;P[2] a=s;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] s;P[4] a=s;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} struct Q alias Q {i32 n;} i64 main(){soa P[3] s;Q[3] a=s;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] s;i32[3] a=s;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] s;P* a=s;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] s;P[3] a={ {0},{0},{0} };a=s;return 0;}", TRUE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] s;persist P[3] a=s;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] s;P[2] a=s;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] s;P[4] a=s;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; struct Q alias Q {i32 n;}; i64 main(){soa P[3] s;Q[3] a=s;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] s;i32[3] a=s;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] s;P* a=s;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] s;P[3] a={ {0},{0},{0} };a=s;return 0;}", TRUE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] s;persist P[3] a=s;return 0;}", FALSE);
 }
 
 static void soa_assignments(void) {
   const char* source =
-    TEST_ALIAS_VEC3 "struct P alias P {vec3 v;i32 n;bool b;} "
+    TEST_ALIAS_VEC3 "struct P alias P {vec3 v;i32 n;bool b;}; "
     "bool verify(){P[3] a={{vec3(1,2,3),4,false},{vec3(5,6,7),8,true},{vec3(9,10,11),12,false}}; "
     "const P[3] fixed={{vec3(2),1,true},{vec3(4),2,false},{vec3(6),3,true}}; "
     "soa P[3] s;P[3] out=a;s=a;s[1].v.y+=10.0;s[2].n+=3;out=s; "
@@ -1417,20 +1417,20 @@ static void soa_assignments(void) {
   assert(semantic_analyze(program,&storage));
   assert(program->function.program->globals->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program("struct P alias P {i32 n;} void f(P[3] a){soa P[3] s;s=a;a=s;} i64 main(){return 0;}", TRUE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] s;P[2] a={{1},{2}};a=s;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] s;P[2] a={{1},{2}};s=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} struct Q alias Q {i32 n;} i64 main(){soa P[3] s;Q[3] a={{1},{2},{3}};a=s;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} struct Q alias Q {i32 n;} i64 main(){soa P[3] s;Q[3] a={{1},{2},{3}};s=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] s;const P[3] a={{1},{2},{3}};a=s;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} void f(P[] a){soa P[3] s;s=a;} i64 main(){return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} void f(P[] a){soa P[3] s;a=s;} i64 main(){return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] s;P[3] a={{1},{2},{3}};s+=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; void f(P[3] a){soa P[3] s;s=a;a=s;} i64 main(){return 0;}", TRUE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] s;P[2] a={{1},{2}};a=s;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] s;P[2] a={{1},{2}};s=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; struct Q alias Q {i32 n;}; i64 main(){soa P[3] s;Q[3] a={{1},{2},{3}};a=s;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; struct Q alias Q {i32 n;}; i64 main(){soa P[3] s;Q[3] a={{1},{2},{3}};s=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] s;const P[3] a={{1},{2},{3}};a=s;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; void f(P[] a){soa P[3] s;s=a;} i64 main(){return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; void f(P[] a){soa P[3] s;a=s;} i64 main(){return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] s;P[3] a={{1},{2},{3}};s+=a;return 0;}", FALSE);
 }
 
 static void aosoa_storage(void) {
   const char* source =
-    TEST_ALIAS_VEC3 "struct P alias P {vec3 position;f32 life;bool active;} "
+    TEST_ALIAS_VEC3 "struct P alias P {vec3 position;f32 life;bool active;}; "
     "bool verify(){aosoa(4) P[5] p;aosoa(4) struct P[5] q;"
     "if(p.blocks[1].life[3]!=0.0 || p.blocks[0].position[2].z!=0.0 || p.blocks[1].active[0])return false;"
     "for(i32 b=0;b<2;b++){for(i32 l=0;l<4;l++){p.blocks[b].life[l]=(f32)(b*4+l);}}"
@@ -1455,22 +1455,22 @@ static void aosoa_storage(void) {
   }
   assert(wrappers==1 && blocks==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program("struct P alias P {f32 x;} i64 main(){aosoa(4) P[5] p; print(p.blocks[2].x[0]);return 0;}", FALSE);
-  check_program("struct P alias P {f32 x;} i64 main(){aosoa(4) P[5] p; print(p.blocks[1].x[4]);return 0;}", FALSE);
-  check_program("struct P alias P {f32 x;} i64 main(){aosoa(4) P[5] p; print(p.blocks[-1].x[0]);return 0;}", FALSE);
-  check_program("struct P alias P {f32 x;} i64 main(){aosoa(4) P[5] p; aosoa(4) P[6] q;p=q;return 0;}", FALSE);
-  check_program("struct P alias P {f32 x;} i64 main(){aosoa(4) P[5] p; aosoa(8) P[5] q;p=q;return 0;}", TRUE);
-  check_program("struct P alias P {f32 x;} i64 main(){aosoa(4) P[9223372036854775807] p;return 0;}", FALSE);
-  check_program("struct P alias P {f32 x;} global aosoa(4) P[5] p;i64 main(){return 0;}", FALSE);
-  check_program("struct P alias P {f32 x;} i64 main(){persist aosoa(4) P[5] p;return 0;}", FALSE);
-  check_program("struct P alias P {f32 x;} i64 main(){aosoa(1) P[1] p; aosoa(64) P[1] q; p.blocks[0].x[0]=1.0;q.blocks[0].x[63]=2.0;return 0;}", TRUE);
-  check_program("struct P alias P {f32 x;} i64 main(){aosoa(4) P[5] p; f32* a=&p.blocks[1].x[0];print(size(p));print(size(p.blocks[0]));return 0;}", TRUE);
+  check_program("struct P alias P {f32 x;}; i64 main(){aosoa(4) P[5] p; print(p.blocks[2].x[0]);return 0;}", FALSE);
+  check_program("struct P alias P {f32 x;}; i64 main(){aosoa(4) P[5] p; print(p.blocks[1].x[4]);return 0;}", FALSE);
+  check_program("struct P alias P {f32 x;}; i64 main(){aosoa(4) P[5] p; print(p.blocks[-1].x[0]);return 0;}", FALSE);
+  check_program("struct P alias P {f32 x;}; i64 main(){aosoa(4) P[5] p; aosoa(4) P[6] q;p=q;return 0;}", FALSE);
+  check_program("struct P alias P {f32 x;}; i64 main(){aosoa(4) P[5] p; aosoa(8) P[5] q;p=q;return 0;}", TRUE);
+  check_program("struct P alias P {f32 x;}; i64 main(){aosoa(4) P[9223372036854775807] p;return 0;}", FALSE);
+  check_program("struct P alias P {f32 x;}; global aosoa(4) P[5] p;i64 main(){return 0;}", FALSE);
+  check_program("struct P alias P {f32 x;}; i64 main(){persist aosoa(4) P[5] p;return 0;}", FALSE);
+  check_program("struct P alias P {f32 x;}; i64 main(){aosoa(1) P[1] p; aosoa(64) P[1] q; p.blocks[0].x[0]=1.0;q.blocks[0].x[63]=2.0;return 0;}", TRUE);
+  check_program("struct P alias P {f32 x;}; i64 main(){aosoa(4) P[5] p; f32* a=&p.blocks[1].x[0];print(size(p));print(size(p.blocks[0]));return 0;}", TRUE);
   check_program("i32 aosoa(i32 n){return n;} i64 main(){print(aosoa(4));return 0;}", TRUE);
 }
 
 static void aosoa_logical(void) {
   const char* source =
-    TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;f32 life;bool active;i32 id;} "
+    TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;f32 life;bool active;i32 id;}; "
     "i32 next(i32[1] calls){calls[0]+=1;return 4;} "
     "bool verify(){aosoa(4) P[5] p;i32[1] calls=0;"
     "for(i32 i=0;i<5;i++){p.pos[i]=vec3(i);p.life[i]=(f32)i;p.id[i]=i;}"
@@ -1489,22 +1489,22 @@ static void aosoa_logical(void) {
   assert(semantic_analyze(program,&storage));
   assert(program->function.program->globals->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program("struct P alias P {f32 x;} i64 main(){aosoa(4) P[5] p;print(p.x[5]);return 0;}", FALSE);
-  check_program("struct P alias P {f32 x;} i64 main(){aosoa(4) P[5] p;p.x[-1]=0.0;return 0;}", FALSE);
-  check_program("struct P alias P {f32 x;} i64 main(){aosoa(4) P[5] p;print(p.x[1.0]);return 0;}", FALSE);
-  check_program("struct P alias P {f32 x;} i64 main(){aosoa(4) P[5] p;print(p.missing[0]);return 0;}", FALSE);
-  check_program("struct P alias P {f32 x;} void use(f32[5] x){} i64 main(){aosoa(4) P[5] p;use(p.x);return 0;}", FALSE);
-  check_program("struct P alias P {f32 x;} i64 main(){aosoa(4) P[5] p;f32* q=p.x;return 0;}", FALSE);
-  check_program("struct P alias P {f32 x;} i64 main(){aosoa(4) P[5] p;print(size(p.x));return 0;}", FALSE);
-  check_program("struct P alias P {f32 x;} f32 bad(i32 i){aosoa(4) P[5] p;return p.x[i];} const BAD=bad(5);i64 main(){return 0;}", FALSE);
-  check_program("struct P alias P {f32 x;} i32 bad(i32 i){aosoa(4) P[5] p;p.x[i]=1.0;return 0;} const BAD=bad(-1);i64 main(){return 0;}", FALSE);
-  check_program("struct P alias P {bool active;f32 x;} i64 main(){aosoa(4) P[5] p;bool* b=&p.active[4];f32* x=&p.x[4];*b=true;*x=1.0;print(size(p.x[4]));return 0;}", TRUE);
-  check_program("struct P alias P {i32 blocks;} i64 main(){aosoa(4) P[5] p;p.blocks[1].blocks[0]=42;return 0;}", TRUE);
+  check_program("struct P alias P {f32 x;}; i64 main(){aosoa(4) P[5] p;print(p.x[5]);return 0;}", FALSE);
+  check_program("struct P alias P {f32 x;}; i64 main(){aosoa(4) P[5] p;p.x[-1]=0.0;return 0;}", FALSE);
+  check_program("struct P alias P {f32 x;}; i64 main(){aosoa(4) P[5] p;print(p.x[1.0]);return 0;}", FALSE);
+  check_program("struct P alias P {f32 x;}; i64 main(){aosoa(4) P[5] p;print(p.missing[0]);return 0;}", FALSE);
+  check_program("struct P alias P {f32 x;}; void use(f32[5] x){} i64 main(){aosoa(4) P[5] p;use(p.x);return 0;}", FALSE);
+  check_program("struct P alias P {f32 x;}; i64 main(){aosoa(4) P[5] p;f32* q=p.x;return 0;}", FALSE);
+  check_program("struct P alias P {f32 x;}; i64 main(){aosoa(4) P[5] p;print(size(p.x));return 0;}", FALSE);
+  check_program("struct P alias P {f32 x;}; f32 bad(i32 i){aosoa(4) P[5] p;return p.x[i];} const BAD=bad(5);i64 main(){return 0;}", FALSE);
+  check_program("struct P alias P {f32 x;}; i32 bad(i32 i){aosoa(4) P[5] p;p.x[i]=1.0;return 0;} const BAD=bad(-1);i64 main(){return 0;}", FALSE);
+  check_program("struct P alias P {bool active;f32 x;}; i64 main(){aosoa(4) P[5] p;bool* b=&p.active[4];f32* x=&p.x[4];*b=true;*x=1.0;print(size(p.x[4]));return 0;}", TRUE);
+  check_program("struct P alias P {i32 blocks;}; i64 main(){aosoa(4) P[5] p;p.blocks[1].blocks[0]=42;return 0;}", TRUE);
 }
 
 static void aosoa_records(void) {
   const char* source =
-    TEST_ALIAS_VEC3 "struct P alias P {vec3 v;i32 n;bool b;i32 blocks;} "
+    TEST_ALIAS_VEC3 "struct P alias P {vec3 v;i32 n;bool b;i32 blocks;}; "
     "P identity(P x){return x;} "
     "i32 next(i32[1] calls){calls[0]+=1;return 4;} "
     "bool verify(){aosoa(4) P[5] p;i32[1] calls=0; P x={vec3(1,2,3),7,true,12};"
@@ -1522,22 +1522,22 @@ static void aosoa_records(void) {
   assert(semantic_analyze(program,&storage));
   assert(program->function.program->globals->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program("struct P alias P {i32 n;} i64 main(){aosoa(4) P[5] p;P* x=&p[4];return 0;}", FALSE);
-  check_program("struct P alias P {i32 n; void update(){n=4;}} i64 main(){aosoa(4) P[5] p;p[4].update();return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){aosoa(4) P[5] p;print(p[0].missing);return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} P fetch(i32 i){aosoa(4) P[5] p;return p[i];} i64 main(){P x=fetch(4);return 0;}", TRUE);
-  check_program("struct P alias P {i32 n;bool b;} i64 main(){aosoa(4) P[5] p;i32* x=&p[4].n;bool* b=&p[4].b;*x=4;*b=true;return 0;}", TRUE);
-  check_program("struct P alias P {i32 n;} i64 main(){aosoa(4) P[5] p;P x=p[5];return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){aosoa(4) P[5] p;p[-1].n=4;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} struct Q alias Q {i32 n;} i64 main(){aosoa(4) P[5] p;Q x={1};p[4]=x;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){aosoa(4) P[5] p;P x={1};p[4]+=x;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i32 f(i32 i){aosoa(4) P[5] p;P x=p[i];return x.n;} const X=f(5);i64 main(){return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i32 f(i32 i){aosoa(4) P[5] p;P x={1};p[i]=x;return 0;} const X=f(-1);i64 main(){return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){aosoa(4) P[5] p;P* x=&p[4];return 0;}", FALSE);
+  check_program("struct P alias P {i32 n; void update(){n=4;}}; i64 main(){aosoa(4) P[5] p;p[4].update();return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){aosoa(4) P[5] p;print(p[0].missing);return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; P fetch(i32 i){aosoa(4) P[5] p;return p[i];} i64 main(){P x=fetch(4);return 0;}", TRUE);
+  check_program("struct P alias P {i32 n;bool b;}; i64 main(){aosoa(4) P[5] p;i32* x=&p[4].n;bool* b=&p[4].b;*x=4;*b=true;return 0;}", TRUE);
+  check_program("struct P alias P {i32 n;}; i64 main(){aosoa(4) P[5] p;P x=p[5];return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){aosoa(4) P[5] p;p[-1].n=4;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; struct Q alias Q {i32 n;}; i64 main(){aosoa(4) P[5] p;Q x={1};p[4]=x;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){aosoa(4) P[5] p;P x={1};p[4]+=x;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i32 f(i32 i){aosoa(4) P[5] p;P x=p[i];return x.n;} const X=f(5);i64 main(){return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i32 f(i32 i){aosoa(4) P[5] p;P x={1};p[i]=x;return 0;} const X=f(-1);i64 main(){return 0;}", FALSE);
 }
 
 static void aosoa_initialization(void) {
   const char* source =
-    TEST_ALIAS_VEC3 "struct P alias P {vec3 v;i32 n;bool b;} "
+    TEST_ALIAS_VEC3 "struct P alias P {vec3 v;i32 n;bool b;}; "
     "P make(i32[1] calls){calls[0]+=1;P x={vec3(1,2,3),calls[0],true};return x;} "
     "bool verify(){i32[1] calls=0;aosoa(4) P[5] p=make(calls); "
     "P initial={vec3(7),9,true};aosoa(2) P[3] q=initial; "
@@ -1555,14 +1555,14 @@ static void aosoa_initialization(void) {
   assert(semantic_analyze(program,&storage));
   assert(program->function.program->globals->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program("struct P alias P {i32 n;} const P INITIAL={7};i64 main(){aosoa(4) P[5] p=INITIAL;return 0;}", TRUE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[3] s={7};aosoa(4) P[5] p=s[2];return 0;}", TRUE);
-  check_program("struct P alias P {i32 n;} struct Q alias Q {i32 n;} i64 main(){Q q={7};aosoa(4) P[5] p=q;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){aosoa(4) P[5] p=7;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){aosoa(4) P[5] p={1,2};return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){P seed={7};P[5] a=seed;aosoa(4) P[5] p=a;return 0;}", TRUE);
-  check_program("struct P alias P {i32 n;} i64 main(){aosoa(4) P[5] q={7};aosoa(4) P[5] p=q;return 0;}", TRUE);
-  check_program("struct P alias P {i32 n;} i64 main(){persist aosoa(4) P[5] p={7};return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; const P INITIAL={7};i64 main(){aosoa(4) P[5] p=INITIAL;return 0;}", TRUE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[3] s={7};aosoa(4) P[5] p=s[2];return 0;}", TRUE);
+  check_program("struct P alias P {i32 n;}; struct Q alias Q {i32 n;}; i64 main(){Q q={7};aosoa(4) P[5] p=q;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){aosoa(4) P[5] p=7;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){aosoa(4) P[5] p={1,2};return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){P seed={7};P[5] a=seed;aosoa(4) P[5] p=a;return 0;}", TRUE);
+  check_program("struct P alias P {i32 n;}; i64 main(){aosoa(4) P[5] q={7};aosoa(4) P[5] p=q;return 0;}", TRUE);
+  check_program("struct P alias P {i32 n;}; i64 main(){persist aosoa(4) P[5] p={7};return 0;}", FALSE);
 }
 
 static void aosoa_conversion(void) {
@@ -1571,7 +1571,7 @@ static void aosoa_conversion(void) {
     "  vec3 position;\n"
     "  i32 lifetime;\n"
     "  bool active;\n"
-    "}\n"
+    "};\n"
     "\n"
     "const Particle[5] SEEDS = {{vec3(1), 1, true}, {vec3(2), 2, false}, {vec3(3), 3, true}, {vec3(4), 4, false}, {vec3(5), 5, true}};\n"
     "\n"
@@ -1621,16 +1621,16 @@ static void aosoa_conversion(void) {
   while (verified && strcmp(verified->var_decl.name, "OK") != 0) verified = verified->storage_next;
   assert(verified && verified->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program("struct P alias P {i32 n;} i64 main(){P seed={0};P[4] a=seed;aosoa(4) P[5] b=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[4] a;aosoa(4) P[5] b=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){aosoa(4) P[4] a;soa P[5] b=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){aosoa(4) P[5] a;aosoa(8) P[8] b=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){aosoa(4) P[5] a;P[8] b=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} struct Q alias Q {i32 n;} i64 main(){aosoa(4) P[5] a;aosoa(8) Q[5] b=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} struct Q alias Q {i32 n;} i64 main(){soa Q[5] a;aosoa(4) P[5] b=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} struct Q alias Q {i32 n;} i64 main(){aosoa(4) P[5] a;Q[5] b=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){P seed={0};P[5] a=seed;P* ptr=&a[0];aosoa(4) P[5] b=ptr;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){aosoa(4) P[5] a;persist P[5] b=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){P seed={0};P[4] a=seed;aosoa(4) P[5] b=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[4] a;aosoa(4) P[5] b=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){aosoa(4) P[4] a;soa P[5] b=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){aosoa(4) P[5] a;aosoa(8) P[8] b=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){aosoa(4) P[5] a;P[8] b=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; struct Q alias Q {i32 n;}; i64 main(){aosoa(4) P[5] a;aosoa(8) Q[5] b=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; struct Q alias Q {i32 n;}; i64 main(){soa Q[5] a;aosoa(4) P[5] b=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; struct Q alias Q {i32 n;}; i64 main(){aosoa(4) P[5] a;Q[5] b=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){P seed={0};P[5] a=seed;P* ptr=&a[0];aosoa(4) P[5] b=ptr;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){aosoa(4) P[5] a;persist P[5] b=a;return 0;}", FALSE);
 }
 
 static void aosoa_assignments(void) {
@@ -1639,7 +1639,7 @@ static void aosoa_assignments(void) {
     "  vec3 position;\n"
     "  i32 lifetime;\n"
     "  bool active;\n"
-    "}\n"
+    "};\n"
     "\n"
     "const Particle[5] SEEDS = {{vec3(1), 1, true}, {vec3(2), 2, false}, {vec3(3), 3, true}, {vec3(4), 4, false}, {vec3(5), 5, true}};\n"
     "\n"
@@ -1706,23 +1706,23 @@ static void aosoa_assignments(void) {
   while (verified && (verified->kind != AST_CONST_DECL || strcmp(verified->var_decl.name, "OK") != 0)) verified = verified->storage_next;
   assert(verified && verified->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program("struct P alias P {i32 n;} i64 main(){P seed={0};P[4] a=seed;aosoa(4) P[5] b;b=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[4] a;aosoa(4) P[5] b;b=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){aosoa(4) P[4] a;soa P[5] b;b=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){aosoa(4) P[5] a;aosoa(8) P[8] b;b=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){P seed={0};aosoa(4) P[5] a;P[8] b=seed;b=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} struct Q alias Q {i32 n;} i64 main(){aosoa(4) P[5] a;aosoa(8) Q[5] b;b=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} struct Q alias Q {i32 n;} i64 main(){soa Q[5] a;aosoa(4) P[5] b;b=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} struct Q alias Q {i32 n;} i64 main(){Q seed={0};aosoa(4) P[5] a;Q[5] b=seed;b=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} void f(P[] a){aosoa(4) P[5] b;b=a;} i64 main(){return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} void f(P[] a){aosoa(4) P[5] b;a=b;} i64 main(){return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){aosoa(4) P[2] a;const P[2] b={{1},{2}};b=a;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){aosoa(4) P[5] a;aosoa(8) P[5] b;b+=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){P seed={0};P[4] a=seed;aosoa(4) P[5] b;b=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[4] a;aosoa(4) P[5] b;b=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){aosoa(4) P[4] a;soa P[5] b;b=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){aosoa(4) P[5] a;aosoa(8) P[8] b;b=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){P seed={0};aosoa(4) P[5] a;P[8] b=seed;b=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; struct Q alias Q {i32 n;}; i64 main(){aosoa(4) P[5] a;aosoa(8) Q[5] b;b=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; struct Q alias Q {i32 n;}; i64 main(){soa Q[5] a;aosoa(4) P[5] b;b=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; struct Q alias Q {i32 n;}; i64 main(){Q seed={0};aosoa(4) P[5] a;Q[5] b=seed;b=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; void f(P[] a){aosoa(4) P[5] b;b=a;} i64 main(){return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; void f(P[] a){aosoa(4) P[5] b;a=b;} i64 main(){return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){aosoa(4) P[2] a;const P[2] b={{1},{2}};b=a;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){aosoa(4) P[5] a;aosoa(8) P[5] b;b+=a;return 0;}", FALSE);
 }
 
 static void aosoa_components(void) {
   const char* source =
-    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;vec3 vel;dvec2 uv;ivec4 ids;f32 life;bool active;} "
+    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;vec3 vel;dvec2 uv;ivec4 ids;f32 life;bool active;}; "
     "bool bump(f32[4] values){values[0]+=2.0;return true;} "
     "bool verify(){aosoa_components(4) P[5] p;"
     "if(p.blocks[1].pos.x[3]!=0.0 || p.blocks[1].active[3])return false;"
@@ -1765,24 +1765,24 @@ static void aosoa_components(void) {
   }
   assert(wrappers==3 && blocks==3 && columns==9);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;print(p.blocks[2].pos.x[0]);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;print(p.blocks[1].pos.x[4]);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;print(p.blocks[0].pos.w[0]);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;print(p.pos[0].x);return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;P r=p[0];return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;aosoa(4) P[5] q;p=q;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;aosoa_components(8) P[5] q;p=q;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p={vec3(1)};return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[9223372036854775807] p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){persist aosoa_components(4) P[5] p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} global aosoa_components(4) P[5] p;i64 main(){return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p; f32* ptr=&p.blocks[1].pos.x[0];print(size(p));print(size(p.blocks[0].pos.x));return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;print(p.blocks[2].pos.x[0]);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;print(p.blocks[1].pos.x[4]);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;print(p.blocks[0].pos.w[0]);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;print(p.pos[0].x);return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;P r=p[0];return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;aosoa(4) P[5] q;p=q;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;aosoa_components(8) P[5] q;p=q;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p={vec3(1)};return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[9223372036854775807] p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){persist aosoa_components(4) P[5] p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; global aosoa_components(4) P[5] p;i64 main(){return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p; f32* ptr=&p.blocks[1].pos.x[0];print(size(p));print(size(p.blocks[0].pos.x));return 0;}", TRUE);
   check_program("i32 aosoa_components(i32 n){return n;} i64 main(){print(aosoa_components(4));return 0;}", TRUE);
 }
 
 static void aosoa_component_logical(void) {
   const char* source =
-    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;f32 life;dvec2 uv;ivec4 ids;bool active;}\n"
+    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;f32 life;dvec2 uv;ivec4 ids;bool active;};\n"
     "i32 next(i32[1] calls){calls[0]+=1;return 4;}\n"
     "bool verify(){\n"
     "  aosoa_components(4) P[5] p;\n"
@@ -1815,26 +1815,26 @@ static void aosoa_component_logical(void) {
   assert(semantic_analyze(program,&storage));
   assert(program->function.program->globals->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;print(p.pos.x[5]);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;p.pos.x[-1]=1.0;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;print(p.pos.w[0]);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;print(p.pos.xy[0]);return 0;}", FALSE);
-  check_program("struct P alias P {f32 life;} i64 main(){aosoa_components(4) P[5] p;print(p.life.x[0]);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;print(p.missing.x[0]);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;print(p.pos.x[1.0]);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} void use(f32[5] a){} i64 main(){aosoa_components(4) P[5] p;use(p.pos.x);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;f32* a=p.pos.x;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;print(size(p.pos.x));return 0;}", FALSE);
-  check_program("struct P alias P {f32 life;} i64 main(){aosoa_components(4) P[5] p;f32* a=p.life;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} f32 bad(i32 i){aosoa_components(4) P[5] p;return p.pos.x[i];} const BAD=bad(5);i64 main(){return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i32 bad(i32 i){aosoa_components(4) P[5] p;p.pos.x[i]=1.0;return 0;} const BAD=bad(-1);i64 main(){return 0;}", FALSE);
-  check_program("struct P alias P {f32 life;} i64 main(){aosoa_components(4) P[5] p;p.life[4]+=1.0;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 blocks;} i64 main(){aosoa_components(4) P[5] p;p.blocks[1].blocks.x[0]=1.0;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;print(p.pos.x[5]);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;p.pos.x[-1]=1.0;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;print(p.pos.w[0]);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;print(p.pos.xy[0]);return 0;}", FALSE);
+  check_program("struct P alias P {f32 life;}; i64 main(){aosoa_components(4) P[5] p;print(p.life.x[0]);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;print(p.missing.x[0]);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;print(p.pos.x[1.0]);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; void use(f32[5] a){} i64 main(){aosoa_components(4) P[5] p;use(p.pos.x);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;f32* a=p.pos.x;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;print(size(p.pos.x));return 0;}", FALSE);
+  check_program("struct P alias P {f32 life;}; i64 main(){aosoa_components(4) P[5] p;f32* a=p.life;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; f32 bad(i32 i){aosoa_components(4) P[5] p;return p.pos.x[i];} const BAD=bad(5);i64 main(){return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i32 bad(i32 i){aosoa_components(4) P[5] p;p.pos.x[i]=1.0;return 0;} const BAD=bad(-1);i64 main(){return 0;}", FALSE);
+  check_program("struct P alias P {f32 life;}; i64 main(){aosoa_components(4) P[5] p;p.life[4]+=1.0;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 blocks;}; i64 main(){aosoa_components(4) P[5] p;p.blocks[1].blocks.x[0]=1.0;return 0;}", TRUE);
 }
 
 static void aosoa_component_vectors(void) {
   const char* source =
-    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct P alias P {f32 life;vec3 pos;dvec2 uv;ivec4 ids;}\n"
+    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct P alias P {f32 life;vec3 pos;dvec2 uv;ivec4 ids;};\n"
     "i32 next(i32[1] calls){calls[0]+=1;return 4;}\n"
     "vec3 twice(vec3 v){return v*2.0;}\n"
     "bool verify(){\n"
@@ -1876,27 +1876,27 @@ static void aosoa_component_vectors(void) {
   assert(semantic_analyze(program,&storage));
   assert(program->function.program->globals->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;vec3 a=p.pos[5];return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;p.pos[-1]=vec3(0);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;vec3* a=&p.pos[0];return 0;}", FALSE);
-  check_program(TEST_ALIAS_DVEC3 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;p.pos[0]=dvec3(1);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;p.pos[0].xx=vec2(1);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;p.pos[0].w=1.0;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;p.pos[0][1]=1.0;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;f32* a=&p.pos[0][1];return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;vec3* a=p.pos;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;p.pos[0].xy=vec2(1);return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;p.pos[0].z+=1.0;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;f32 x=p.pos[0][1];return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;vec3 a=p.pos[0];p.pos[1]=a;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;f32* x=&p.pos[0].y;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} vec3 get(i32 i){aosoa_components(4) P[5] p;return p.pos[i];} const BAD=get(5);i64 main(){return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i32 put(i32 i){aosoa_components(4) P[5] p;p.pos[i]=vec3(1);return 0;} const BAD=put(-1);i64 main(){return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;vec3 a=p.pos[5];return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;p.pos[-1]=vec3(0);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;vec3* a=&p.pos[0];return 0;}", FALSE);
+  check_program(TEST_ALIAS_DVEC3 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;p.pos[0]=dvec3(1);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;p.pos[0].xx=vec2(1);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;p.pos[0].w=1.0;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;p.pos[0][1]=1.0;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;f32* a=&p.pos[0][1];return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;vec3* a=p.pos;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;p.pos[0].xy=vec2(1);return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;p.pos[0].z+=1.0;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;f32 x=p.pos[0][1];return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;vec3 a=p.pos[0];p.pos[1]=a;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;f32* x=&p.pos[0].y;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; vec3 get(i32 i){aosoa_components(4) P[5] p;return p.pos[i];} const BAD=get(5);i64 main(){return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i32 put(i32 i){aosoa_components(4) P[5] p;p.pos[i]=vec3(1);return 0;} const BAD=put(-1);i64 main(){return 0;}", FALSE);
 }
 
 static void aosoa_component_records(void) {
   const char* source =
-    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;i32 n;dvec2 uv;bool active;ivec4 blocks;}\n"
+    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;i32 n;dvec2 uv;bool active;ivec4 blocks;};\n"
     "P identity(P p){return p;}\n"
     "i32 next(i32[1] calls){calls[0]+=1;return 4;}\n"
     "bool verify(){\n"
@@ -1941,27 +1941,27 @@ static void aosoa_component_records(void) {
   assert(semantic_analyze(program,&storage));
   assert(program->function.program->globals->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;P a=p[5];return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;P a=p[-1];return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;P* a=&p[0];return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;vec3* a=&p[0].pos;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;p[0].pos[1]=1.0;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;p[0].missing=1;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;P a=p[0];p[1]=a;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;p[0].pos.xy=vec2(1);return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;f32* x=&p[0].pos.z;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;p[0].pos+=vec3(1);return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;P a=p[0];p[0]+=a;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;Q x={vec3(1)};p[0]=x;return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;void update(){n=4;}} i64 main(){aosoa_components(4) P[5] p;p[0].update();return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} P get(i32 i){aosoa_components(4) P[5] p;return p[i];} const P BAD=get(5);i64 main(){return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} i32 put(i32 i){aosoa_components(4) P[5] p;P x={vec3(1)};p[i]=x;return 0;} const BAD=put(-1);i64 main(){return 0;}", FALSE);
-  check_program("struct P alias P {i32 blocks;} bool verify(){aosoa_components(4) P[5] p;p[4].blocks=7;P x=p[4];return x.blocks==7 && p[4].blocks==7;} const OK=verify();i64 main(){return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;P a=p[5];return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;P a=p[-1];return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;P* a=&p[0];return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;vec3* a=&p[0].pos;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;p[0].pos[1]=1.0;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;p[0].missing=1;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;P a=p[0];p[1]=a;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;p[0].pos.xy=vec2(1);return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;f32* x=&p[0].pos.z;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;p[0].pos+=vec3(1);return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;P a=p[0];p[0]+=a;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;Q x={vec3(1)};p[0]=x;return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;void update(){n=4;}}; i64 main(){aosoa_components(4) P[5] p;p[0].update();return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; P get(i32 i){aosoa_components(4) P[5] p;return p[i];} const P BAD=get(5);i64 main(){return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; i32 put(i32 i){aosoa_components(4) P[5] p;P x={vec3(1)};p[i]=x;return 0;} const BAD=put(-1);i64 main(){return 0;}", FALSE);
+  check_program("struct P alias P {i32 blocks;}; bool verify(){aosoa_components(4) P[5] p;p[4].blocks=7;P x=p[4];return x.blocks==7 && p[4].blocks==7;} const OK=verify();i64 main(){return 0;}", TRUE);
 }
 
 static void aosoa_component_initialization(void) {
   const char* source =
-    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;i32 n;dvec2 uv;bool active;ivec4 ids;}\n"
+    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;i32 n;dvec2 uv;bool active;ivec4 ids;};\n"
     "P make(i32[1] calls){calls[0]+=1;P p={vec3(1,2,3),7,dvec2(4,5),true,ivec4(6,7,8,9)};return p;}\n"
     "const P SEED={vec3(9),10,dvec2(11),true,ivec4(12)};\n"
     "bool verify(){\n"
@@ -1996,22 +1996,22 @@ static void aosoa_component_initialization(void) {
   while(verified && (verified->kind!=AST_CONST_DECL || strcmp(verified->var_decl.name,"OK")!=0)) verified=verified->storage_next;
   assert(verified && verified->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p={vec3(1)};return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){P p={vec3(1)};aosoa_components(4) P[5] q=p;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p={};return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p={vec3(1),1};return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p=1;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){Q p={vec3(1)};aosoa_components(4) P[5] q=p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){P seed={vec3(1)}; P[5] p=seed; aosoa_components(4) P[5] q=p;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){soa P[5] p; aosoa_components(4) P[5] q=p;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa(4) P[5] p; aosoa_components(4) P[5] q=p;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(8) P[5] p; aosoa_components(4) P[5] q=p;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[6] p; aosoa_components(4) P[5] q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p={vec3(1)};return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){P p={vec3(1)};aosoa_components(4) P[5] q=p;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p={};return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p={vec3(1),1};return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p=1;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){Q p={vec3(1)};aosoa_components(4) P[5] q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){P seed={vec3(1)}; P[5] p=seed; aosoa_components(4) P[5] q=p;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){soa P[5] p; aosoa_components(4) P[5] q=p;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa(4) P[5] p; aosoa_components(4) P[5] q=p;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(8) P[5] p; aosoa_components(4) P[5] q=p;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[6] p; aosoa_components(4) P[5] q=p;return 0;}", FALSE);
 }
 
 static void aosoa_component_conversion(void) {
   const char* source =
-    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;i32 n;dvec2 uv;bool active;ivec4 ids;}\n"
+    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;i32 n;dvec2 uv;bool active;ivec4 ids;};\n"
     "const P[5] SEEDS={{vec3(1,2,3),1,dvec2(1,2),true,ivec4(1,2,3,4)}, {vec3(2,3,4),2,dvec2(2,3),false,ivec4(2,3,4,5)}, {vec3(3,4,5),3,dvec2(3,4),true,ivec4(3,4,5,6)}, {vec3(4,5,6),4,dvec2(4,5),false,ivec4(4,5,6,7)}, {vec3(5,6,7),5,dvec2(5,6),true,ivec4(5,6,7,8)}};\n"
     "bool equal(P a,P b){return a.pos.x==b.pos.x && a.pos.y==b.pos.y && a.pos.z==b.pos.z && a.n==b.n && a.uv.x==b.uv.x && a.uv.y==b.uv.y && a.active==b.active && a.ids.x==b.ids.x && a.ids.y==b.ids.y && a.ids.z==b.ids.z && a.ids.w==b.ids.w;}\n"
     "bool verify(){\n"
@@ -2046,26 +2046,26 @@ static void aosoa_component_conversion(void) {
   while(verified && (verified->kind!=AST_CONST_DECL || strcmp(verified->var_decl.name,"OK")!=0)) verified=verified->storage_next;
   assert(verified && verified->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){P seed={vec3(0)}; P[4] p=seed; aosoa_components(4) P[5] q=p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){soa P[4] p; aosoa_components(4) P[5] q=p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa(4) P[5] p; aosoa_components(4) Q[5] q=p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p; P[4] q=p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p; soa Q[5] q=p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p; aosoa(8) P[4] q=p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p; aosoa_components(8) Q[5] q=p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){P seed={vec3(0)}; P* p=&seed; aosoa_components(4) P[5] q=p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){P seed={vec3(0)}; P[5] p=seed; aosoa_components(4) P[5] q=p; q=p;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p; P seed={vec3(0)}; P[5] q=seed; q=p;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p; soa P[5] q; q=p;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p; aosoa_components(8) P[5] q=p;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p; P[5] q=p;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p; soa P[5] q=p;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p; aosoa(8) P[5] q=p;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){P seed={vec3(0)}; P[4] p=seed; aosoa_components(4) P[5] q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){soa P[4] p; aosoa_components(4) P[5] q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa(4) P[5] p; aosoa_components(4) Q[5] q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p; P[4] q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p; soa Q[5] q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p; aosoa(8) P[4] q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p; aosoa_components(8) Q[5] q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){P seed={vec3(0)}; P* p=&seed; aosoa_components(4) P[5] q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){P seed={vec3(0)}; P[5] p=seed; aosoa_components(4) P[5] q=p; q=p;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p; P seed={vec3(0)}; P[5] q=seed; q=p;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p; soa P[5] q; q=p;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p; aosoa_components(8) P[5] q=p;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p; P[5] q=p;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p; soa P[5] q=p;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p; aosoa(8) P[5] q=p;return 0;}", TRUE);
 }
 
 static void aosoa_component_assignments(void) {
   const char* source =
-    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;i32 n;dvec2 uv;bool active;ivec4 ids;}\n"
+    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;i32 n;dvec2 uv;bool active;ivec4 ids;};\n"
     "const P[5] SEEDS={{vec3(1,2,3),1,dvec2(1,2),true,ivec4(1,2,3,4)}, {vec3(2,3,4),2,dvec2(2,3),false,ivec4(2,3,4,5)}, {vec3(3,4,5),3,dvec2(3,4),true,ivec4(3,4,5,6)}, {vec3(4,5,6),4,dvec2(4,5),false,ivec4(4,5,6,7)}, {vec3(5,6,7),5,dvec2(5,6),true,ivec4(5,6,7,8)}};\n"
     "bool equal(P a,P b){return a.pos.x==b.pos.x && a.pos.y==b.pos.y && a.pos.z==b.pos.z && a.n==b.n && a.uv.x==b.uv.x && a.uv.y==b.uv.y && a.active==b.active && a.ids.x==b.ids.x && a.ids.y==b.ids.y && a.ids.z==b.ids.z && a.ids.w==b.ids.w;}\n"
     "bool verify(){\n"
@@ -2115,25 +2115,25 @@ static void aosoa_component_assignments(void) {
   while(verified && (verified->kind!=AST_CONST_DECL || strcmp(verified->var_decl.name,"OK")!=0)) verified=verified->storage_next;
   assert(verified && verified->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){P seed={vec3(0)};P[4] p=seed;aosoa_components(4) P[5] q;q=p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){soa P[4] p;aosoa_components(4) P[5] q;q=p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa(4) P[5] p;aosoa_components(4) Q[5] q;q=p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;P seed={vec3(0)};P[4] q=seed;q=p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;soa Q[5] q;q=p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;aosoa(8) P[4] q;q=p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;aosoa_components(8) Q[5] q;q=p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){P seed={vec3(0)};P* p=&seed;aosoa_components(4) P[5] q;q=p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;P seed={vec3(0)};P* q=&seed;q=p;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;aosoa_components(8) P[5] q;q=p;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;aosoa(8) P[5] q;q=p;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct Q alias Q {vec3 pos;} i64 main(){aosoa_components(4) P[5] p;const P[5] q={{vec3(0)},{vec3(0)},{vec3(0)},{vec3(0)},{vec3(0)}};q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){P seed={vec3(0)};P[4] p=seed;aosoa_components(4) P[5] q;q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){soa P[4] p;aosoa_components(4) P[5] q;q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa(4) P[5] p;aosoa_components(4) Q[5] q;q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;P seed={vec3(0)};P[4] q=seed;q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;soa Q[5] q;q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;aosoa(8) P[4] q;q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;aosoa_components(8) Q[5] q;q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){P seed={vec3(0)};P* p=&seed;aosoa_components(4) P[5] q;q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;P seed={vec3(0)};P* q=&seed;q=p;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;aosoa_components(8) P[5] q;q=p;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;aosoa(8) P[5] q;q=p;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct Q alias Q {vec3 pos;}; i64 main(){aosoa_components(4) P[5] p;const P[5] q={{vec3(0)},{vec3(0)},{vec3(0)},{vec3(0)},{vec3(0)}};q=p;return 0;}", FALSE);
 }
 
 static void aosoa_recursive_storage(void) {
   const char* source =
-    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct Motion alias Motion { vec3 position; dvec2 uv; i32 code; }\n"
-    "struct Transform alias Transform { Motion local; struct Motion previous; bool dirty; }\n"
-    "struct Entity alias Entity { u32 flags; Transform transform; ivec4 ids; }\n"
+    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct Motion alias Motion { vec3 position; dvec2 uv; i32 code; };\n"
+    "struct Transform alias Transform { Motion local; struct Motion previous; bool dirty; };\n"
+    "struct Entity alias Entity { u32 flags; Transform transform; ivec4 ids; };\n"
     "i32 fill(f32[4] values) { values[0]=5.0; values[3]+=2.0; return 1; }\n"
     "bool verify() {\n"
     "  aosoa_components(4) Entity[5] entities;\n"
@@ -2180,26 +2180,26 @@ static void aosoa_recursive_storage(void) {
   while(verified && (verified->kind!=AST_CONST_DECL || strcmp(verified->var_decl.name,"OK")!=0)) verified=verified->storage_next;
   assert(verified && verified->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x[0].flags=1;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x.flags[0]=1;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos.x[0]=1.0;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x.blocks[0].motion.pos.x[4]=1.0;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x.blocks[2].motion.pos.x[0]=1.0;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;Entity[5] y=x;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;Entity seed={{vec3(0)},0};Entity[5] y=seed;y=x;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){Entity seed={{vec3(0)},0};Entity[5] x=seed;aosoa_components(4) Entity[5] y=x;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){Entity seed={{vec3(0)},0};Entity[5] x=seed;aosoa_components(4) Entity[5] y;y=x;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;aosoa_components(8) Entity[5] y=x;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;aosoa_components(8) Entity[5] y;y=x;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;Entity seed={{vec3(0)},0};aosoa_components(4) Entity[5] y=seed;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[9223372036854775807] x;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x[0].flags=1;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x.flags[0]=1;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos.x[0]=1.0;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x.blocks[0].motion.pos.x[4]=1.0;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x.blocks[2].motion.pos.x[0]=1.0;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;Entity[5] y=x;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;Entity seed={{vec3(0)},0};Entity[5] y=seed;y=x;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){Entity seed={{vec3(0)},0};Entity[5] x=seed;aosoa_components(4) Entity[5] y=x;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){Entity seed={{vec3(0)},0};Entity[5] x=seed;aosoa_components(4) Entity[5] y;y=x;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;aosoa_components(8) Entity[5] y=x;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;aosoa_components(8) Entity[5] y;y=x;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;Entity seed={{vec3(0)},0};aosoa_components(4) Entity[5] y=seed;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[9223372036854775807] x;return 0;}", FALSE);
 }
 
 static void aosoa_recursive_logical(void) {
   const char* source =
-    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct Motion alias Motion { vec3 position; dvec2 uv; i32 code; }\n"
-    "struct Transform alias Transform { Motion local; struct Motion previous; bool dirty; }\n"
-    "struct Entity alias Entity { Transform transform; u32 flags; ivec4 ids; }\n"
+    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct Motion alias Motion { vec3 position; dvec2 uv; i32 code; };\n"
+    "struct Transform alias Transform { Motion local; struct Motion previous; bool dirty; };\n"
+    "struct Entity alias Entity { Transform transform; u32 flags; ivec4 ids; };\n"
     "i32 next(i32[1] calls) { calls[0]+=1; return 4; }\n"
     "bool verify() {\n"
     "  aosoa_components(4) Entity[5] entities;\n"
@@ -2241,26 +2241,26 @@ static void aosoa_recursive_logical(void) {
   assert(semantic_analyze(program,&storage));
   assert(program->function.program->globals->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos.x[5]=1.0;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos.x[-1]=1.0;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos.w[0]=1.0;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x.motion.code.x[0]=1;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos.x[1.0]=1.0;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x.motion.missing[0]=1;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;vec3 v=x.motion.pos[0];return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;Motion m=x.motion[0];return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;Entity v=x[0];return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;f32* p=x.motion.pos.x;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;print(size(x.motion.pos.x));return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} f32 bad(i32 i){aosoa_components(4) Entity[5] x;return x.motion.pos.x[i];} const BAD=bad(5);i64 main(){return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} f32 bad(i32 i){aosoa_components(4) Entity[5] x;return x.motion.pos.x[i];} const BAD=bad(-1);i64 main(){return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos.x[5]=1.0;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos.x[-1]=1.0;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos.w[0]=1.0;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x.motion.code.x[0]=1;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos.x[1.0]=1.0;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x.motion.missing[0]=1;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;vec3 v=x.motion.pos[0];return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;Motion m=x.motion[0];return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;Entity v=x[0];return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;f32* p=x.motion.pos.x;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;print(size(x.motion.pos.x));return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; f32 bad(i32 i){aosoa_components(4) Entity[5] x;return x.motion.pos.x[i];} const BAD=bad(5);i64 main(){return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; f32 bad(i32 i){aosoa_components(4) Entity[5] x;return x.motion.pos.x[i];} const BAD=bad(-1);i64 main(){return 0;}", FALSE);
 }
 
 static void aosoa_recursive_vectors(void) {
   const char* source =
-    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct Motion alias Motion { i32 code; vec3 position; dvec2 uv; ivec4 ids; }\n"
-    "struct Transform alias Transform { bool dirty; Motion local; struct Motion previous; }\n"
-    "struct Entity alias Entity { u32 flags; Transform transform; vec3 velocity; }\n"
+    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct Motion alias Motion { i32 code; vec3 position; dvec2 uv; ivec4 ids; };\n"
+    "struct Transform alias Transform { bool dirty; Motion local; struct Motion previous; };\n"
+    "struct Entity alias Entity { u32 flags; Transform transform; vec3 velocity; };\n"
     "i32 next(i32[1] calls){calls[0]+=1;return 4;}\n"
     "vec3 twice(vec3 v){return v*2.0;}\n"
     "bool verify(){\n"
@@ -2308,26 +2308,26 @@ static void aosoa_recursive_vectors(void) {
   assert(semantic_analyze(program,&storage));
   assert(program->function.program->globals->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;vec3 a=x.motion.pos[5];return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos[-1]=vec3(0);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;vec3* a=&x.motion.pos[0];return 0;}", FALSE);
-  check_program(TEST_ALIAS_DVEC3 TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos[0]=dvec3(1);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos[0].xx=vec2(1);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos[0].w=1.0;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos[0][1]=1.0;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;f32* a=&x.motion.pos[0][1];return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;vec3* a=x.motion.pos;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;Motion m=x.motion[0];return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} vec3 bad(i32 i){aosoa_components(4) Entity[5] x;return x.motion.pos[i];} const BAD=bad(5);i64 main(){return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} vec3 bad(i32 i){aosoa_components(4) Entity[5] x;return x.motion.pos[i];} const BAD=bad(-1);i64 main(){return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC2 "struct Pair alias Pair {f32 x;f32 y;} struct E alias E {Pair pair;} i64 main(){aosoa_components(4) E[5] e;vec2 v=e.pair[0];return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;vec3 a=x.motion.pos[5];return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos[-1]=vec3(0);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;vec3* a=&x.motion.pos[0];return 0;}", FALSE);
+  check_program(TEST_ALIAS_DVEC3 TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos[0]=dvec3(1);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos[0].xx=vec2(1);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos[0].w=1.0;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x.motion.pos[0][1]=1.0;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;f32* a=&x.motion.pos[0][1];return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;vec3* a=x.motion.pos;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;Motion m=x.motion[0];return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; vec3 bad(i32 i){aosoa_components(4) Entity[5] x;return x.motion.pos[i];} const BAD=bad(5);i64 main(){return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; vec3 bad(i32 i){aosoa_components(4) Entity[5] x;return x.motion.pos[i];} const BAD=bad(-1);i64 main(){return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC2 "struct Pair alias Pair {f32 x;f32 y;}; struct E alias E {Pair pair;}; i64 main(){aosoa_components(4) E[5] e;vec2 v=e.pair[0];return 0;}", FALSE);
 }
 
 static void aosoa_recursive_records(void) {
   const char* source =
-    TEST_ALIAS_DVEC2 TEST_ALIAS_VEC3 "struct Motion alias Motion { vec3 position; dvec2 uv; i32 code; }\n"
-    "struct Transform alias Transform { Motion local; struct Motion previous; bool dirty; }\n"
-    "struct Entity alias Entity { Transform transform; vec3 velocity; u32 blocks; }\n"
+    TEST_ALIAS_DVEC2 TEST_ALIAS_VEC3 "struct Motion alias Motion { vec3 position; dvec2 uv; i32 code; };\n"
+    "struct Transform alias Transform { Motion local; struct Motion previous; bool dirty; };\n"
+    "struct Entity alias Entity { Transform transform; vec3 velocity; u32 blocks; };\n"
     "i32 next(i32[1] calls){calls[0]+=1;return 4;}\n"
     "Entity update(Entity e){e.transform.local.position+=e.velocity;e.blocks=e.blocks+1;return e;}\n"
     "Motion update_motion(Motion m){m.position+=vec3(1);m.code=m.code+1;return m;}\n"
@@ -2372,26 +2372,26 @@ static void aosoa_recursive_records(void) {
   assert(semantic_analyze(program,&storage));
   assert(program->function.program->globals->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;Entity a=x[5];return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x[-1].motion.code=1;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;Motion m=x[5].motion;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;Motion* a=&x[0].motion;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;Entity* a=&x[0];return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;vec3* a=&x[0].motion.pos;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x[0].motion=x[0];return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x.motion[0]=x[0];return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x[0].motion+=x[0].motion;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;x[0].missing=1;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} Motion bad(i32 i){aosoa_components(4) Entity[5] x;return x[i].motion;} const BAD=bad(5);i64 main(){return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;} struct Entity alias Entity {Motion motion;u32 flags;} Motion bad(i32 i){aosoa_components(4) Entity[5] x;return x[i].motion;} const BAD=bad(-1);i64 main(){return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;} struct E alias E {P blocks;} i64 main(){aosoa_components(4) E[5] e;e[4].blocks.pos.y=3.0;P p=e[4].blocks;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;Entity a=x[5];return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x[-1].motion.code=1;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;Motion m=x[5].motion;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;Motion* a=&x[0].motion;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;Entity* a=&x[0];return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;vec3* a=&x[0].motion.pos;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x[0].motion=x[0];return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x.motion[0]=x[0];return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x[0].motion+=x[0].motion;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;x[0].missing=1;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; Motion bad(i32 i){aosoa_components(4) Entity[5] x;return x[i].motion;} const BAD=bad(5);i64 main(){return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;i32 code;}; struct Entity alias Entity {Motion motion;u32 flags;}; Motion bad(i32 i){aosoa_components(4) Entity[5] x;return x[i].motion;} const BAD=bad(-1);i64 main(){return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;}; struct E alias E {P blocks;}; i64 main(){aosoa_components(4) E[5] e;e[4].blocks.pos.y=3.0;P p=e[4].blocks;return 0;}", TRUE);
 }
 
 static void aosoa_recursive_initialization(void) {
   const char* source =
-    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct Motion alias Motion { vec3 position; dvec2 uv; i32 code; }\n"
-    "struct Transform alias Transform { Motion local; struct Motion previous; bool dirty; }\n"
-    "struct Entity alias Entity { Transform transform; ivec4 ids; u32 flags; }\n"
+    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct Motion alias Motion { vec3 position; dvec2 uv; i32 code; };\n"
+    "struct Transform alias Transform { Motion local; struct Motion previous; bool dirty; };\n"
+    "struct Entity alias Entity { Transform transform; ivec4 ids; u32 flags; };\n"
     "Entity make(i32[1] calls){calls[0]+=1;Entity e={{{vec3(1,2,3),dvec2(4,5),6},{vec3(7,8,9),dvec2(10,11),12},true},ivec4(13,14,15,16),17};return e;}\n"
     "const Entity SEED={{{vec3(2),dvec2(3),4},{vec3(5),dvec2(6),7},true},ivec4(8),9};\n"
     "bool verify(){\n"
@@ -2430,20 +2430,20 @@ static void aosoa_recursive_initialization(void) {
   while(verified && (verified->kind!=AST_CONST_DECL || strcmp(verified->var_decl.name,"OK")!=0)) verified=verified->storage_next;
   assert(verified && verified->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x={};return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x={{vec3(1)},0,1};return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x={vec3(1),0};return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x=1;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){Motion m={vec3(1)};aosoa_components(4) Entity[5] x=m;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){Entity seed={{vec3(0)},0};Entity[5] a=seed;aosoa_components(4) Entity[5] x=a;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(8) Entity[5] a;aosoa_components(4) Entity[5] x=a;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x={};return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x={{vec3(1)},0,1};return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x={vec3(1),0};return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x=1;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){Motion m={vec3(1)};aosoa_components(4) Entity[5] x=m;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){Entity seed={{vec3(0)},0};Entity[5] a=seed;aosoa_components(4) Entity[5] x=a;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(8) Entity[5] a;aosoa_components(4) Entity[5] x=a;return 0;}", TRUE);
 }
 
 static void aosoa_recursive_conversion(void) {
   const char* source =
-    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos; dvec2 uv; i32 code;}\n"
-    "struct Transform alias Transform {Motion local; struct Motion previous; bool dirty;}\n"
-    "struct Entity alias Entity {Transform transform; ivec4 ids; u32 flags;}\n"
+    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos; dvec2 uv; i32 code;};\n"
+    "struct Transform alias Transform {Motion local; struct Motion previous; bool dirty;};\n"
+    "struct Entity alias Entity {Transform transform; ivec4 ids; u32 flags;};\n"
     "const Entity[5] SEEDS={\n"
     "  {{{vec3(1,2,3),dvec2(4,5),6},{vec3(7,8,9),dvec2(10,11),12},true},ivec4(13,14,15,16),17},\n"
     "  {{{vec3(2,3,4),dvec2(5,6),7},{vec3(8,9,10),dvec2(11,12),13},false},ivec4(14,15,16,17),18},\n"
@@ -2488,19 +2488,19 @@ static void aosoa_recursive_conversion(void) {
   while(verified && (verified->kind!=AST_CONST_DECL || strcmp(verified->var_decl.name,"OK")!=0)) verified=verified->storage_next;
   assert(verified && verified->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){Entity seed={{vec3(0)},0};Entity[4] x=seed;aosoa_components(4) Entity[5] y=x;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;Entity[4] y=x;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;aosoa_components(8) Entity[4] y=x;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} struct Other alias Other {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;Other[5] y=x;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} struct Other alias Other {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;aosoa_components(8) Other[5] y=x;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){Entity seed={{vec3(0)},0};Entity* x=&seed;aosoa_components(4) Entity[5] y=x;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){Entity seed={{vec3(0)},0};Entity[4] x=seed;aosoa_components(4) Entity[5] y=x;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;Entity[4] y=x;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;aosoa_components(8) Entity[4] y=x;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; struct Other alias Other {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;Other[5] y=x;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; struct Other alias Other {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;aosoa_components(8) Other[5] y=x;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){Entity seed={{vec3(0)},0};Entity* x=&seed;aosoa_components(4) Entity[5] y=x;return 0;}", FALSE);
 }
 
 static void aosoa_recursive_assignments(void) {
   const char* source =
-    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos; dvec2 uv; i32 code;}\n"
-    "struct Transform alias Transform {Motion local; struct Motion previous; bool dirty;}\n"
-    "struct Entity alias Entity {Transform transform; ivec4 ids; u32 flags;}\n"
+    TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos; dvec2 uv; i32 code;};\n"
+    "struct Transform alias Transform {Motion local; struct Motion previous; bool dirty;};\n"
+    "struct Entity alias Entity {Transform transform; ivec4 ids; u32 flags;};\n"
     "const Entity[5] SEEDS={\n"
     "  {{{vec3(1,2,3),dvec2(4,5),6},{vec3(7,8,9),dvec2(10,11),12},true},ivec4(13,14,15,16),17},\n"
     "  {{{vec3(2,3,4),dvec2(5,6),7},{vec3(8,9,10),dvec2(11,12),13},false},ivec4(14,15,16,17),18},\n"
@@ -2560,19 +2560,19 @@ static void aosoa_recursive_assignments(void) {
   while(verified && (verified->kind!=AST_CONST_DECL || strcmp(verified->var_decl.name,"OK")!=0)) verified=verified->storage_next;
   assert(verified && verified->var_decl.value->comptime.bits==1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){Entity seed={{vec3(0)},0};Entity[4] x=seed;aosoa_components(4) Entity[5] y;y=x;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;Entity seed={{vec3(0)},0};Entity[4] y=seed;y=x;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;aosoa_components(8) Entity[4] y;y=x;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} struct Other alias Other {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;Other seed={{vec3(0)},0};Other[5] y=seed;y=x;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} struct Other alias Other {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;aosoa_components(8) Other[5] y;y=x;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){Entity seed={{vec3(0)},0};Entity* x=&seed;aosoa_components(4) Entity[5] y;y=x;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;Entity seed={{vec3(0)},0};Entity* y=&seed;y=x;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;} struct Entity alias Entity {Motion motion;u32 flags;} i64 main(){aosoa_components(4) Entity[5] x;const Entity[5] y={{{vec3(0)},0},{{vec3(0)},0},{{vec3(0)},0},{{vec3(0)},0},{{vec3(0)},0}};y=x;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){Entity seed={{vec3(0)},0};Entity[4] x=seed;aosoa_components(4) Entity[5] y;y=x;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;Entity seed={{vec3(0)},0};Entity[4] y=seed;y=x;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;aosoa_components(8) Entity[4] y;y=x;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; struct Other alias Other {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;Other seed={{vec3(0)},0};Other[5] y=seed;y=x;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; struct Other alias Other {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;aosoa_components(8) Other[5] y;y=x;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){Entity seed={{vec3(0)},0};Entity* x=&seed;aosoa_components(4) Entity[5] y;y=x;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;Entity seed={{vec3(0)},0};Entity* y=&seed;y=x;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion {vec3 pos;}; struct Entity alias Entity {Motion motion;u32 flags;}; i64 main(){aosoa_components(4) Entity[5] x;const Entity[5] y={{{vec3(0)},0},{{vec3(0)},0},{{vec3(0)},0},{{vec3(0)},0},{{vec3(0)},0}};y=x;return 0;}", FALSE);
 }
 
 static void native_views(void) {
   check_program("i64 main(){i32[4] a=0;view i32[] v={a,4};view i32[] c=v;c[1]+=2;v=c;return v[1];}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;i32 n;} i64 main(){P p={vec3(0),1};P[4] a=p;view P[] v={a,4};view struct P[] c=v;c[2].pos.y+=1.0;P q=c[2];v[0]=q;return v[0].n;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 pos;i32 n;}; i64 main(){P p={vec3(0),1};P[4] a=p;view P[] v={a,4};view struct P[] c=v;c[2].pos.y+=1.0;P q=c[2];v[0]=q;return v[0].n;}", TRUE);
   check_program("i64 main(){view i32[] v;return (i64)v.length;}", TRUE);
   check_program("i64 main(){view i32[] v;v[0.5]=1;return 0;}", FALSE);
   check_program("i64 main(){f32[4] a=0.0;view i32[] v={a,4};return 0;}", FALSE);
@@ -2592,7 +2592,7 @@ static u64 view_test_layout(void* context, struct StructDef* structs, struct Ast
 
 static void view_layout_queries(void) {
   check_program("i64 main(){view i32[] v;usize n=4;usize a=layout_size(v,n);usize b=layout_alignment(v);return (i64)(a+b);}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 pos;u32 n;} i64 main(){view P[] v;return (i64)layout_size(v,4);}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 pos;u32 n;}; i64 main(){view P[] v;return (i64)layout_size(v,4);}", TRUE);
   check_program("i64 main(){view i32[] v;return (i64)layout_size(v,0);}", TRUE);
   check_program("i64 main(){view i32[] v;return (i64)layout_size(v,-1);}", FALSE);
   check_program("i64 main(){view i32[] v;i32 n=4;return (i64)layout_size(v,n);}", FALSE);
@@ -2642,7 +2642,7 @@ static u64 soa_view_test_layout(void* context, struct StructDef* structs, struct
   }
 }
 static void native_soa_view(void) {
-  const char* head = "struct P alias P{u8 tag; f64 weight; i32 value;} ";
+  const char* head = "struct P alias P{u8 tag; f64 weight; i32 value;}; ";
   const char* positive[] = {
     "i64 main(){view soa P[] v;align(16) u8[128] a=0; if(!layout_bind(&v,a,size(a),5)) return 1;v.value[4]+=2;v.weight[1]=2.0;v.tag[0]=7; i32* p=&v.value[4];v.length=2; view soa P[] copy=v;copy=v;return (i64)*p;}",
     "i64 main(){view soa struct P[] v;void* p=null;bool ok=layout_bind(&v,p,0,0);usize n=layout_size(v,9);return (i64)(n+layout_alignment(v));}",
@@ -2668,8 +2668,8 @@ static void native_soa_view(void) {
   for (size_t i=0;i<sizeof(negative)/sizeof(*negative);i++) {
     snprintf(source,sizeof(source),"%s%s",head,negative[i]);check_program(source,FALSE);
   }
-  check_program(TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct P alias P{vec3 pos;bool active; i32 length; i32 blocks;} i64 main(){view soa P[] v;v.pos[2]+=vec3(1);v.pos[0].y+=2.0;v.pos[1].xy=vec2(1);bool* p=&v.active[0];v.length[2]=4;v.blocks[0]=3;v.length=3;return v.length[2];}",TRUE);
-  check_program("struct soa alias soa{i32 x;} i64 main(){view soa[] v;return 0;}",TRUE);
+  check_program(TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct P alias P{vec3 pos;bool active; i32 length; i32 blocks;}; i64 main(){view soa P[] v;v.pos[2]+=vec3(1);v.pos[0].y+=2.0;v.pos[1].xy=vec2(1);bool* p=&v.active[0];v.length[2]=4;v.blocks[0]=3;v.length=3;return v.length[2];}",TRUE);
+  check_program("struct soa alias soa{i32 x;}; i64 main(){view soa[] v;return 0;}",TRUE);
   snprintf(source,sizeof(source),"%si64 main(){view soa P[] v;const A=layout_size(v,3);const B=layout_alignment(v);const C=layout_size(v,(usize)-1);const D=layout_size(v,0);i32[A+B] a=0;return (i64)(C+D);}",head);
   struct Parser parser;parser_init(&parser,source);
   struct CompilerArena storage={0};struct Ast* program=parse_program(&parser);
@@ -2686,7 +2686,7 @@ static void native_soa_view(void) {
 }
 
 static void soa_view_records(void) {
-  const char* head = TEST_ALIAS_VEC3 "struct P alias P{u8 tag; vec3 pos; f64 weight; i32 length; i32 blocks; bool active;} ";
+  const char* head = TEST_ALIAS_VEC3 "struct P alias P{u8 tag; vec3 pos; f64 weight; i32 length; i32 blocks; bool active;}; ";
   const char* positive[] = {
     "i64 main(){view soa P[] v; P p={1,vec3(1),2.0,3,4,true}; v[0]=p; P copy=v[0]; v[1]=v[0]; v[1]=v[1]; return copy.length;}",
     "P pass(P x){return x;} P read(){view soa P[] v;return v[0];} i64 main(){view soa P[] v;v[0]=pass(v[1]);P p=read();return p.blocks;}",
@@ -2696,7 +2696,7 @@ static void soa_view_records(void) {
   };
   const char* negative[] = {
     "i64 main(){view soa P[] v;P* p=&v[0];return 0;}",
-    "struct Q alias Q{u8 tag;vec3 pos;f64 weight;i32 length;i32 blocks;bool active;} i64 main(){view soa P[] v;Q q={0,vec3(0),0.0,0,0,false};v[0]=q;return 0;}",
+    "struct Q alias Q{u8 tag;vec3 pos;f64 weight;i32 length;i32 blocks;bool active;}; i64 main(){view soa P[] v;Q q={0,vec3(0),0.0,0,0,false};v[0]=q;return 0;}",
     "i64 main(){view soa P[] v;P p={0,vec3(0),0.0,0,0,false};v[0]+=p;return 0;}",
     "i64 main(){view soa P[] v;return v[0].missing;}",
     "i64 main(){view soa P[] v;return v[1.5].length;}",
@@ -2710,11 +2710,11 @@ static void soa_view_records(void) {
   for (size_t i=0;i<sizeof(negative)/sizeof(*negative);i++) {
     snprintf(source,sizeof(source),"%s%s",head,negative[i]);check_program(source,FALSE);
   }
-  check_program("struct P alias P{i32 x;void change(){x=1;}} i64 main(){view soa P[] v;v[0].change();return 0;}",FALSE);
+  check_program("struct P alias P{i32 x;void change(){x=1;}}; i64 main(){view soa P[] v;v[0].change();return 0;}",FALSE);
 }
 
 static void native_aosoa_view(void) {
-  const char* head = "struct P alias P{u8 tag; f64 weight; i32 value;} ";
+  const char* head = "struct P alias P{u8 tag; f64 weight; i32 value;}; ";
   const char* positive[] = {
     "i64 main(){view aosoa(4) P[] v;align(16) u8[128] a=0;if(!layout_bind(&v,a,size(a),5))return 1;v.value[4]+=2;v[1].weight=2.0;v.tag[0]=7;P p=v[4];v[0]=p;v[0]=v[0];i32* q=&v[4].value;v.length=2;view aosoa(4) P[] copy=v;copy=v;return (i64)*q;}",
     "i64 main(){view aosoa(1) struct P[] v;void* p=null;bool ok=layout_bind(&v,p,0,0);return (i64)(layout_size(v,9)+layout_alignment(v));}",
@@ -2738,8 +2738,8 @@ static void native_aosoa_view(void) {
   for (size_t i=0;i<sizeof(negative)/sizeof(*negative);i++) {
     snprintf(source,sizeof(source),"%s%s",head,negative[i]);check_program(source,FALSE);
   }
-  check_program(TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct P alias P{vec3 pos;bool active;i32 length;i32 blocks;} i64 main(){view aosoa(8) P[] v;v.pos[2]+=vec3(1);v[0].pos.y+=2.0;v[1].pos.xy=vec2(1);bool* p=&v.active[0];v.length[2]=4;v[0].blocks=3;v.length=3;return v.length[2];}",TRUE);
-  check_program("struct aosoa alias aosoa{i32 x;} i64 main(){view aosoa[] v;return 0;}",TRUE);
+  check_program(TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct P alias P{vec3 pos;bool active;i32 length;i32 blocks;}; i64 main(){view aosoa(8) P[] v;v.pos[2]+=vec3(1);v[0].pos.y+=2.0;v[1].pos.xy=vec2(1);bool* p=&v.active[0];v.length[2]=4;v[0].blocks=3;v.length=3;return v.length[2];}",TRUE);
+  check_program("struct aosoa alias aosoa{i32 x;}; i64 main(){view aosoa[] v;return 0;}",TRUE);
   snprintf(source,sizeof(source),"%si64 main(){view aosoa(4) P[] v;const A=layout_size(v,5);const B=layout_alignment(v);const C=layout_size(v,(usize)-1);const D=layout_size(v,0);const E=layout_size(v,4);i32[A+B] a=0;return (i64)(C+D+E);}",head);
   struct Parser parser;parser_init(&parser,source);
   struct CompilerArena storage={0};struct Ast* program=parse_program(&parser);
@@ -2755,7 +2755,7 @@ static void native_aosoa_view(void) {
 }
 
 static void aosoa_view_blocks(void) {
-  const char* head = TEST_ALIAS_VEC3 "struct P alias P{u8 tag;vec3 position;f32 x;bool active;i32 blocks;} ";
+  const char* head = TEST_ALIAS_VEC3 "struct P alias P{u8 tag;vec3 position;f32 x;bool active;i32 blocks;}; ";
   const char* positive[] = {
     "void bump(f32[4] x){x[1]+=1.0;} i64 main(){view aosoa(4) P[] v;v.blocks[1].x[0]=2.0;bump(v.blocks[1].x);simd f32[4] p=vector_load_unaligned(v.blocks[1].x,4);vector_store_unaligned(v.blocks[1].x,p+1.0);v.blocks[0].position[1].y+=2.0;v.blocks[1].active[3]=true;bool* q=&v.blocks[1].active[3];return (i64)v.blocks[1].x[0];}",
     "i64 main(){view aosoa(4) P[] v;aosoa(4) P[5] fixed;v.blocks[1]=fixed.blocks[0];fixed.blocks[1]=v.blocks[0];v.blocks[0]=v.blocks[1];v[0].blocks=2;v[0].blocks+=3;v.blocks[1].blocks[3]=4;return v[0].blocks;}",
@@ -2794,7 +2794,7 @@ static u64 component_view_test_layout(void* context, struct StructDef* structs, 
   return query->kind == AST_ALIGNMENT ? 8 : 96;
 }
 static void component_view_storage(void) {
-  const char* head = TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct P alias P{vec3 pos;f64 mass;u8 tag;} ";
+  const char* head = TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct P alias P{vec3 pos;f64 mass;u8 tag;}; ";
   const char* positive[] = {
     "void bump(f32[4] a){a[0]+=1.0;} i64 main(){view aosoa_components(4) P[] v;align(16) u8[256] raw=0;if(!layout_bind(&v,raw,size(raw),5))return 1;v.blocks[1].pos.x[0]=2.0;bump(v.blocks[1].pos.x);simd f32[4] p=vector_load_unaligned(v.blocks[1].pos.x,4);vector_store_unaligned(v.blocks[1].pos.y,p);v.blocks[0].mass[3]=2.0;v.blocks[0].tag[2]=7;f32* x=&v.blocks[0].pos.z[1];return (i64)*x;}",
     "i64 main(){view aosoa_components(4) P[] v;aosoa_components(4) P[5] fixed;v.blocks[1]=fixed.blocks[0];fixed.blocks[1]=v.blocks[0];view aosoa_components(4) P[] w=v;w=v;return (i64)size(w.blocks[0]);}",
@@ -2816,8 +2816,8 @@ static void component_view_storage(void) {
   char source[4096];
   for(size_t i=0;i<sizeof(positive)/sizeof(*positive);i++){snprintf(source,sizeof(source),"%s%s",head,positive[i]);check_program(source,TRUE);}
   for(size_t i=0;i<sizeof(negative)/sizeof(*negative);i++){snprintf(source,sizeof(source),"%s%s",head,negative[i]);check_program(source,FALSE);}
-  check_program("struct aosoa_components alias aosoa_components{i32 x;} i64 main(){view aosoa_components[] v;return 0;}",TRUE);
-  check_program(TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 "struct Q alias Q{ivec4 i;dvec2 d;bool active;} i64 main(){view aosoa_components(8) Q[] v;v.blocks[0].i.w[2]=3;v.blocks[0].d.y[3]=2.0;v.blocks[0].active[0]=true;return 0;}",TRUE);
+  check_program("struct aosoa_components alias aosoa_components{i32 x;}; i64 main(){view aosoa_components[] v;return 0;}",TRUE);
+  check_program(TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 "struct Q alias Q{ivec4 i;dvec2 d;bool active;}; i64 main(){view aosoa_components(8) Q[] v;v.blocks[0].i.w[2]=3;v.blocks[0].d.y[3]=2.0;v.blocks[0].active[0]=true;return 0;}",TRUE);
   snprintf(source,sizeof(source),"%si64 main(){view aosoa_components(4) P[] v;const A=layout_size(v,5);const B=layout_alignment(v);const C=layout_size(v,(usize)-1);const D=layout_size(v,0);const E=layout_size(v,4);return (i64)(A+B+C+D+E);}",head);
   struct Parser parser;parser_init(&parser,source);
   struct CompilerArena storage={0};struct Ast* program=parse_program(&parser);
@@ -2832,7 +2832,7 @@ static void component_view_storage(void) {
 }
 
 static void component_view_logical(void) {
-  const char* head = TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct P alias P{u8 tag;dvec2 d;vec3 pos;ivec4 v;bool active;f64 mass;} ";
+  const char* head = TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct P alias P{u8 tag;dvec2 d;vec3 pos;ivec4 v;bool active;f64 mass;}; ";
   const char* positive[] = {
     "i64 main(){view aosoa_components(4) P[] p;p.pos.x[4]=2.0;p.pos.y[4]+=1.0;p.d.y[5]*=2.0;p.v.w[5]+=3;p.active[5]=true;p.mass[5]=4.0;p.tag[5]=7;f32* a=&p.pos.z[5];return (i64)*a;}",
     "i32 next(){return 4;} i64 main(){view aosoa_components(64) P[] p;p.pos.z[next()]+=2.0;view aosoa_components(64) P[] q=p;q.length=4;return (i64)q.pos.x[3];}",
@@ -2857,7 +2857,7 @@ static void component_view_logical(void) {
 }
 
 static void component_view_vectors(void) {
-  const char* head = TEST_ALIAS_DVEC2 TEST_ALIAS_DVEC3 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct P alias P{u8 tag;vec3 pos;dvec2 d;ivec4 ids;f32 mass;} ";
+  const char* head = TEST_ALIAS_DVEC2 TEST_ALIAS_DVEC3 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct P alias P{u8 tag;vec3 pos;dvec2 d;ivec4 ids;f32 mass;}; ";
   const char* positive[] = {
     "i64 main(){view aosoa_components(4) P[] p;vec3 v=p.pos[4];p.pos[4]=v;p.pos[4]+=vec3(1,2,3);p.pos[4]*=2.0;return (i64)p.pos[4].x;}",
     "i64 main(){view aosoa_components(8) P[] p;p.pos[0].xy=p.pos[1].yx;p.pos[0].xz+=vec2(2);p.pos[0].g+=1.0;f32* y=&p.pos[0].y;return (i64)*y;}",
@@ -2883,7 +2883,7 @@ static void component_view_vectors(void) {
 }
 
 static void component_view_records(void) {
-  const char* head = TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct P alias P{u8 tag;vec3 pos;dvec2 d;ivec4 ids;bool active;i32 length;vec2 blocks;f32 mass;} ";
+  const char* head = TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct P alias P{u8 tag;vec3 pos;dvec2 d;ivec4 ids;bool active;i32 length;vec2 blocks;f32 mass;}; ";
   const char* positive[] = {
     "i64 main(){view aosoa_components(4) P[] p;P a=p[4];p[0]=a;p[1]=p[0];p[1]=p[1];return a.length;}",
     "P update(P a){a.pos+=vec3(1);return a;} P get(){view aosoa_components(8) P[] p;return p[0];} i64 main(){view aosoa_components(8) P[] p;p[0]=update(p[1]);P a=get();return a.ids.w;}",
@@ -2894,7 +2894,7 @@ static void component_view_records(void) {
   const char* negative[] = {
     "i64 main(){view aosoa_components(4) P[] p;P* q=&p[0];return 0;}",
     "i64 main(){view aosoa_components(4) P[] p;vec3* q=&p[0].pos;return 0;}",
-    "struct Q alias Q{u8 tag;vec3 pos;dvec2 d;ivec4 ids;bool active;i32 length;vec2 blocks;f32 mass;} i64 main(){view aosoa_components(4) P[] p;Q q={1,vec3(1),dvec2(2),ivec4(3),true,4,vec2(5),6.0};p[0]=q;return 0;}",
+    "struct Q alias Q{u8 tag;vec3 pos;dvec2 d;ivec4 ids;bool active;i32 length;vec2 blocks;f32 mass;}; i64 main(){view aosoa_components(4) P[] p;Q q={1,vec3(1),dvec2(2),ivec4(3),true,4,vec2(5),6.0};p[0]=q;return 0;}",
     "i64 main(){view aosoa_components(4) P[] p;P a=p[0];p[0]+=a;return 0;}",
     "i64 main(){view aosoa_components(4) P[] p;return p[0].missing;}",
     "i64 main(){view aosoa_components(4) P[] p;return p[0.5].length;}",
@@ -2903,7 +2903,7 @@ static void component_view_records(void) {
   char source[4096];
   for(size_t i=0;i<sizeof(positive)/sizeof(*positive);i++){snprintf(source,sizeof(source),"%s%s",head,positive[i]);check_program(source,TRUE);}
   for(size_t i=0;i<sizeof(negative)/sizeof(*negative);i++){snprintf(source,sizeof(source),"%s%s",head,negative[i]);check_program(source,FALSE);}
-  check_program("struct Q alias Q{i32 x;void change(){x=1;}} i64 main(){view aosoa_components(4) Q[] p;p[0].change();return 0;}",FALSE);
+  check_program("struct Q alias Q{i32 x;void change(){x=1;}}; i64 main(){view aosoa_components(4) Q[] p;p[0].change();return 0;}",FALSE);
 }
 
 static u64 recursive_component_view_layout(void* context, struct StructDef* structs, struct Ast* query) {
@@ -2921,7 +2921,7 @@ static u64 recursive_component_view_layout(void* context, struct StructDef* stru
   return query->kind == AST_ALIGNMENT ? 8 : 128;
 }
 static void recursive_component_view(void) {
-  const char* head=TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC2 TEST_ALIAS_VEC3 "struct T alias T{vec3 pos;f64 mass;} struct E alias E{T t;u32 tag;ivec2 ids;} ";
+  const char* head=TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC2 TEST_ALIAS_VEC3 "struct T alias T{vec3 pos;f64 mass;}; struct E alias E{T t;u32 tag;ivec2 ids;}; ";
   const char* positive[]={
     "i64 main(){view aosoa_components(4) E[] v;v[0]=v[1];return 0;}",
     "i64 main(){view aosoa_components(4) E[] v;E e=v[0];return 0;}",
@@ -2943,7 +2943,7 @@ static void recursive_component_view(void) {
   char source[4096];
   for(size_t i=0;i<sizeof(positive)/sizeof(*positive);i++){snprintf(source,sizeof(source),"%s%s",head,positive[i]);check_program(source,TRUE);}
   for(size_t i=0;i<sizeof(negative)/sizeof(*negative);i++){snprintf(source,sizeof(source),"%s%s",head,negative[i]);check_program(source,FALSE);}
-  check_program(TEST_ALIAS_DVEC2 TEST_ALIAS_VEC3 "struct T alias T{vec3 pos;} struct M alias M{struct T t;bool active;} struct E alias E{M m;dvec2 uv;} i64 main(){view aosoa_components(8) E[] v;v.blocks[0].m.t.pos.x[7]=3.0;v.blocks[0].m.active[0]=true;v.blocks[0].uv.y[0]=1.0;return 0;}",TRUE);
+  check_program(TEST_ALIAS_DVEC2 TEST_ALIAS_VEC3 "struct T alias T{vec3 pos;}; struct M alias M{struct T t;bool active;}; struct E alias E{M m;dvec2 uv;}; i64 main(){view aosoa_components(8) E[] v;v.blocks[0].m.t.pos.x[7]=3.0;v.blocks[0].m.active[0]=true;v.blocks[0].uv.y[0]=1.0;return 0;}",TRUE);
   snprintf(source,sizeof(source),"%si64 main(){view aosoa_components(4) E[] v;const A=layout_size(v,5);const B=layout_alignment(v);const C=layout_size(v,(usize)-1);const D=layout_size(v,0);const E_SIZE=layout_size(v,4);return (i64)(A+B+C+D+E_SIZE);}",head);
   struct Parser parser;parser_init(&parser,source);
   struct CompilerArena storage={0};struct Ast* program=parse_program(&parser);
@@ -2958,7 +2958,7 @@ static void recursive_component_view(void) {
 }
 
 static void recursive_component_view_logical(void) {
-  const char* head=TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct T alias T{vec3 pos;f64 mass;} struct M alias M{T t;dvec2 uv;bool active;} struct E alias E{M m;u32 tag;ivec4 ids;} ";
+  const char* head=TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct T alias T{vec3 pos;f64 mass;}; struct M alias M{T t;dvec2 uv;bool active;}; struct E alias E{M m;u32 tag;ivec4 ids;}; ";
   const char* positive[]={
     "i64 main(){view aosoa_components(4) E[] v;E e=v[0];return 0;}",
     "i64 main(){view aosoa_components(4) E[] v;M m=v.m[0];return 0;}",
@@ -2983,7 +2983,7 @@ static void recursive_component_view_logical(void) {
 }
 
 static void recursive_component_view_vectors(void) {
-  const char* head=TEST_ALIAS_DVEC2 TEST_ALIAS_DVEC3 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct T alias T{vec3 pos;f64 mass;} struct M alias M{T t;dvec2 uv;bool active;} struct E alias E{M m;u32 tag;ivec4 ids;} ";
+  const char* head=TEST_ALIAS_DVEC2 TEST_ALIAS_DVEC3 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct T alias T{vec3 pos;f64 mass;}; struct M alias M{T t;dvec2 uv;bool active;}; struct E alias E{M m;u32 tag;ivec4 ids;}; ";
   const char* positive[]={
     "i64 main(){view aosoa_components(4) E[] v;E e=v[0];return 0;}",
     "i64 main(){view aosoa_components(4) E[] v;T t=v.m.t[0];return 0;}",
@@ -3007,11 +3007,11 @@ static void recursive_component_view_vectors(void) {
   char source[4096];
   for(size_t i=0;i<sizeof(positive)/sizeof(*positive);i++){snprintf(source,sizeof(source),"%s%s",head,positive[i]);check_program(source,TRUE);}
   for(size_t i=0;i<sizeof(negative)/sizeof(*negative);i++){snprintf(source,sizeof(source),"%s%s",head,negative[i]);check_program(source,FALSE);}
-  check_program(TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct Pair alias Pair{f32 x,y;} struct E alias E{Pair pair;vec3 pos;} i64 main(){view aosoa_components(4) E[] v;vec2 p=v.pair[0];return 0;}",FALSE);
+  check_program(TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct Pair alias Pair{f32 x,y;}; struct E alias E{Pair pair;vec3 pos;}; i64 main(){view aosoa_components(4) E[] v;vec2 p=v.pair[0];return 0;}",FALSE);
 }
 
 static void recursive_component_view_records(void) {
-  const char* head=TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct T alias T{vec3 pos;f64 mass;} struct M alias M{T t;dvec2 uv;bool active;} struct E alias E{M m;u32 tag;ivec4 ids;} ";
+  const char* head=TEST_ALIAS_DVEC2 TEST_ALIAS_IVEC4 TEST_ALIAS_VEC3 "struct T alias T{vec3 pos;f64 mass;}; struct M alias M{T t;dvec2 uv;bool active;}; struct E alias E{M m;u32 tag;ivec4 ids;}; ";
   const char* positive[]={
     "E update(E e){e.m.t.pos+=vec3(1);return e;} i64 main(){view aosoa_components(4) E[] v;E e=v[4];v[0]=update(e);v[4]=v[4];v[0].m.t.pos.xy=v[4].m.t.pos.yx;v[0].m.t.mass+=2.0;return (i64)v[0].tag;}",
     "T update(T t){t.pos*=2.0;return t;} i64 main(){view aosoa_components(8) E[] v;T t=v[4].m.t;v.m.t[5]=update(t);v[0].m.t=v.m.t[5];M m=v.m[0];v[1].m=m;return (i64)v[1].m.t.pos.z;}",
@@ -3034,28 +3034,28 @@ static void recursive_component_view_records(void) {
   char source[4096];
   for(size_t i=0;i<sizeof(positive)/sizeof(*positive);i++){snprintf(source,sizeof(source),"%s%s",head,positive[i]);check_program(source,TRUE);}
   for(size_t i=0;i<sizeof(negative)/sizeof(*negative);i++){snprintf(source,sizeof(source),"%s%s",head,negative[i]);check_program(source,FALSE);}
-  check_program(TEST_ALIAS_VEC3 "struct T alias T{vec3 pos;void change(){pos=vec3(1);}} struct E alias E{T t;} i64 main(){view aosoa_components(4) E[] v;v[0].t.change();return 0;}",FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct T alias T{vec3 pos;} struct E alias E{T blocks;i32 length;} i64 main(){view aosoa_components(4) E[] v;T t=v[0].blocks;v[1].blocks=t;v[0].blocks.pos.y+=1.0;v[0].length+=1;return (i64)v.blocks[0].blocks.pos.y[0];}",TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct T alias T{vec3 pos;void change(){pos=vec3(1);}}; struct E alias E{T t;}; i64 main(){view aosoa_components(4) E[] v;v[0].t.change();return 0;}",FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct T alias T{vec3 pos;}; struct E alias E{T blocks;i32 length;}; i64 main(){view aosoa_components(4) E[] v;T t=v[0].blocks;v[1].blocks=t;v[0].blocks.pos.y+=1.0;v[0].length+=1;return (i64)v.blocks[0].blocks.pos.y[0];}",TRUE);
 }
 
 static void view_parameters(void) {
   check_program("void put(view i32[] v){v[0]=42;v.length=1;} i64 main(){i32[4] a=0;view i32[] v={a,4};put(v);return a[0];}", TRUE);
   check_program("void f(view i32[] v); void f(view i32[] x){x[0]+=1;} i64 main(){view i32[] v;f(v);return 0;}", TRUE);
   check_program("void f(view i32[] v,view i32[] w){v[0]=w[1];} void g(view i32[] v){f(v,v);} i64 main(){view i32[] v;g(v);return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;} void f(view struct P[] v){v[0].p+=vec3(1);} i64 main(){view P[] v;f(v);return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;} void f(view soa P[] v){v[0].p+=vec3(1);v.n[0]+=1;v.length=1;} i64 main(){view soa P[] v;f(v);return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;} void f(view aosoa(4) P[] v){v[0].p+=vec3(1);v.blocks[0].n[0]+=1;} i64 main(){view aosoa(4) P[] v;f(v);return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct T alias T{vec3 p;} struct E alias E{T t;i32 n;} void f(view aosoa_components(4) E[] v){v[0].t.p+=vec3(1);v.blocks[0].t.p.x[0]+=1.0;view aosoa_components(4) E[] w=v;w[1]=v[0];} i64 main(){view aosoa_components(4) E[] v;f(v);return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;}; void f(view struct P[] v){v[0].p+=vec3(1);} i64 main(){view P[] v;f(v);return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;}; void f(view soa P[] v){v[0].p+=vec3(1);v.n[0]+=1;v.length=1;} i64 main(){view soa P[] v;f(v);return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;}; void f(view aosoa(4) P[] v){v[0].p+=vec3(1);v.blocks[0].n[0]+=1;} i64 main(){view aosoa(4) P[] v;f(v);return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct T alias T{vec3 p;}; struct E alias E{T t;i32 n;}; void f(view aosoa_components(4) E[] v){v[0].t.p+=vec3(1);v.blocks[0].t.p.x[0]+=1.0;view aosoa_components(4) E[] w=v;w[1]=v[0];} i64 main(){view aosoa_components(4) E[] v;f(v);return 0;}", TRUE);
   check_program("bool f(view i32[] v,i32[4] a){return layout_bind(&v,a,size(a),4);} i64 main(){view i32[] v;i32[4] a=0;if(!f(v,a))return 1;return 0;}", TRUE);
   check_program("usize f(view i32[] v){return layout_size(v,5)+layout_alignment(v);} i64 main(){view i32[] v;return (i64)f(v);}", TRUE);
-  check_program("struct view alias view{i32 n;} i32 f(view v){return v.n;} i64 main(){view v={1};return f(v);}", TRUE);
-  check_program("struct view alias view{i32 n;} i32 f(view soa){return soa.n;} i64 main(){view v={1};return f(v);}", TRUE);
+  check_program("struct view alias view{i32 n;}; i32 f(view v){return v.n;} i64 main(){view v={1};return f(v);}", TRUE);
+  check_program("struct view alias view{i32 n;}; i32 f(view soa){return soa.n;} i64 main(){view v={1};return f(v);}", TRUE);
   check_program("void f(view i32[] v){} i64 main(){view u32[] v;f(v);return 0;}", FALSE);
   check_program("void f(view i32[] v){} i64 main(){i32[4] a=0;f(a);return 0;}", FALSE);
-  check_program("struct P alias P{i32 n;} void f(view soa P[] v){} i64 main(){view P[] v;f(v);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;} void f(view aosoa(4) P[] v){} i64 main(){view aosoa(8) P[] v;f(v);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;} void f(view aosoa(4) P[] v){} i64 main(){view aosoa_components(4) P[] v;f(v);return 0;}", FALSE);
-  check_program("struct P alias P{i32 n;} struct Q alias Q{i32 n;} void f(view soa P[] v){} i64 main(){view soa Q[] v;f(v);return 0;}", FALSE);
+  check_program("struct P alias P{i32 n;}; void f(view soa P[] v){} i64 main(){view P[] v;f(v);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;}; void f(view aosoa(4) P[] v){} i64 main(){view aosoa(8) P[] v;f(v);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;}; void f(view aosoa(4) P[] v){} i64 main(){view aosoa_components(4) P[] v;f(v);return 0;}", FALSE);
+  check_program("struct P alias P{i32 n;}; struct Q alias Q{i32 n;}; void f(view soa P[] v){} i64 main(){view soa Q[] v;f(v);return 0;}", FALSE);
   check_program("void f(view i32[] v); void f(view u32[] v){} i64 main(){return 0;}", FALSE);
   check_program("i32 f(view i32[] v){return 1;} const N=f(0);i64 main(){return N;}", FALSE);
 }
@@ -3065,19 +3065,19 @@ static void view_returns(void) {
   check_program("view i32[] make(i32[4] a){view i32[] v={a,4};return v;} i64 main(){i32[4] a=0;view i32[] v=make(a);v[1]=42;return a[1];}", TRUE);
   check_program("view i32[] f(view i32[] v); view i32[] f(view i32[] x){x.length=1;return x;} i64 main(){view i32[] v;v=f(v);return 0;}", TRUE);
   check_program("view i32[] f(view i32[] v){return v;} void g(view i32[] v){v[0]=1;} i64 main(){view i32[] v;g(f(f(v)));return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;} view struct P[] f(view P[] v){return v;} i64 main(){view P[] v=f(v);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;} view struct P[] f(view P[] v){return v;} i64 main(){view P[] v;view P[] w=f(v);return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;} view soa P[] f(view soa P[] v){return v;} i64 main(){view soa P[] v;v=f(v);v.p[0]+=vec3(1);return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;} view aosoa(4) P[] f(view aosoa(4) P[] v){return v;} i64 main(){view aosoa(4) P[] v;v=f(v);v.blocks[0].n[0]+=1;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct T alias T{vec3 p;} struct E alias E{T t;i32 n;} view aosoa_components(4) E[] f(void* p,usize bytes){view aosoa_components(4) E[] v;if(!layout_bind(&v,p,bytes,5))return v;return v;} i64 main(){align(32) u8[512] raw=0;view aosoa_components(4) E[] v=f((void*)&raw[0],size(raw));v[4].t.p+=vec3(1);return 0;}", TRUE);
-  check_program("struct view alias view{i32 n;} view f(view v){return v;} i64 main(){view v={1};view w=f(v);return w.n;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;}; view struct P[] f(view P[] v){return v;} i64 main(){view P[] v=f(v);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;}; view struct P[] f(view P[] v){return v;} i64 main(){view P[] v;view P[] w=f(v);return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;}; view soa P[] f(view soa P[] v){return v;} i64 main(){view soa P[] v;v=f(v);v.p[0]+=vec3(1);return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;}; view aosoa(4) P[] f(view aosoa(4) P[] v){return v;} i64 main(){view aosoa(4) P[] v;v=f(v);v.blocks[0].n[0]+=1;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct T alias T{vec3 p;}; struct E alias E{T t;i32 n;}; view aosoa_components(4) E[] f(void* p,usize bytes){view aosoa_components(4) E[] v;if(!layout_bind(&v,p,bytes,5))return v;return v;} i64 main(){align(32) u8[512] raw=0;view aosoa_components(4) E[] v=f((void*)&raw[0],size(raw));v[4].t.p+=vec3(1);return 0;}", TRUE);
+  check_program("struct view alias view{i32 n;}; view f(view v){return v;} i64 main(){view v={1};view w=f(v);return w.n;}", TRUE);
   check_program("view i32[] f(){view u32[] v;return v;} i64 main(){return 0;}", FALSE);
   check_program("view i32[] f(){return 1;} i64 main(){return 0;}", FALSE);
   check_program("view i32[] f(){view i32[] v;} i64 main(){return 0;}", FALSE);
   check_program("view i32[] f(){view i32[] v;return v;} i64 main(){view u32[] v=f();return 0;}", FALSE);
   check_program("view i32[] f(); view u32[] f(){view u32[] v;return v;} i64 main(){return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;} view aosoa(4) P[] f(){view aosoa(8) P[] v;return v;} i64 main(){return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;} view soa P[] f(){view P[] v;return v;} i64 main(){return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;}; view aosoa(4) P[] f(){view aosoa(8) P[] v;return v;} i64 main(){return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;}; view soa P[] f(){view P[] v;return v;} i64 main(){return 0;}", FALSE);
   check_program("view i32[] f(){view i32[] v;return v;} const V=f(); i64 main(){return 0;}", FALSE);
 }
 
@@ -3086,15 +3086,15 @@ static void view_pointer_parameters(void) {
   check_program("void trim(view i32[]* v){v->length=2;} void reset(view i32[]* v){view i32[] empty;*v=empty;} void bump(view i32[]* v){view i32[] local=*v;local[0]+=1;} i64 main(){i32[4] a=0;view i32[] v={a,4};trim(&v);bump(&v);reset(&v);return 0;}", TRUE);
   check_program("bool unbind(view i32[]* v); bool forward(view i32[]* v){return unbind(v);} bool unbind(view i32[]* v){return layout_bind(v,null,0,0);} i64 main(){view i32[] v;bool ok=forward(&v);return 0;}", TRUE);
   check_program("bool f(view i32[]* v){return layout_bind(v,null,0,0);} i64 main(){bool ok=f(null);return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;} bool bind(view P[]* v,P[5] a){return layout_bind(v,a,size(P[5]),5);} i64 main(){P initial={vec3(1),1};P[5] a=initial;view P[] v;if(!bind(&v,a))return 1;return v[4].n;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;} bool bind(view soa P[]* v,void* p,usize n){return layout_bind(v,p,n,5);} i64 main(){align(32) u8[512] a=0;view soa P[] v;if(!bind(&v,(void*)&a[0],size(a)))return 1;v[4].p+=vec3(1);return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;} bool bind(view aosoa(4) P[]* v,void* p,usize n){return layout_bind(v,p,n,5);} i64 main(){align(32) u8[512] a=0;view aosoa(4) P[] v;if(!bind(&v,(void*)&a[0],size(a)))return 1;v.blocks[1].n[0]+=1;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct T alias T{vec3 p;} struct E alias E{T t;i32 n;} bool bind(view aosoa_components(4) E[]* v,void* p,usize n){return layout_bind(v,p,n,5);} i64 main(){align(32) u8[512] a=0;view aosoa_components(4) E[] v;if(!bind(&v,(void*)&a[0],size(a)))return 1;v[4].t.p+=vec3(1);return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;}; bool bind(view P[]* v,P[5] a){return layout_bind(v,a,size(P[5]),5);} i64 main(){P initial={vec3(1),1};P[5] a=initial;view P[] v;if(!bind(&v,a))return 1;return v[4].n;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;}; bool bind(view soa P[]* v,void* p,usize n){return layout_bind(v,p,n,5);} i64 main(){align(32) u8[512] a=0;view soa P[] v;if(!bind(&v,(void*)&a[0],size(a)))return 1;v[4].p+=vec3(1);return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;}; bool bind(view aosoa(4) P[]* v,void* p,usize n){return layout_bind(v,p,n,5);} i64 main(){align(32) u8[512] a=0;view aosoa(4) P[] v;if(!bind(&v,(void*)&a[0],size(a)))return 1;v.blocks[1].n[0]+=1;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct T alias T{vec3 p;}; struct E alias E{T t;i32 n;}; bool bind(view aosoa_components(4) E[]* v,void* p,usize n){return layout_bind(v,p,n,5);} i64 main(){align(32) u8[512] a=0;view aosoa_components(4) E[] v;if(!bind(&v,(void*)&a[0],size(a)))return 1;v[4].t.p+=vec3(1);return 0;}", TRUE);
   check_program("void f(view i32[]* v){} i64 main(){view u32[] v;f(&v);return 0;}", FALSE);
   check_program("void f(view i32[]* v){} i64 main(){view i32[] v;f(v);return 0;}", FALSE);
   check_program("void f(view i32[]* v){} i64 main(){i32[4] a=0;f(a);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;} void f(view aosoa(4) P[]* v){} i64 main(){view aosoa(8) P[] v;f(&v);return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;} void f(view soa P[]* v){} i64 main(){view P[] v;f(&v);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;}; void f(view aosoa(4) P[]* v){} i64 main(){view aosoa(8) P[] v;f(&v);return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;}; void f(view soa P[]* v){} i64 main(){view P[] v;f(&v);return 0;}", FALSE);
   check_program("bool f(view i32[]* v,f32[4] a){return layout_bind(v,a,16,4);} i64 main(){return 0;}", FALSE);
   check_program("bool f(i32* v){return layout_bind(v,null,0,0);} i64 main(){return 0;}", FALSE);
   check_program("bool f(view i32[]* v){layout_bind(v,null,0,0);return true;} i64 main(){return 0;}", FALSE);
@@ -3103,10 +3103,10 @@ static void view_pointer_parameters(void) {
 
 static void view_layout_copy(void) {
   check_program("i64 main(){view i32[] a;view i32[] b;bool ok=layout_copy(a,b);return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;} bool f(view P[] a,view soa P[] s,view aosoa(4) P[] b,view aosoa_components(8) P[] c){return layout_copy(a,a)&&layout_copy(a,s)&&layout_copy(a,b)&&layout_copy(a,c)&&layout_copy(s,a)&&layout_copy(s,s)&&layout_copy(s,b)&&layout_copy(s,c)&&layout_copy(b,a)&&layout_copy(b,s)&&layout_copy(b,b)&&layout_copy(b,c)&&layout_copy(c,a)&&layout_copy(c,s)&&layout_copy(c,b)&&layout_copy(c,c);} i64 main(){return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct T alias T{vec3 p;} struct E alias E{T t;} bool f(view E[] a,view aosoa_components(4) E[] b){return layout_copy(b,a)&&layout_copy(a,b);} i64 main(){return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P{vec3 p;i32 n;}; bool f(view P[] a,view soa P[] s,view aosoa(4) P[] b,view aosoa_components(8) P[] c){return layout_copy(a,a)&&layout_copy(a,s)&&layout_copy(a,b)&&layout_copy(a,c)&&layout_copy(s,a)&&layout_copy(s,s)&&layout_copy(s,b)&&layout_copy(s,c)&&layout_copy(b,a)&&layout_copy(b,s)&&layout_copy(b,b)&&layout_copy(b,c)&&layout_copy(c,a)&&layout_copy(c,s)&&layout_copy(c,b)&&layout_copy(c,c);} i64 main(){return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct T alias T{vec3 p;}; struct E alias E{T t;}; bool f(view E[] a,view aosoa_components(4) E[] b){return layout_copy(b,a)&&layout_copy(a,b);} i64 main(){return 0;}", TRUE);
   check_program("i64 main(){view i32[] a;view u32[] b;bool ok=layout_copy(a,b);return 0;}", FALSE);
-  check_program("struct A alias A{i32 n;} struct B alias B{i32 n;} i64 main(){view A[] a;view soa B[] b;bool ok=layout_copy(a,b);return 0;}", FALSE);
+  check_program("struct A alias A{i32 n;}; struct B alias B{i32 n;}; i64 main(){view A[] a;view soa B[] b;bool ok=layout_copy(a,b);return 0;}", FALSE);
   check_program("i64 main(){i32[2] a=0;view i32[] b;bool ok=layout_copy(a,b);return 0;}", FALSE);
   check_program("i64 main(){view i32[] a;bool ok=layout_copy(a);return 0;}", FALSE);
   check_program("i64 main(){view i32[] a;layout_copy(a,a);return 0;}", FALSE);
@@ -3310,13 +3310,13 @@ static void compacted_vector_memory(void) {
 static void fundamental_updates(void) {
   struct Parser parser;
   parser_init(&parser,
-    TEST_ALIAS_VEC3 "struct Inner alias Inner { i32 flags; f32 mass; }\n"
+    TEST_ALIAS_VEC3 "struct Inner alias Inner { i32 flags; f32 mass; };\n"
     "struct Body alias Body {\n"
     "  Inner data;\n"
     "  i32 counter;\n"
     "  void tick() { counter++; counter += 2; }\n"
-    "}\n"
-    "struct Cursor alias Cursor { i32* current; }\n"
+    "};\n"
+    "struct Cursor alias Cursor { i32* current; };\n"
     "\n"
     "bool verify_updates() {\n"
     "  Body b = {{3, 8.0}, 5};\n"
@@ -3404,32 +3404,32 @@ static void fundamental_updates(void) {
   }
   assert(checked == 1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program("struct P alias P {i32 x;} i64 main(){const P p={1};p.x++;return 0;}", FALSE);
-  check_program("struct P alias P {bool x;} i64 main(){P p={false};p.x++;return 0;}", FALSE);
-  check_program("struct P alias P {f32 x;} i64 main(){P p={1.0};p.x%=2.0;return 0;}", FALSE);
-  check_program("struct P alias P {i32 x;} i64 main(){P p={1};p.x/=0;return 0;}", FALSE);
-  check_program("struct P alias P {i32 x;} i64 main(){P p={1};p.x<<=32;return 0;}", FALSE);
+  check_program("struct P alias P {i32 x;}; i64 main(){const P p={1};p.x++;return 0;}", FALSE);
+  check_program("struct P alias P {bool x;}; i64 main(){P p={false};p.x++;return 0;}", FALSE);
+  check_program("struct P alias P {f32 x;}; i64 main(){P p={1.0};p.x%=2.0;return 0;}", FALSE);
+  check_program("struct P alias P {i32 x;}; i64 main(){P p={1};p.x/=0;return 0;}", FALSE);
+  check_program("struct P alias P {i32 x;}; i64 main(){P p={1};p.x<<=32;return 0;}", FALSE);
   check_program("i64 main(){i32[2] a=0;a[2]++;return 0;}", FALSE);
   check_program("i64 main(){i32 x=0;i32* p=&x;*p+=true;return 0;}", FALSE);
-  check_program("struct P alias P {void* p;} i64 main(){P p={null};p.p++;return 0;}", FALSE);
+  check_program("struct P alias P {void* p;}; i64 main(){P p={null};p.p++;return 0;}", FALSE);
   check_program("i64 main(){i32 x=0;i32* p=&x;i32** q=&p;*q*=2;return 0;}", FALSE);
   check_program(TEST_ALIAS_VEC3 "i64 main(){vec3 v=vec3(1);v.xy++;return 0;}", FALSE);
-  check_program("struct M alias M {i32 x;} i64 main(){M m={1};m++;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 v;} i64 main(){aosoa_components(4) P[5] p;p.v[0][1]++;return 0;}", FALSE);
+  check_program("struct M alias M {i32 x;}; i64 main(){M m={1};m++;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 v;}; i64 main(){aosoa_components(4) P[5] p;p.v[0][1]++;return 0;}", FALSE);
 }
 
 static void fundamental_array_fields(void) {
   struct Parser parser;
   parser_init(&parser,
-    TEST_ALIAS_VEC3 "struct Sample alias Sample { i32 x; i32 y; }\n"
+    TEST_ALIAS_VEC3 "struct Sample alias Sample { i32 x; i32 y; };\n"
     "struct Chunk alias Chunk {\n"
     "  i32[4] blocks;\n"
     "  vec3[2] points;\n"
     "  Sample[2] samples;\n"
     "  i32 flag;\n"
     "  const ZERO = {0, { {0.0,0.0,0.0}, {0.0,0.0,0.0} }, {{0,0},{0,0}}, 0};\n"
-    "}\n"
-    "struct Outer alias Outer { Chunk data; }\n"
+    "};\n"
+    "struct Outer alias Outer { Chunk data; };\n"
     "Chunk make_chunk(i32 n) {\n"
     "  Chunk c = {{n, 2, 3, 4}, {vec3(1,2,3), vec3(4,5,6)}, {{7,8},{9,10}}, 11};\n"
     "  return c;\n"
@@ -3487,20 +3487,20 @@ static void fundamental_array_fields(void) {
   }
   assert(checked == 1);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program("struct S alias S { i32[2] x; } i64 main() { S s = {{1}}; return 0; }", FALSE);
-  check_program("struct S alias S { i32[2] x; } i64 main() { S s = {{1,2,3}}; return 0; }", FALSE);
-  check_program("struct S alias S { i32[2] x; } i64 main() { S s = {0}; s.x[2] = 1; return 0; }", FALSE);
-  check_program("struct S alias S { i32[2] x; } i64 main() { S s = {0}; i32[3] a = 0; s.x = a; return 0; }", FALSE);
-  check_program("struct S alias S { i32[2] x; } i64 main() { S s = {0}; f32[2] a = 0.0; s.x = a; return 0; }", FALSE);
-  check_program("struct S alias S { S[2] x; } i64 main() { return 0; }", FALSE);
-  check_program("struct S alias S { i64[9223372036854775807] x; } i64 main() { return 0; }", FALSE);
-  check_program("struct S alias S { i32[2] x; } i64 main() { S s = {0}; s.x += 1; return 0; }", FALSE);
-  check_program("struct S alias S { i32[2] x; } void f(i32[3] a) {} i64 main() { S s = {0}; f(s.x); return 0; }", FALSE);
+  check_program("struct S alias S { i32[2] x; }; i64 main() { S s = {{1}}; return 0; }", FALSE);
+  check_program("struct S alias S { i32[2] x; }; i64 main() { S s = {{1,2,3}}; return 0; }", FALSE);
+  check_program("struct S alias S { i32[2] x; }; i64 main() { S s = {0}; s.x[2] = 1; return 0; }", FALSE);
+  check_program("struct S alias S { i32[2] x; }; i64 main() { S s = {0}; i32[3] a = 0; s.x = a; return 0; }", FALSE);
+  check_program("struct S alias S { i32[2] x; }; i64 main() { S s = {0}; f32[2] a = 0.0; s.x = a; return 0; }", FALSE);
+  check_program("struct S alias S { S[2] x; }; i64 main() { return 0; }", FALSE);
+  check_program("struct S alias S { i64[9223372036854775807] x; }; i64 main() { return 0; }", FALSE);
+  check_program("struct S alias S { i32[2] x; }; i64 main() { S s = {0}; s.x += 1; return 0; }", FALSE);
+  check_program("struct S alias S { i32[2] x; }; void f(i32[3] a) {} i64 main() { S s = {0}; f(s.x); return 0; }", FALSE);
 }
 
 static void fundamental_pointer_arrays(void) {
-  check_program("struct Node alias Node { i32 value; Node*[2] links; } i64 main() { Node n = {3, null}; Node m = {4, null}; n.links[1] = &m; n.links[1]->value++; Node*[2] table = {&n, &m}; table[0]->links[1] = &n; return 0; }", TRUE);
-  check_program("struct S alias S { i32*[2] slots; } void set(i32** p, i32* v) { *p = v; } i64 main() { i32 n = 1; i32*[2] a = {&n, null}; i32*[2] b = a; S s = {b}; set(&s.slots[1], &n); s.slots[0][0]++; b = s.slots; return 0; }", TRUE);
+  check_program("struct Node alias Node { i32 value; Node*[2] links; }; i64 main() { Node n = {3, null}; Node m = {4, null}; n.links[1] = &m; n.links[1]->value++; Node*[2] table = {&n, &m}; table[0]->links[1] = &n; return 0; }", TRUE);
+  check_program("struct S alias S { i32*[2] slots; }; void set(i32** p, i32* v) { *p = v; } i64 main() { i32 n = 1; i32*[2] a = {&n, null}; i32*[2] b = a; S s = {b}; set(&s.slots[1], &n); s.slots[0][0]++; b = s.slots; return 0; }", TRUE);
   check_program("global i32 n = 1; global i32*[2] slots = {&n, null}; i64 main() { return 0; }", TRUE);
   check_program("i64 main() { void*[2] a = null; a[0] = null; return 0; }", TRUE);
   check_program("i64 main() { i32*[2] a = null; a[2] = null; return 0; }", FALSE);
@@ -3511,14 +3511,14 @@ static void fundamental_pointer_arrays(void) {
   check_program("i64 main() { i32*[2] a = null; i32* b = a; return 0; }", FALSE);
   check_program("i64 main() { i32*[2] a = null; i32[2] b = 0; b = a; return 0; }", FALSE);
   check_program(TEST_ALIAS_VEC2 "i64 main() { i32*[2] a = null; vec2 v = vector_load_unaligned(a, 2); return 0; }", FALSE);
-  check_program("struct A alias A { i32 x; } struct B alias B { i32 x; } i64 main() { A*[2] a = null; B*[2] b = a; return 0; }", FALSE);
+  check_program("struct A alias A { i32 x; }; struct B alias B { i32 x; }; i64 main() { A*[2] a = null; B*[2] b = a; return 0; }", FALSE);
 }
 
 static void fundamental_multidim_arrays(void) {
   struct Parser parser;
   parser_init(&parser,
-    TEST_ALIAS_VEC3 "struct Cell alias Cell { i32 value; }\n"
-    "struct Grid alias Grid { i32[2][3] values; vec3[2][2] points; Cell[2][2] cells; }\n"
+    TEST_ALIAS_VEC3 "struct Cell alias Cell { i32 value; };\n"
+    "struct Grid alias Grid { i32[2][3] values; vec3[2][2] points; Cell[2][2] cells; };\n"
     "void update(i32[3] row) { row[2] += 10; }\n"
     "bool verify_grid() {\n"
     "  i32[2][3] a = {{1,2,3},{4,5,6}};\n"
@@ -3586,8 +3586,8 @@ static void fundamental_multidim_arrays(void) {
 
 static void fundamental_array_pointers(void) {
   check_program(
-    "struct Cell alias Cell { i32 value; }\n"
-    "struct Grid alias Grid { i32[4] row; }\n"
+    "struct Cell alias Cell { i32 value; };\n"
+    "struct Grid alias Grid { i32[4] row; };\n"
     "void update(i32[4]* row) { (*row)[1] += 5; }\n"
     "i32[4]* advance(i32[4]* row) { return row + 1; }\n"
     "void clear(i32[4] row) { row = 0; }\n"
@@ -3668,10 +3668,10 @@ static void fundamental_type_aliases(void) {
     "alias Row OtherRow;\n"
     "alias i32* IntPtr;\n"
     "alias Row* RowPtr;\n"
-    "struct Item alias Item { ID id; Vec position; Row data; }\n"
+    "struct Item alias Item { ID id; Vec position; Row data; };\n"
     "alias Item Record;\n"
     "alias struct Item Tagged;\n"
-    "union Word { u32 u; f32 f; }\n"
+    "union Word { u32 u; f32 f; };\n"
     "alias union Word Bits;\n"
     "enum State : u8 { Idle, Active }\n"
     "alias State Status;\n"
@@ -3735,12 +3735,12 @@ static void fundamental_type_aliases(void) {
   check_program("alias i32 A; alias u32 B; void f(A x); void f(B x) {} i64 main(){return 0;}", FALSE);
   check_program("alias i32 A; i32 A(){return 0;} i64 main(){return 0;}", FALSE);
   check_program("alias i32 A; global i32 A=0; i64 main(){return 0;}", FALSE);
-  check_program("alias i32 A; struct X alias A {i32 n;} i64 main(){return 0;}", FALSE);
-  check_program("struct A alias A {i32 n;} struct B alias B {i32 n;} alias A X; i64 main(){X x={1}; B b=x; return 0;}", FALSE);
+  check_program("alias i32 A; struct X alias A {i32 n;}; i64 main(){return 0;}", FALSE);
+  check_program("struct A alias A {i32 n;}; struct B alias B {i32 n;}; alias A X; i64 main(){X x={1}; B b=x; return 0;}", FALSE);
   check_program("alias i32[4] Row; i64 main(){Row row=0;row[4]=1;return 0;}", FALSE);
   check_program("alias i32[4] Row; i64 main(){i32[3] a=0; Row b=a;return 0;}", FALSE);
   check_program("alias i32* P; i64 main(){u32 a=1; P p=&a;return 0;}", FALSE);
-  check_program("struct Body alias Body {f32 x;} alias Body Particle; i64 main(){soa Particle[4] p; aosoa(4) Particle[4] a; view soa Particle[] v; p.x[1]=1.0; a.x[2]=2.0; return 0;}", TRUE);
+  check_program("struct Body alias Body {f32 x;}; alias Body Particle; i64 main(){soa Particle[4] p; aosoa(4) Particle[4] a; view soa Particle[] v; p.x[1]=1.0; a.x[2]=2.0; return 0;}", TRUE);
   check_program("alias f32 Scalar; alias simd Scalar[4] V; i64 main(){V v=V(1);return 0;}", TRUE);
   check_program("alias i32 I; alias I[2][3] Matrix; i64 main(){Matrix a=0; a[1][2]=1; return 0;}", TRUE);
   check_program("alias i32* P; i64 main(){i32 a=1; P p=&a; P* pp=&p; **pp=3; return 0;}", TRUE);
@@ -3765,19 +3765,19 @@ static void fundamental_uninitialized(void) {
   check_program(TEST_ALIAS_VEC3 "i64 main(){ i32 a=uninitialized; a=vec3(1); return 0; }", FALSE);
   check_program("global i32 a=uninitialized; i64 main(){return 0;}", FALSE);
   check_program("global i32[4] a=uninitialized; i64 main(){return 0;}", FALSE);
-  check_program("struct P alias P {i32 x;} global P a=uninitialized; i64 main(){return 0;}", FALSE);
+  check_program("struct P alias P {i32 x;}; global P a=uninitialized; i64 main(){return 0;}", FALSE);
   check_program("i64 main(){persist i32 a=uninitialized; return 0;}", FALSE);
   check_program("i64 main(){thread_local i32[4] a=uninitialized; return 0;}", FALSE);
   check_program("i32 f(){i32 a=uninitialized; a=3; return a;} const X=f(); i64 main(){return 0;}", FALSE);
   check_program("i32 f(){i32[2] a=uninitialized; a=3; return a[0];} const X=f(); i64 main(){return 0;}", FALSE);
-  check_program("struct P alias P {i32 x;} i32 f(){P a=uninitialized; a.x=3; return a.x;} const X=f(); i64 main(){return 0;}", FALSE);
+  check_program("struct P alias P {i32 x;}; i32 f(){P a=uninitialized; a.x=3; return a.x;} const X=f(); i64 main(){return 0;}", FALSE);
   check_program("i64 main(){i32[4] a=uninitialized; a[4]=1; return 0;}", FALSE);
   check_program("i64 main(){i32 a=uninitialized; a=3; const N=4; i32[N] b=uninitialized; b=1; return 0;}", TRUE);
 }
 
 static void fundamental_aggregate_alignment(void) {
   struct Parser parser;
-  parser_init(&parser, "align(64) struct A alias A {u8 x; align(32) i32 y,z; u8 tail;} i64 main(){A a={1,2,3,4};return a.y;}");
+  parser_init(&parser, "align(64) struct A alias A {u8 x; align(32) i32 y,z; u8 tail;}; i64 main(){A a={1,2,3,4};return a.y;}");
   struct Ast* program = parse_program(&parser);
   struct StructDef* def = program->function.program->struct_defs;
   while (def && strcmp(def->name,"A")) def=def->next;
@@ -3788,16 +3788,16 @@ static void fundamental_aggregate_alignment(void) {
   struct CompilerArena storage = {0};
   assert(semantic_analyze(program,&storage));
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program("align(64) struct A alias A {u8 x; align(32) i32 y,z; u8 tail;} i64 main(){A a={1,2,3,4};return a.y;}", TRUE);
-  check_program("align(64) struct A alias A {i32 x;} struct B alias B {u8 x; A a;} i64 main(){ B b={1,{2}}; b.a.x+=3; return b.a.x;}", TRUE);
-  check_program("struct A alias A {align(64) i32 x; i32 y;} i32 f(){A a={1,2};a.x+=a.y;return a.x;} const R=f(); i64 main(){return R;}", TRUE);
-  check_program("align(1) struct A alias A {align(1) u64 x;} i64 main(){A a={1};return 0;}", TRUE);
-  check_program("align(64) struct A alias A {i32 x;} i64 main(){ A[2] a= {{1},{1}}; view A[] v; bool ok=layout_bind(&v,a,size(a),2);return 0;}", TRUE);
+  check_program("align(64) struct A alias A {u8 x; align(32) i32 y,z; u8 tail;}; i64 main(){A a={1,2,3,4};return a.y;}", TRUE);
+  check_program("align(64) struct A alias A {i32 x;}; struct B alias B {u8 x; A a;}; i64 main(){ B b={1,{2}}; b.a.x+=3; return b.a.x;}", TRUE);
+  check_program("struct A alias A {align(64) i32 x; i32 y;}; i32 f(){A a={1,2};a.x+=a.y;return a.x;} const R=f(); i64 main(){return R;}", TRUE);
+  check_program("align(1) struct A alias A {align(1) u64 x;}; i64 main(){A a={1};return 0;}", TRUE);
+  check_program("align(64) struct A alias A {i32 x;}; i64 main(){ A[2] a= {{1},{1}}; view A[] v; bool ok=layout_bind(&v,a,size(a),2);return 0;}", TRUE);
 }
 
 static void fundamental_temporary_aggregates(void) {
   struct Parser parser;
-  parser_init(&parser, TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct Inner alias Inner { i32 id; vec3 position; }\nalign(32) struct Outer alias Outer { u8 tag; Inner inner; i32[3] data; Inner[2] children; }\nOuter make(i32 id) { Outer o = {1,{id,vec3(1,2,3)},{7,8,9},{{10,vec3(4)},{20,vec3(5)}}}; return o; }\ni32 fold() { Inner i = make(12).inner; i32[3] copy = make(2).data; return i.id + copy[1] + make(3).children[1].id; }\nconst RESULT = fold();\nconst DIRECT = make(9).data[2];\ni64 main(){ if (RESULT != 40 || DIRECT != 9) return 1; if (make(4).inner.position.y != 2.0) return 2; if (make(8).children[0].id != 10) return 3; vec2 v = make(1).inner.position.zy; if (v.x != 3.0) return 4; print(42);return 0; }\n");
+  parser_init(&parser, TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "struct Inner alias Inner { i32 id; vec3 position; };\nalign(32) struct Outer alias Outer { u8 tag; Inner inner; i32[3] data; Inner[2] children; };\nOuter make(i32 id) { Outer o = {1,{id,vec3(1,2,3)},{7,8,9},{{10,vec3(4)},{20,vec3(5)}}}; return o; }\ni32 fold() { Inner i = make(12).inner; i32[3] copy = make(2).data; return i.id + copy[1] + make(3).children[1].id; }\nconst RESULT = fold();\nconst DIRECT = make(9).data[2];\ni64 main(){ if (RESULT != 40 || DIRECT != 9) return 1; if (make(4).inner.position.y != 2.0) return 2; if (make(8).children[0].id != 10) return 3; vec2 v = make(1).inner.position.zy; if (v.x != 3.0) return 4; print(42);return 0; }\n");
   struct CompilerArena storage = {0};
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
@@ -3812,30 +3812,30 @@ static void fundamental_temporary_aggregates(void) {
   }
   assert(verified == 2);
   compiler_arena_dispose(&storage); parser_dispose(&parser);
-  check_program("struct A alias A {i32 x; i32[3] data;} A make(){A a={7,{1,2,3}};return a;} i64 main(){make().x=2;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32[3] data;} A make(){A a={7,{1,2,3}};return a;} i64 main(){i32* p=&make().x;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32[3] data;} A make(){A a={7,{1,2,3}};return a;} i64 main(){i32* p=make().data;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32[3] data;} A make(){A a={7,{1,2,3}};return a;} void mutate(i32[3] a){a[0]=1;} i64 main(){mutate(make().data);return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32[3] data;} A make(){A a={7,{1,2,3}};return a;} i64 main(){return make().data[3];}", FALSE);
-  check_program("struct A alias A {i32 x; i32[3] data;} A make(){A a={7,{1,2,3}};return a;} i64 main(){return make().nope;}", FALSE);
-  check_program("struct A alias A {i32 x; i32[3] data;} A make(){A a={7,{1,2,3}};return a;} i64 main(){i32* p=&make().data[0];return 0;}", FALSE);
-  check_program("struct A alias A {i32 x;i32 f(){return x;}} A make(){A a={1};return a;} i64 main(){return make().f();}", FALSE);
-  check_program("struct A alias A {i32 x; i32[3] data;} A make(){A a={7,{1,2,3}};return a;} i64 main(){return make().data[-1];}", FALSE);
-  check_program("struct A alias A {i32 x; i32[3] data;} A make(){A a={7,{1,2,3}};return a;} i64 main(){i32[2] a=make().data;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32[3] data;}; A make(){A a={7,{1,2,3}};return a;} i64 main(){make().x=2;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32[3] data;}; A make(){A a={7,{1,2,3}};return a;} i64 main(){i32* p=&make().x;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32[3] data;}; A make(){A a={7,{1,2,3}};return a;} i64 main(){i32* p=make().data;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32[3] data;}; A make(){A a={7,{1,2,3}};return a;} void mutate(i32[3] a){a[0]=1;} i64 main(){mutate(make().data);return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32[3] data;}; A make(){A a={7,{1,2,3}};return a;} i64 main(){return make().data[3];}", FALSE);
+  check_program("struct A alias A {i32 x; i32[3] data;}; A make(){A a={7,{1,2,3}};return a;} i64 main(){return make().nope;}", FALSE);
+  check_program("struct A alias A {i32 x; i32[3] data;}; A make(){A a={7,{1,2,3}};return a;} i64 main(){i32* p=&make().data[0];return 0;}", FALSE);
+  check_program("struct A alias A {i32 x;i32 f(){return x;}}; A make(){A a={1};return a;} i64 main(){return make().f();}", FALSE);
+  check_program("struct A alias A {i32 x; i32[3] data;}; A make(){A a={7,{1,2,3}};return a;} i64 main(){return make().data[-1];}", FALSE);
+  check_program("struct A alias A {i32 x; i32[3] data;}; A make(){A a={7,{1,2,3}};return a;} i64 main(){i32[2] a=make().data;return 0;}", FALSE);
 }
 
 static void fundamental_embedded_views(void) {
-  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion { vec3 position; u32 flags; }\nstruct Particle alias Particle { Motion motion; vec3 velocity; }\nstruct Body alias Body { vec3 position; f32 mass; }\nstruct System alias System {\n  view i32[] ids;\n  view soa Body[] columns;\n  view aosoa(4) Body[] blocked;\n  view aosoa_components(4) Particle[] particles;\n  usize count;\n}\nstruct World alias World { System system; }\nstruct BlockOwner alias BlockOwner { view aosoa(4) Body[] blocks; }\nglobal i32 calls = 0;\ni32 pick() { calls++; return 1; }\nvoid update(System* s) {\n  s->particles[1].motion.position.x += 2.0;\n  s->blocked.position[1].y += 1.0;\n  s->ids[0] += 1;\n}\ni64 main() {\n  view i32[] ids;\n  view soa Body[] columns;\n  view aosoa(4) Body[] blocked;\n  view aosoa_components(4) Particle[] particles;\n  System s = {ids, columns, blocked, particles, 0};\n  World w = {s};\n  i32[8] ints = 0;\n  align(64) u8[1024] bytes = 0;\n  align(64) u8[1024] bytes2 = 0;\n  align(64) u8[1024] bytes3 = 0;\n  if (!layout_bind(&w.system.ids, ints, size(ints), 8)) return 1;\n  if (!layout_bind(&w.system.columns, bytes, size(bytes), 5)) return 2;\n  if (!layout_bind(&w.system.blocked, bytes2, size(bytes2), 5)) return 3;\n  if (!layout_bind(&w.system.particles, bytes3, size(bytes3), 5)) return 4;\n  if (layout_size(w.system.particles, 5) != layout_size(particles, 5)) return 5;\n  if (layout_alignment(w.system.blocked) != layout_alignment(blocked)) return 6;\n  w.system.ids[0] = 10;\n  w.system.columns.position[1] = vec3(1,2,3);\n  w.system.columns[1].mass = 9.0;\n  if (!layout_copy(w.system.blocked, w.system.columns)) return 7;\n  w.system.particles.blocks[0].motion.position.x[1] = 5.0;\n  w.system.particles.motion.position.y[1] = 6.0;\n  w.system.particles.motion.position[1].z = 7.0;\n  update(&w.system);\n  Particle p = w.system.particles[1];\n  if (p.motion.position.x != 7.0 || p.motion.position.y != 6.0 || p.motion.position.z != 7.0) return 8;\n  Motion m = w.system.particles.motion[1];\n  m.flags = 4;\n  w.system.particles[2].motion = m;\n  if (w.system.particles[2].motion.flags != 4) return 9;\n  if (w.system.blocked[1].position.y != 3.0 || ints[0] != 11) return 10;\n  System copy = w.system;\n  copy.particles.length = 2;\n  if (w.system.particles.length != 5) return 11;\n  copy.particles[1].motion.flags = 9;\n  if (w.system.particles[1].motion.flags != 9) return 12;\n  System[2] systems = s;\n  systems[1] = w.system;\n  systems[pick()].particles[1].motion.position.y += 1.0;\n  if (calls != 1 || w.system.particles[1].motion.position.y != 7.0) return 13;\n  if (layout_size(systems[pick()].particles, 5) != layout_size(particles, 5) || calls != 1) return 14;\n  BlockOwner holder = {w.system.blocked};\n  holder.blocks[1].mass += 1.0;\n  holder.blocks.blocks[0].mass[1] += 1.0;\n  if (holder.blocks.mass[1] != 11.0) return 15;\n  if (layout_bind(&w.system.blocked, null, 1, 5)) return 16;\n  if (w.system.blocked.length != 5) return 17;\n  print(42);\n  return 0;\n}\n", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct Body alias Body {vec3 position; f32 mass;} struct S alias S {view aosoa_components(4) Body[] bodies; view i32[] ints;} i64 main(){S s=uninitialized;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Body alias Body {vec3 position; f32 mass;} struct S alias S {view aosoa_components(4) Body[] bodies; view i32[] ints;} i64 main(){S[2] s=uninitialized;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Body alias Body {vec3 position; f32 mass;} struct S alias S {view aosoa_components(4) Body[] bodies; view i32[] ints;} i64 main(){view aosoa_components(4) Body[] a;view i32[] b;S s={a,b};s.bodies[0].missing=1;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Body alias Body {vec3 position; f32 mass;} struct S alias S {view aosoa_components(4) Body[] bodies; view i32[] ints;} i64 main(){view aosoa_components(4) Body[] a;view i32[] b;S s={a,b};Body* p=&s.bodies[0];return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Body alias Body {vec3 position; f32 mass;} struct S alias S {view aosoa_components(4) Body[] bodies; view i32[] ints;} i64 main(){view aosoa_components(4) Body[] a;view i32[] b;S s={a,b};vec3* p=&s.bodies.position[0];return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Body alias Body {vec3 position; f32 mass;} struct S alias S {view aosoa_components(4) Body[] bodies; view i32[] ints;} i64 main(){view aosoa_components(4) Body[] a;view i32[] b;S s={a,b};if(layout_copy(s.ints,s.bodies))return 1;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Body alias Body {vec3 position; f32 mass;} struct S alias S {view aosoa_components(4) Body[] bodies; view i32[] ints;} i64 main(){view aosoa_components(4) Body[] a;view i32[] b;S s={a,b};if(layout_bind(&s.ints,(f32*)null,16,4))return 1;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Body alias Body {vec3 position; f32 mass;} struct S alias S {view aosoa_components(4) Body[] bodies; view i32[] ints;} S make(){view aosoa_components(4) Body[] a;view i32[] b;S s={a,b};return s;} i64 main(){return make().ints.length;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct Body alias Body {vec3 position; f32 mass;} struct S alias S {view aosoa_components(4) Body[] bodies; view i32[] ints;} i64 main(){view aosoa_components(8) Body[] a;view i32[] b;S s={a,b};return 0;}", FALSE);
-  check_program("struct S alias S {view i32[] ids;} global S s={{null,0}}; i64 main(){return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Motion alias Motion { vec3 position; u32 flags; };\nstruct Particle alias Particle { Motion motion; vec3 velocity; };\nstruct Body alias Body { vec3 position; f32 mass; };\nstruct System alias System {\n  view i32[] ids;\n  view soa Body[] columns;\n  view aosoa(4) Body[] blocked;\n  view aosoa_components(4) Particle[] particles;\n  usize count;\n};\nstruct World alias World { System system; };\nstruct BlockOwner alias BlockOwner { view aosoa(4) Body[] blocks; };\nglobal i32 calls = 0;\ni32 pick() { calls++; return 1; }\nvoid update(System* s) {\n  s->particles[1].motion.position.x += 2.0;\n  s->blocked.position[1].y += 1.0;\n  s->ids[0] += 1;\n}\ni64 main() {\n  view i32[] ids;\n  view soa Body[] columns;\n  view aosoa(4) Body[] blocked;\n  view aosoa_components(4) Particle[] particles;\n  System s = {ids, columns, blocked, particles, 0};\n  World w = {s};\n  i32[8] ints = 0;\n  align(64) u8[1024] bytes = 0;\n  align(64) u8[1024] bytes2 = 0;\n  align(64) u8[1024] bytes3 = 0;\n  if (!layout_bind(&w.system.ids, ints, size(ints), 8)) return 1;\n  if (!layout_bind(&w.system.columns, bytes, size(bytes), 5)) return 2;\n  if (!layout_bind(&w.system.blocked, bytes2, size(bytes2), 5)) return 3;\n  if (!layout_bind(&w.system.particles, bytes3, size(bytes3), 5)) return 4;\n  if (layout_size(w.system.particles, 5) != layout_size(particles, 5)) return 5;\n  if (layout_alignment(w.system.blocked) != layout_alignment(blocked)) return 6;\n  w.system.ids[0] = 10;\n  w.system.columns.position[1] = vec3(1,2,3);\n  w.system.columns[1].mass = 9.0;\n  if (!layout_copy(w.system.blocked, w.system.columns)) return 7;\n  w.system.particles.blocks[0].motion.position.x[1] = 5.0;\n  w.system.particles.motion.position.y[1] = 6.0;\n  w.system.particles.motion.position[1].z = 7.0;\n  update(&w.system);\n  Particle p = w.system.particles[1];\n  if (p.motion.position.x != 7.0 || p.motion.position.y != 6.0 || p.motion.position.z != 7.0) return 8;\n  Motion m = w.system.particles.motion[1];\n  m.flags = 4;\n  w.system.particles[2].motion = m;\n  if (w.system.particles[2].motion.flags != 4) return 9;\n  if (w.system.blocked[1].position.y != 3.0 || ints[0] != 11) return 10;\n  System copy = w.system;\n  copy.particles.length = 2;\n  if (w.system.particles.length != 5) return 11;\n  copy.particles[1].motion.flags = 9;\n  if (w.system.particles[1].motion.flags != 9) return 12;\n  System[2] systems = s;\n  systems[1] = w.system;\n  systems[pick()].particles[1].motion.position.y += 1.0;\n  if (calls != 1 || w.system.particles[1].motion.position.y != 7.0) return 13;\n  if (layout_size(systems[pick()].particles, 5) != layout_size(particles, 5) || calls != 1) return 14;\n  BlockOwner holder = {w.system.blocked};\n  holder.blocks[1].mass += 1.0;\n  holder.blocks.blocks[0].mass[1] += 1.0;\n  if (holder.blocks.mass[1] != 11.0) return 15;\n  if (layout_bind(&w.system.blocked, null, 1, 5)) return 16;\n  if (w.system.blocked.length != 5) return 17;\n  print(42);\n  return 0;\n}\n", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct Body alias Body {vec3 position; f32 mass;}; struct S alias S {view aosoa_components(4) Body[] bodies; view i32[] ints;}; i64 main(){S s=uninitialized;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Body alias Body {vec3 position; f32 mass;}; struct S alias S {view aosoa_components(4) Body[] bodies; view i32[] ints;}; i64 main(){S[2] s=uninitialized;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Body alias Body {vec3 position; f32 mass;}; struct S alias S {view aosoa_components(4) Body[] bodies; view i32[] ints;}; i64 main(){view aosoa_components(4) Body[] a;view i32[] b;S s={a,b};s.bodies[0].missing=1;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Body alias Body {vec3 position; f32 mass;}; struct S alias S {view aosoa_components(4) Body[] bodies; view i32[] ints;}; i64 main(){view aosoa_components(4) Body[] a;view i32[] b;S s={a,b};Body* p=&s.bodies[0];return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Body alias Body {vec3 position; f32 mass;}; struct S alias S {view aosoa_components(4) Body[] bodies; view i32[] ints;}; i64 main(){view aosoa_components(4) Body[] a;view i32[] b;S s={a,b};vec3* p=&s.bodies.position[0];return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Body alias Body {vec3 position; f32 mass;}; struct S alias S {view aosoa_components(4) Body[] bodies; view i32[] ints;}; i64 main(){view aosoa_components(4) Body[] a;view i32[] b;S s={a,b};if(layout_copy(s.ints,s.bodies))return 1;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Body alias Body {vec3 position; f32 mass;}; struct S alias S {view aosoa_components(4) Body[] bodies; view i32[] ints;}; i64 main(){view aosoa_components(4) Body[] a;view i32[] b;S s={a,b};if(layout_bind(&s.ints,(f32*)null,16,4))return 1;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Body alias Body {vec3 position; f32 mass;}; struct S alias S {view aosoa_components(4) Body[] bodies; view i32[] ints;}; S make(){view aosoa_components(4) Body[] a;view i32[] b;S s={a,b};return s;} i64 main(){return make().ints.length;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct Body alias Body {vec3 position; f32 mass;}; struct S alias S {view aosoa_components(4) Body[] bodies; view i32[] ints;}; i64 main(){view aosoa_components(8) Body[] a;view i32[] b;S s={a,b};return 0;}", FALSE);
+  check_program("struct S alias S {view i32[] ids;}; global S s={{null,0}}; i64 main(){return 0;}", FALSE);
 }
 
 static void fundamental_labeled_escapes(void) {
@@ -4015,7 +4015,7 @@ static void fundamental_do_while(void) {
 
 static void fundamental_switch_expr(void) {
   struct Parser parser;
-  parser_init(&parser, TEST_ALIAS_VEC3 "enum Material : u8 { ICE, WOOD, ROCK }\nstruct Pair alias Pair { i32 x; vec3 v; }\ni32 verify() {\n  i32 zero=0;\n  i32 x = switch (5) { case 0,1: 1 / zero; case 2..8: 20; default: 1 / zero; };\n  f32 friction = switch (Material.WOOD) { case Material.ICE: 0.05; case Material.WOOD: 0.4; case Material.ROCK: 0.75; };\n  vec3 v = switch (x) { case 20: vec3(1,2,3); default: vec3(0); };\n  Pair p = switch (x) { case 20: {22, v}; default: {0, vec3(0)}; };\n  if (friction != (f32)0.4 || p.v.z != 3.0) return -1;\n  return x + p.x;\n}\nconst VERIFIED = verify();\nconst INFERRED = switch (2) { case 2: 42; default: 0; };\nconst vec3 COLOR = switch (2) { case 2: vec3(1,2,3); default: vec3(0); };\nglobal i32 calls=0;\ni32 choose(i32 x) { calls+=1; return x; }\ni32 value(i32 x) { calls+=10; return x; }\nPair pick(i32 x) {\n  return switch (x) { case 1: {42,vec3(1,2,3)}; default: {0,vec3(0)}; };\n}\ni64 main() {\n  if (VERIFIED!=42 || verify()!=42 || INFERRED!=42 || COLOR.z!=3.0) return 1;\n  i32 v = switch (choose(1)) { case 0: value(0); case 1: switch(choose(2)) { case 2: value(42); default: value(0); }; default: value(0); };\n  if (v!=42 || calls!=12) return 2;\n  Pair p=pick(1);\n  if(p.x!=42 || p.v.y!=2.0) return 3;\n  print(v);\n  return 0;\n}\n");
+  parser_init(&parser, TEST_ALIAS_VEC3 "enum Material : u8 { ICE, WOOD, ROCK }\nstruct Pair alias Pair { i32 x; vec3 v; };\ni32 verify() {\n  i32 zero=0;\n  i32 x = switch (5) { case 0,1: 1 / zero; case 2..8: 20; default: 1 / zero; };\n  f32 friction = switch (Material.WOOD) { case Material.ICE: 0.05; case Material.WOOD: 0.4; case Material.ROCK: 0.75; };\n  vec3 v = switch (x) { case 20: vec3(1,2,3); default: vec3(0); };\n  Pair p = switch (x) { case 20: {22, v}; default: {0, vec3(0)}; };\n  if (friction != (f32)0.4 || p.v.z != 3.0) return -1;\n  return x + p.x;\n}\nconst VERIFIED = verify();\nconst INFERRED = switch (2) { case 2: 42; default: 0; };\nconst vec3 COLOR = switch (2) { case 2: vec3(1,2,3); default: vec3(0); };\nglobal i32 calls=0;\ni32 choose(i32 x) { calls+=1; return x; }\ni32 value(i32 x) { calls+=10; return x; }\nPair pick(i32 x) {\n  return switch (x) { case 1: {42,vec3(1,2,3)}; default: {0,vec3(0)}; };\n}\ni64 main() {\n  if (VERIFIED!=42 || verify()!=42 || INFERRED!=42 || COLOR.z!=3.0) return 1;\n  i32 v = switch (choose(1)) { case 0: value(0); case 1: switch(choose(2)) { case 2: value(42); default: value(0); }; default: value(0); };\n  if (v!=42 || calls!=12) return 2;\n  Pair p=pick(1);\n  if(p.x!=42 || p.v.y!=2.0) return 3;\n  print(v);\n  return 0;\n}\n");
   struct CompilerArena storage = {0};
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
@@ -4029,7 +4029,7 @@ static void fundamental_switch_expr(void) {
   check_program(TEST_ALIAS_VEC2 TEST_ALIAS_VEC3 "i64 main(){vec3 x=switch(0){case 0:vec3(1);default:vec2(0);};return 0;}", FALSE);
   check_program("enum E:u8{A,B} i32 f(E e){return switch(e){case E.A:1;};} i64 main(){return 0;}", FALSE);
   check_program("enum E:u8{A=1,B=3} const X=switch((E)2){case E.A:1;case E.B:2;}; i64 main(){return 0;}", FALSE);
-  check_program("struct A alias A{i32 x;} struct B alias B{i32 x;} i64 main(){B b={1};A a=switch(0){case 0:{1};default:b;};return 0;}", FALSE);
+  check_program("struct A alias A{i32 x;}; struct B alias B{i32 x;}; i64 main(){B b={1};A a=switch(0){case 0:{1};default:b;};return 0;}", FALSE);
   check_program("i64 main(){i32 x=switch(true){default:1;};return 0;}", FALSE);
   check_program("const X=switch(0){case 0:1;default:2.0;};i64 main(){return 0;}", FALSE);
   check_program("i32 f(i32 v){return switch(v){default:1;};} i64 main(){return f(1);}", TRUE);
@@ -4038,7 +4038,7 @@ static void fundamental_switch_expr(void) {
 
 static void fundamental_overloads(void) {
   struct Parser parser;
-  parser_init(&parser, TEST_ALIAS_VEC3 "alias simd f32[2] V2;\nf32 dot(V2 a, V2 b) @expression { a.x*b.x+a.y*b.y; }\nf32 dot(vec3 a, vec3 b) @expression { a.x*b.x+a.y*b.y+a.z*b.z; }\ni32 choose(i32 n) { return n+1; }\ni32 choose(i64 n) { return 9; }\ni32 choose(i32 a, i32 b) { return a+b; }\nstruct A alias A { i32 n; }\nstruct B alias B { i32 n; }\ni32 val(A a) { return a.n; }\ni32 val(B b) { return b.n+1; }\ni32 widening(i64 a) { return 4; }\ni32 widening(bool a) { return 5; }\ni32 f(i32 a);\ni32 f(f32 a);\ni32 f(f32 a) { return 3; }\ni32 f(i32 a) { return 2; }\ni32 verify() {\n  V2 a=V2(1,2); vec3 b=vec3(1,2,3);\n  A aa={3}; B bb={4};\n  i16 small=1;\n  if(dot(a,a)!=5.0 || dot(b,b)!=14.0) return 0;\n  if(choose(1)!=2 || choose((i64)1)!=9 || choose(3,4)!=7) return 0;\n  if(val(aa)!=3 || val(bb)!=5 || widening(small)!=4 || widening(true)!=5) return 0;\n  if(f(1)!=2 || f((f32)1.0)!=3) return 0;\n  return 42;\n}\ni32 recurse(i32 n) { if (n==0) return 0; return 1+recurse(n-1); }\ni32 recurse(bool n) { if(n) return recurse(3); return 0; }\nconst VERIFIED=verify();\nconst RECURSIVE=recurse(true);\nglobal i32 effects=0;\ni32 once() { effects+=1; return 2; }\ni64 main() { if(VERIFIED!=42 || verify()!=42 || RECURSIVE!=3) return 1; if(choose(once())!=3 || effects!=1) return 2; print(42); return 0; }\n");
+  parser_init(&parser, TEST_ALIAS_VEC3 "alias simd f32[2] V2;\nf32 dot(V2 a, V2 b) @expression { a.x*b.x+a.y*b.y; }\nf32 dot(vec3 a, vec3 b) @expression { a.x*b.x+a.y*b.y+a.z*b.z; }\ni32 choose(i32 n) { return n+1; }\ni32 choose(i64 n) { return 9; }\ni32 choose(i32 a, i32 b) { return a+b; }\nstruct A alias A { i32 n; };\nstruct B alias B { i32 n; };\ni32 val(A a) { return a.n; }\ni32 val(B b) { return b.n+1; }\ni32 widening(i64 a) { return 4; }\ni32 widening(bool a) { return 5; }\ni32 f(i32 a);\ni32 f(f32 a);\ni32 f(f32 a) { return 3; }\ni32 f(i32 a) { return 2; }\ni32 verify() {\n  V2 a=V2(1,2); vec3 b=vec3(1,2,3);\n  A aa={3}; B bb={4};\n  i16 small=1;\n  if(dot(a,a)!=5.0 || dot(b,b)!=14.0) return 0;\n  if(choose(1)!=2 || choose((i64)1)!=9 || choose(3,4)!=7) return 0;\n  if(val(aa)!=3 || val(bb)!=5 || widening(small)!=4 || widening(true)!=5) return 0;\n  if(f(1)!=2 || f((f32)1.0)!=3) return 0;\n  return 42;\n}\ni32 recurse(i32 n) { if (n==0) return 0; return 1+recurse(n-1); }\ni32 recurse(bool n) { if(n) return recurse(3); return 0; }\nconst VERIFIED=verify();\nconst RECURSIVE=recurse(true);\nglobal i32 effects=0;\ni32 once() { effects+=1; return 2; }\ni64 main() { if(VERIFIED!=42 || verify()!=42 || RECURSIVE!=3) return 1; if(choose(once())!=3 || effects!=1) return 2; print(42); return 0; }\n");
   struct CompilerArena storage = {0};
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
@@ -4083,7 +4083,7 @@ static void fundamental_overloads(void) {
 
 static void fundamental_custom_operators(void) {
   struct Parser parser;
-  parser_init(&parser, TEST_ALIAS_VEC2 "struct Pair alias Pair {\n  i32 x,y;\n  Pair operator +(Pair rhs) { Pair r={x+rhs.x,y+rhs.y}; return r; }\n  Pair operator -(Pair rhs) { Pair r={x-rhs.x,y-rhs.y}; return r; }\n  Pair operator *(i32 rhs) { Pair r={x*rhs,y*rhs}; x=99; return r; }\n  i32 operator /(i32 rhs) { return (x+y)/rhs; }\n}\nalias simd f32[2] V2;\nstruct Matrix alias Matrix {\n  V2[2] columns;\n  V2 operator *(V2 rhs) @expression { columns[0]*rhs.x + columns[1]*rhs.y; }\n}\nalias Pair PairAlias;\nstruct Wrapper alias Wrapper { Pair value; }\ni32 measure(Pair p) { return p.x+p.y; }\ni32 measure(i32 p) { return p; }\nPair make(i32 n) { Pair p={n,n+1}; return p; }\ni32 verify() {\n  Pair a={2,3}; Pair b={4,5};\n  Pair c=(a+b)*2-b;\n  if (c.x!=8 || c.y!=11 || a.x!=2 || b.x!=4) return 0;\n  if ((make(3)+a).x!=5) return 0;\n  i32 d=c/1;\n  if (d!=19) return 0;\n  PairAlias aa={1,2};\n  Wrapper wrap={{3,4}};\n  if (measure(wrap.value+aa)!=10) return 0;\n  Matrix m={{V2(1,2),V2(3,4)}};\n  V2 v=m*V2(2,3);\n  if (v.x!=11.0 || v.y!=16.0) return 0;\n  if ((m*V2(2,3)).y!=16.0) return 0;\n  simd f32[2] n=V2(2,3);\n  if (n.x!=2 || n.y!=3) return 0;\n  return 42;\n}\nconst VERIFIED=verify();\nglobal i32 effects=0;\nPair once(i32 n) { effects=effects*10+n; return make(n); }\ni64 main(){\n  if(VERIFIED!=42 || verify()!=42)return 1;\n  Pair p=once(1)+once(2);\n  if(effects!=12 || p.x!=3 || p.y!=5)return 2;\n  print(42);return 0;\n}\n");
+  parser_init(&parser, TEST_ALIAS_VEC2 "struct Pair alias Pair {\n  i32 x,y;\n  Pair operator +(Pair rhs) { Pair r={x+rhs.x,y+rhs.y}; return r; }\n  Pair operator -(Pair rhs) { Pair r={x-rhs.x,y-rhs.y}; return r; }\n  Pair operator *(i32 rhs) { Pair r={x*rhs,y*rhs}; x=99; return r; }\n  i32 operator /(i32 rhs) { return (x+y)/rhs; }\n};\nalias simd f32[2] V2;\nstruct Matrix alias Matrix {\n  V2[2] columns;\n  V2 operator *(V2 rhs) @expression { columns[0]*rhs.x + columns[1]*rhs.y; }\n};\nalias Pair PairAlias;\nstruct Wrapper alias Wrapper { Pair value; };\ni32 measure(Pair p) { return p.x+p.y; }\ni32 measure(i32 p) { return p; }\nPair make(i32 n) { Pair p={n,n+1}; return p; }\ni32 verify() {\n  Pair a={2,3}; Pair b={4,5};\n  Pair c=(a+b)*2-b;\n  if (c.x!=8 || c.y!=11 || a.x!=2 || b.x!=4) return 0;\n  if ((make(3)+a).x!=5) return 0;\n  i32 d=c/1;\n  if (d!=19) return 0;\n  PairAlias aa={1,2};\n  Wrapper wrap={{3,4}};\n  if (measure(wrap.value+aa)!=10) return 0;\n  Matrix m={{V2(1,2),V2(3,4)}};\n  V2 v=m*V2(2,3);\n  if (v.x!=11.0 || v.y!=16.0) return 0;\n  if ((m*V2(2,3)).y!=16.0) return 0;\n  simd f32[2] n=V2(2,3);\n  if (n.x!=2 || n.y!=3) return 0;\n  return 42;\n}\nconst VERIFIED=verify();\nglobal i32 effects=0;\nPair once(i32 n) { effects=effects*10+n; return make(n); }\ni64 main(){\n  if(VERIFIED!=42 || verify()!=42)return 1;\n  Pair p=once(1)+once(2);\n  if(effects!=12 || p.x!=3 || p.y!=5)return 2;\n  print(42);return 0;\n}\n");
   struct CompilerArena storage = {0};
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
@@ -4098,20 +4098,20 @@ static void fundamental_custom_operators(void) {
   assert(operators==5);
   compiler_arena_dispose(&storage);
   parser_dispose(&parser);
-  check_program("struct A alias A { i32 x; A operator +(A b){return b;} A operator +(i32 b){A a={b};return a;} } i64 main(){return 0;}", TRUE);
-  check_program("struct A alias A { i32 x; A operator +(A b){return b;} } i64 main(){A a={1}; A b=a+true;return 0;}", FALSE);
-  check_program("struct A alias A { i32 x; A operator +(A b){return b;} } i64 main(){A a={1}; A b=1+a;return 0;}", FALSE);
-  check_program("struct A alias A { i32 x; A operator +(A b){return b;} } i64 main(){A a={1}; A b=a-a;return 0;}", FALSE);
-  check_program("struct A alias A { i32 x; A operator +(A b){return b;} } i64 main(){A a={1};a+=a;return 0;}", TRUE);
-  check_program("struct A alias A { i32 x; A operator +(A b){return b;} } struct B alias B {i32 x;} i64 main(){A a={1}; B b=a+a;return 0;}", FALSE);
-  check_program("struct A alias A { i32 x; A operator +(A b){return b;} } i64 main(){A a={1}; (a+a).x=2;return 0;}", FALSE);
-  check_program("struct A alias A { i32 x; A operator +(A b){return b;} } i64 main(){A a={1};i32* p=&(a+a).x;return 0;}", FALSE);
-  check_program("struct A alias A {i32 operator; i32 method(){return operator;}} i64 main(){A a={1};return a.method();}", TRUE);
+  check_program("struct A alias A { i32 x; A operator +(A b){return b;} A operator +(i32 b){A a={b};return a;} }; i64 main(){return 0;}", TRUE);
+  check_program("struct A alias A { i32 x; A operator +(A b){return b;} }; i64 main(){A a={1}; A b=a+true;return 0;}", FALSE);
+  check_program("struct A alias A { i32 x; A operator +(A b){return b;} }; i64 main(){A a={1}; A b=1+a;return 0;}", FALSE);
+  check_program("struct A alias A { i32 x; A operator +(A b){return b;} }; i64 main(){A a={1}; A b=a-a;return 0;}", FALSE);
+  check_program("struct A alias A { i32 x; A operator +(A b){return b;} }; i64 main(){A a={1};a+=a;return 0;}", TRUE);
+  check_program("struct A alias A { i32 x; A operator +(A b){return b;} }; struct B alias B {i32 x;}; i64 main(){A a={1}; B b=a+a;return 0;}", FALSE);
+  check_program("struct A alias A { i32 x; A operator +(A b){return b;} }; i64 main(){A a={1}; (a+a).x=2;return 0;}", FALSE);
+  check_program("struct A alias A { i32 x; A operator +(A b){return b;} }; i64 main(){A a={1};i32* p=&(a+a).x;return 0;}", FALSE);
+  check_program("struct A alias A {i32 operator; i32 method(){return operator;}}; i64 main(){A a={1};return a.method();}", TRUE);
 }
 
 static void fundamental_custom_comparisons(void) {
   struct Parser parser;
-  parser_init(&parser, TEST_ALIAS_VEC2 "alias bool Truth;\nstruct Key alias Key {\n  i32 value;\n  Truth operator ==(Key rhs) @expression { value == rhs.value; }\n  bool operator !=(Key rhs) @expression { value != rhs.value; }\n  bool operator <(Key rhs) @expression { value < rhs.value; }\n  bool operator <=(Key rhs) @expression { value <= rhs.value; }\n  bool operator >(Key rhs) @expression { value > rhs.value; }\n  bool operator >=(Key rhs) @expression { value >= rhs.value; }\n  Key operator +(Key rhs) { Key result={value+rhs.value}; return result; }\n}\nalias Key KeyAlias;\nstruct Holder alias Holder { Key key; }\nstruct Threshold alias Threshold {\n  i32 value;\n  bool operator <(i32 rhs) { value+=1; return value<rhs; }\n}\nKey key(i32 n) { Key k={n}; return k; }\ni32 check() {\n  Key a={2}; KeyAlias b={5}; Key c={2};\n  if (!(a==c) || a==b || a!=c || !(a!=b)) return 1;\n  if (!(a<b) || b<a || !(a<=c) || b<=a) return 2;\n  if (!(b>a) || a>b || !(a>=c) || a>=b) return 3;\n  Holder h={{2}};\n  Key[2] keys={{2},{5}};\n  if (!(h.key==keys[0]) || !(keys[1]>h.key)) return 4;\n  if (!(a+c<key(5)) || !(key(5)==b)) return 5;\n  Threshold t={2};\n  if (!(t<4) || t.value!=2) return 6;\n  bool q=key(2)==a;\n  if (!q) return 7;\n  if (!all(vec2(1)==vec2(1))) return 8;\n  return 42;\n}\nconst VERIFIED=check();\nglobal i32 effects=0;\nKey once(i32 n) { effects=effects*10+n; return key(n); }\ni64 main() {\n  if (VERIFIED!=42 || check()!=42) return 1;\n  if (!(once(1)<once(2)) || effects!=12) return 2;\n  if (false && once(3)==once(4)) return 3;\n  if (effects!=12) return 4;\n  print(42); return 0;\n}\n");
+  parser_init(&parser, TEST_ALIAS_VEC2 "alias bool Truth;\nstruct Key alias Key {\n  i32 value;\n  Truth operator ==(Key rhs) @expression { value == rhs.value; }\n  bool operator !=(Key rhs) @expression { value != rhs.value; }\n  bool operator <(Key rhs) @expression { value < rhs.value; }\n  bool operator <=(Key rhs) @expression { value <= rhs.value; }\n  bool operator >(Key rhs) @expression { value > rhs.value; }\n  bool operator >=(Key rhs) @expression { value >= rhs.value; }\n  Key operator +(Key rhs) { Key result={value+rhs.value}; return result; }\n};\nalias Key KeyAlias;\nstruct Holder alias Holder { Key key; };\nstruct Threshold alias Threshold {\n  i32 value;\n  bool operator <(i32 rhs) { value+=1; return value<rhs; }\n};\nKey key(i32 n) { Key k={n}; return k; }\ni32 check() {\n  Key a={2}; KeyAlias b={5}; Key c={2};\n  if (!(a==c) || a==b || a!=c || !(a!=b)) return 1;\n  if (!(a<b) || b<a || !(a<=c) || b<=a) return 2;\n  if (!(b>a) || a>b || !(a>=c) || a>=b) return 3;\n  Holder h={{2}};\n  Key[2] keys={{2},{5}};\n  if (!(h.key==keys[0]) || !(keys[1]>h.key)) return 4;\n  if (!(a+c<key(5)) || !(key(5)==b)) return 5;\n  Threshold t={2};\n  if (!(t<4) || t.value!=2) return 6;\n  bool q=key(2)==a;\n  if (!q) return 7;\n  if (!all(vec2(1)==vec2(1))) return 8;\n  return 42;\n}\nconst VERIFIED=check();\nglobal i32 effects=0;\nKey once(i32 n) { effects=effects*10+n; return key(n); }\ni64 main() {\n  if (VERIFIED!=42 || check()!=42) return 1;\n  if (!(once(1)<once(2)) || effects!=12) return 2;\n  if (false && once(3)==once(4)) return 3;\n  if (effects!=12) return 4;\n  print(42); return 0;\n}\n");
   struct CompilerArena storage = {0};
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
@@ -4128,17 +4128,17 @@ static void fundamental_custom_comparisons(void) {
   assert(operators==7);
   compiler_arena_dispose(&storage);
   parser_dispose(&parser);
-  check_program("struct A alias A {i32 x; bool operator ==(A b){return x==b.x;}} i64 main(){A a={1};return a!=a;}", FALSE);
-  check_program("struct A alias A {i32 x; bool operator <(A b){return x<b.x;}} i64 main(){A a={1};return 1<a;}", FALSE);
-  check_program("struct A alias A {i32 x; bool operator ==(A b){return x==b.x;}} struct B alias B {i32 x;} i64 main(){A a={1}; B b={1};if(a==b)return 1;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; bool operator ==(A b){return x==b.x;} bool operator ==(i32 b){return x==b;}} i64 main(){return 0;}", TRUE);
-  check_program("struct A alias A {i32 x; bool operator ==(A b){return x==b.x;}} i64 main(){A a={1}; i32 n=a==a; return n;}", FALSE);
-  check_program("struct A alias A {i32 x; bool operator ==(A b){return x==b.x;}} i64 main(){A a={1};if(a==a)return 0;return 1;}", TRUE);
+  check_program("struct A alias A {i32 x; bool operator ==(A b){return x==b.x;}}; i64 main(){A a={1};return a!=a;}", FALSE);
+  check_program("struct A alias A {i32 x; bool operator <(A b){return x<b.x;}}; i64 main(){A a={1};return 1<a;}", FALSE);
+  check_program("struct A alias A {i32 x; bool operator ==(A b){return x==b.x;}}; struct B alias B {i32 x;}; i64 main(){A a={1}; B b={1};if(a==b)return 1;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; bool operator ==(A b){return x==b.x;} bool operator ==(i32 b){return x==b;}}; i64 main(){return 0;}", TRUE);
+  check_program("struct A alias A {i32 x; bool operator ==(A b){return x==b.x;}}; i64 main(){A a={1}; i32 n=a==a; return n;}", FALSE);
+  check_program("struct A alias A {i32 x; bool operator ==(A b){return x==b.x;}}; i64 main(){A a={1};if(a==a)return 0;return 1;}", TRUE);
 }
 
 static void fundamental_operator_overloads(void) {
   struct Parser parser;
-  parser_init(&parser, "alias simd f32[2] V2;\nalias V2 VectorAlias;\nstruct Matrix alias Matrix {\n  V2[2] columns;\n  Matrix operator *(f32 rhs) {\n    Matrix r={{columns[0]*rhs,columns[1]*rhs}};\n    return r;\n  }\n  V2 operator *(V2 rhs) @expression {\n    columns[0]*rhs.x+columns[1]*rhs.y;\n  }\n  Matrix operator *(Matrix rhs) {\n    Matrix r={{columns[0]*rhs.columns[0].x+columns[1]*rhs.columns[0].y,\n               columns[0]*rhs.columns[1].x+columns[1]*rhs.columns[1].y}};\n    return r;\n  }\n}\nstruct Key alias Key {\n  i32 value;\n  i32 operator +(i32 rhs) @expression { value+rhs; }\n  i32 operator +(i64 rhs) @expression { value+100+(i32)rhs; }\n  bool operator ==(Key rhs) @expression { value==rhs.value; }\n  bool operator ==(i32 rhs) @expression { value==rhs; }\n}\nstruct Other alias Other {\n  i32 value;\n  i32 operator +(i64 rhs) @expression { value+200+(i32)rhs; }\n  i32 operator +(i32 rhs) @expression { value+300+rhs; }\n}\nalias Matrix MatAlias;\nMatrix make() { Matrix m={{V2(1,2),V2(3,4)}}; return m; }\ni32 verify() {\n  Matrix m=make();\n  MatAlias scaled=m*2.0;\n  if (scaled.columns[1].y!=8 || m.columns[1].y!=4) return 1;\n  VectorAlias v=V2(2,3);\n  V2 transformed=m*v;\n  if (transformed.x!=11 || transformed.y!=16) return 2;\n  Matrix combined=m*m;\n  if (combined.columns[0].x!=7 || combined.columns[0].y!=10 ||\n      combined.columns[1].x!=15 || combined.columns[1].y!=22) return 3;\n  V2 chain=make()*2.0*V2(2,3);\n  if (chain.x!=22 || chain.y!=32) return 4;\n  Key k={7}; Key same={7};\n  if (k+(i32)3!=10 || k+(i64)3!=110 || !(k==same) || !(k==(i32)7)) return 5;\n  Other o={7};\n  if (o+(i32)3!=310 || o+(i64)3!=210) return 6;\n  return 42;\n}\nconst VERIFIED=verify();\nglobal i32 effects=0;\nMatrix left() { effects=effects*10+1; return make(); }\nV2 right() { effects=effects*10+2; return V2(2,3); }\ni64 main() {\n  if (VERIFIED!=42 || verify()!=42) return 1;\n  V2 r=left()*right();\n  if (effects!=12 || r.x!=11 || r.y!=16) return 2;\n  print(42); return 0;\n}\n");
+  parser_init(&parser, "alias simd f32[2] V2;\nalias V2 VectorAlias;\nstruct Matrix alias Matrix {\n  V2[2] columns;\n  Matrix operator *(f32 rhs) {\n    Matrix r={{columns[0]*rhs,columns[1]*rhs}};\n    return r;\n  }\n  V2 operator *(V2 rhs) @expression {\n    columns[0]*rhs.x+columns[1]*rhs.y;\n  }\n  Matrix operator *(Matrix rhs) {\n    Matrix r={{columns[0]*rhs.columns[0].x+columns[1]*rhs.columns[0].y,\n               columns[0]*rhs.columns[1].x+columns[1]*rhs.columns[1].y}};\n    return r;\n  }\n};\nstruct Key alias Key {\n  i32 value;\n  i32 operator +(i32 rhs) @expression { value+rhs; }\n  i32 operator +(i64 rhs) @expression { value+100+(i32)rhs; }\n  bool operator ==(Key rhs) @expression { value==rhs.value; }\n  bool operator ==(i32 rhs) @expression { value==rhs; }\n};\nstruct Other alias Other {\n  i32 value;\n  i32 operator +(i64 rhs) @expression { value+200+(i32)rhs; }\n  i32 operator +(i32 rhs) @expression { value+300+rhs; }\n};\nalias Matrix MatAlias;\nMatrix make() { Matrix m={{V2(1,2),V2(3,4)}}; return m; }\ni32 verify() {\n  Matrix m=make();\n  MatAlias scaled=m*2.0;\n  if (scaled.columns[1].y!=8 || m.columns[1].y!=4) return 1;\n  VectorAlias v=V2(2,3);\n  V2 transformed=m*v;\n  if (transformed.x!=11 || transformed.y!=16) return 2;\n  Matrix combined=m*m;\n  if (combined.columns[0].x!=7 || combined.columns[0].y!=10 ||\n      combined.columns[1].x!=15 || combined.columns[1].y!=22) return 3;\n  V2 chain=make()*2.0*V2(2,3);\n  if (chain.x!=22 || chain.y!=32) return 4;\n  Key k={7}; Key same={7};\n  if (k+(i32)3!=10 || k+(i64)3!=110 || !(k==same) || !(k==(i32)7)) return 5;\n  Other o={7};\n  if (o+(i32)3!=310 || o+(i64)3!=210) return 6;\n  return 42;\n}\nconst VERIFIED=verify();\nglobal i32 effects=0;\nMatrix left() { effects=effects*10+1; return make(); }\nV2 right() { effects=effects*10+2; return V2(2,3); }\ni64 main() {\n  if (VERIFIED!=42 || verify()!=42) return 1;\n  V2 r=left()*right();\n  if (effects!=12 || r.x!=11 || r.y!=16) return 2;\n  print(42); return 0;\n}\n");
   struct CompilerArena storage = {0};
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
@@ -4156,21 +4156,21 @@ static void fundamental_operator_overloads(void) {
   assert(operators == 9);
   compiler_arena_dispose(&storage);
   parser_dispose(&parser);
-  check_program("struct A alias A {i32 x; i32 operator +(i32 r){return r;} i32 operator +(i32 r){return r+1;}} i64 main(){return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32 operator +(i32 r){return r;} i64 operator +(i32 r){return r;}} i64 main(){return 0;}", FALSE);
-  check_program("alias i32 I; struct A alias A {i32 x; i32 operator +(I r){return r;} i32 operator +(i32 r){return r;}} i64 main(){return 0;}", FALSE);
-  check_program("alias simd f32[2] V; struct A alias A {i32 x; i32 operator *(V r){return x;} i32 operator *(simd f32[2] r){return x;}} i64 main(){return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32 operator +(i32 r){return r;} i32 operator +(i64 r){return (i32)r;}} i64 main(){A a={0};return a+(i16)1;}", FALSE);
-  check_program("struct A alias A {i32 x; i32 operator +(i64 r){return (i32)r;} i32 operator +(i32 r){return r;}} i64 main(){A a={0};return a+(i16)1;}", FALSE);
-  check_program("struct A alias A {i32 x; i32 operator +(i32 r){return r;} i32 operator +(i64 r){return (i32)r;}} i64 main(){A a={0};return a+true;}", FALSE);
-  check_program("struct A alias A {i32 x; i32 method(i32 r){return r;} i32 method(i64 r){return (i32)r;}} i64 main(){return 0;}", TRUE);
-  check_program("struct A alias A {i32 x; i32 operator +(i32 r){return x+r;} i32 operator +(bool r){return x+2;}} i64 main(){A a={1};return a+(i16)2;}", TRUE);
-  check_program("struct A alias A {i32 x; i32 operator +(i32 r){return x+r;} i32 operator +(bool r){return x+2;}} i64 main(){A a={1};return a+true;}", TRUE);
+  check_program("struct A alias A {i32 x; i32 operator +(i32 r){return r;} i32 operator +(i32 r){return r+1;}}; i64 main(){return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32 operator +(i32 r){return r;} i64 operator +(i32 r){return r;}}; i64 main(){return 0;}", FALSE);
+  check_program("alias i32 I; struct A alias A {i32 x; i32 operator +(I r){return r;} i32 operator +(i32 r){return r;}}; i64 main(){return 0;}", FALSE);
+  check_program("alias simd f32[2] V; struct A alias A {i32 x; i32 operator *(V r){return x;} i32 operator *(simd f32[2] r){return x;}}; i64 main(){return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32 operator +(i32 r){return r;} i32 operator +(i64 r){return (i32)r;}}; i64 main(){A a={0};return a+(i16)1;}", FALSE);
+  check_program("struct A alias A {i32 x; i32 operator +(i64 r){return (i32)r;} i32 operator +(i32 r){return r;}}; i64 main(){A a={0};return a+(i16)1;}", FALSE);
+  check_program("struct A alias A {i32 x; i32 operator +(i32 r){return r;} i32 operator +(i64 r){return (i32)r;}}; i64 main(){A a={0};return a+true;}", FALSE);
+  check_program("struct A alias A {i32 x; i32 method(i32 r){return r;} i32 method(i64 r){return (i32)r;}}; i64 main(){return 0;}", TRUE);
+  check_program("struct A alias A {i32 x; i32 operator +(i32 r){return x+r;} i32 operator +(bool r){return x+2;}}; i64 main(){A a={1};return a+(i16)2;}", TRUE);
+  check_program("struct A alias A {i32 x; i32 operator +(i32 r){return x+r;} i32 operator +(bool r){return x+2;}}; i64 main(){A a={1};return a+true;}", TRUE);
 }
 
 static void fundamental_unary_operators(void) {
   struct Parser parser;
-  parser_init(&parser, "alias bool Truth;\nstruct Pair alias Pair {\n  i32 x, y;\n  Pair operator -() {\n    Pair r={-x,-y}; x=99; return r;\n  }\n  Pair operator -(Pair rhs) { Pair r={x-rhs.x,y-rhs.y}; return r; }\n  Pair operator +(Pair rhs) { Pair r={x+rhs.x,y+rhs.y}; return r; }\n  Truth operator !() @expression { x==0 && y==0; }\n  Pair operator ~() { Pair r={~x,~y}; return r; }\n}\nalias Pair P;\nstruct Holder alias Holder { P value; }\nstruct Counter alias Counter { i32 value; i32 operator -() @expression { -value; } }\nP make(i32 n) { P r={n,n+1}; return r; }\ni32 measure(P p) {return p.x+p.y;}\ni32 verify() {\n  P a={2,3}; P b=-a;\n  if (b.x!=-2 || b.y!=-3 || a.x!=2) return 1;\n  P c=a-b;\n  if (c.x!=4 || c.y!=6) return 2;\n  P d=-(-a);\n  if (d.x!=2 || d.y!=3) return 3;\n  P e=~a;\n  if (e.x!=~(i32)2 || e.y!=~(i32)3) return 4;\n  P zero={0,0};\n  if (!(!zero) || !a) return 5;\n  Holder h={{5,6}};\n  P[2] arr={{1,2},{3,4}};\n  if ((-h.value).x!=-5 || (-arr[1]).y!=-4) return 6;\n  if (measure(-make(3))!=-7 || (-(a+b)).x!=0 || ((-a)+a).y!=0) return 7;\n  Counter count={8};\n  if (-count!=-8 || -(-count)!=8) return 8;\n  i32 n=5; bool ok=true;\n  if (-n!=-5 || ~n!=~(i32)5 || !ok) return 9;\n  mask[4] active={true,false,true,false};\n  if (any((!active)&active) || !all((!active)|active)) return 10;\n  return 42;\n}\nconst VERIFIED=verify();\nglobal i32 effects=0;\nP once() { effects++; return make(4); }\ni64 main(){\n  if(VERIFIED!=42 || verify()!=42)return 1;\n  P r=-once();\n  if(effects!=1 || r.x!=-4 || r.y!=-5)return 2;\n  if(false && !once())return 3;\n  if(effects!=1)return 4;\n  print(42);return 0;\n}\n");
+  parser_init(&parser, "alias bool Truth;\nstruct Pair alias Pair {\n  i32 x, y;\n  Pair operator -() {\n    Pair r={-x,-y}; x=99; return r;\n  }\n  Pair operator -(Pair rhs) { Pair r={x-rhs.x,y-rhs.y}; return r; }\n  Pair operator +(Pair rhs) { Pair r={x+rhs.x,y+rhs.y}; return r; }\n  Truth operator !() @expression { x==0 && y==0; }\n  Pair operator ~() { Pair r={~x,~y}; return r; }\n};\nalias Pair P;\nstruct Holder alias Holder { P value; };\nstruct Counter alias Counter { i32 value; i32 operator -() @expression { -value; } };\nP make(i32 n) { P r={n,n+1}; return r; }\ni32 measure(P p) {return p.x+p.y;}\ni32 verify() {\n  P a={2,3}; P b=-a;\n  if (b.x!=-2 || b.y!=-3 || a.x!=2) return 1;\n  P c=a-b;\n  if (c.x!=4 || c.y!=6) return 2;\n  P d=-(-a);\n  if (d.x!=2 || d.y!=3) return 3;\n  P e=~a;\n  if (e.x!=~(i32)2 || e.y!=~(i32)3) return 4;\n  P zero={0,0};\n  if (!(!zero) || !a) return 5;\n  Holder h={{5,6}};\n  P[2] arr={{1,2},{3,4}};\n  if ((-h.value).x!=-5 || (-arr[1]).y!=-4) return 6;\n  if (measure(-make(3))!=-7 || (-(a+b)).x!=0 || ((-a)+a).y!=0) return 7;\n  Counter count={8};\n  if (-count!=-8 || -(-count)!=8) return 8;\n  i32 n=5; bool ok=true;\n  if (-n!=-5 || ~n!=~(i32)5 || !ok) return 9;\n  mask[4] active={true,false,true,false};\n  if (any((!active)&active) || !all((!active)|active)) return 10;\n  return 42;\n}\nconst VERIFIED=verify();\nglobal i32 effects=0;\nP once() { effects++; return make(4); }\ni64 main(){\n  if(VERIFIED!=42 || verify()!=42)return 1;\n  P r=-once();\n  if(effects!=1 || r.x!=-4 || r.y!=-5)return 2;\n  if(false && !once())return 3;\n  if(effects!=1)return 4;\n  print(42);return 0;\n}\n");
   struct CompilerArena storage = {0};
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
@@ -4186,18 +4186,18 @@ static void fundamental_unary_operators(void) {
   assert(unary == 4 && binary == 2);
   compiler_arena_dispose(&storage);
   parser_dispose(&parser);
-  check_program("struct A alias A {i32 x; A operator -(){A a={x};return a;} A operator -(){A a={x};return a;}} i64 main(){return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; A operator -(){A a={x};return a;} i32 operator -(){return x;}} i64 main(){return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; A operator -(A rhs){return rhs;}} i64 main(){A a={1}; A b=-a;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; A operator -(){A a={x};return a;}} i64 main(){A a={1}; A b=a-a;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32 operator ~(){return x;}} i64 main(){A a={1};if(!a)return 1;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; A operator -(){A a={x};return a;}} i64 main(){A a={1};(-a).x=2;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; A operator -(){A a={x};return a;}} i64 main(){A a={1};i32* p=&(-a).x;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; A operator -(){A a={x};return a;} A operator -(){A a={x};return a;}}; i64 main(){return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; A operator -(){A a={x};return a;} i32 operator -(){return x;}}; i64 main(){return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; A operator -(A rhs){return rhs;}}; i64 main(){A a={1}; A b=-a;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; A operator -(){A a={x};return a;}}; i64 main(){A a={1}; A b=a-a;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32 operator ~(){return x;}}; i64 main(){A a={1};if(!a)return 1;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; A operator -(){A a={x};return a;}}; i64 main(){A a={1};(-a).x=2;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; A operator -(){A a={x};return a;}}; i64 main(){A a={1};i32* p=&(-a).x;return 0;}", FALSE);
 }
 
 static void fundamental_index_operators(void) {
   struct Parser parser;
-  parser_init(&parser, "alias simd f32[2] V2;\nstruct Matrix2 alias Matrix2 {\n  V2[2] columns;\n  V2 operator [](usize index) { return columns[index]; }\n}\nstruct Pair alias Pair {\n  i32 x, y;\n  i32 operator [](i32 index) @expression { x+index; }\n  i32 operator [](u64 index) @expression { y+(i32)index; }\n}\nstruct Table alias Table {\n  Pair[2] entries;\n  Pair operator [](usize index) { Pair copy=entries[index]; copy.x+=1; return copy; }\n}\nstruct Matrices alias Matrices { Matrix2 value; Matrix2 operator [](usize i){return value;} }\nstruct Holder alias Holder { Matrix2 matrix; Table table; }\nalias Matrix2 M;\nM make() { M m={{V2(1,2),V2(3,4)}}; return m; }\ni32 verify() {\n  M m=make();\n  V2 v=m[1];\n  if(v.x!=3.0 || v.y!=4.0 || m[0][1]!=2.0) return 1;\n  if(make()[1].y!=4.0) return 2;\n  Table table={{{10,20},{30,40}}};\n  if(table[1].x!=31 || table[0][(i32)2]!=13 || table[1][(u64)3]!=43) return 3;\n  Pair p=table[0];\n  if(p.x!=11 || table.entries[0].x!=10) return 4;\n  Holder holder={m,table};\n  if(holder.matrix[1][0]!=3.0 || holder.table[0].y!=20) return 5;\n  M[2] arr={m,m};\n  if(arr[1][0].x!=1.0) return 6;\n  // Native indexing must coexist in the same compilation unit.\n  i32[2][3] grid={{1,2,3},{4,5,6}};\n  if(grid[1][2]!=6)return 7;\n  soa Pair[3] columns;\n  columns.x[1]=15;\n  if(columns[1][(i32)2]!=17)return 8;\n  aosoa_components(4) Pair[5] split;\n  split.x[4]=17;\n  if(split[4][(i32)3]!=20 || split.blocks[1].x[0]!=17)return 9;\n  Matrices ms={m};\n  if(ms[0].columns[1].x!=3.0 || ms[0][1][1]!=4.0)return 10;\n  V2[2] copied=ms[0].columns;\n  if(copied[1].y!=4.0)return 11;\n  return 42;\n}\nconst VERIFIED=verify();\nglobal i32 effects=0;\nM once() { effects=effects*10+1; return make(); }\nusize index_once() { effects=effects*10+2; return 1; }\ni64 main() {\n  if(VERIFIED!=42 || verify()!=42)return 1;\n  f32 x=once()[index_once()][0];\n  if(effects!=12 || x!=3.0)return 2;\n  M m=make();\n  V2 a=m[0]+m[1];\n  if(a.x!=4.0 || a.y!=6.0)return 3;\n  M* ptr=&m;\n  if((*ptr)[1].y!=4.0)return 4;\n  view aosoa_components(4) Pair[] view_pairs;\n  align(32) u8[128] raw=0;\n  if(!layout_bind(&view_pairs,raw,size(raw),5))return 5;\n  view_pairs.x[4]=15;\n  if(view_pairs[4][(i32)2]!=17 || view_pairs.blocks[1].x[0]!=15)return 6;\n  print(42);return 0;\n}\n");
+  parser_init(&parser, "alias simd f32[2] V2;\nstruct Matrix2 alias Matrix2 {\n  V2[2] columns;\n  V2 operator [](usize index) { return columns[index]; }\n};\nstruct Pair alias Pair {\n  i32 x, y;\n  i32 operator [](i32 index) @expression { x+index; }\n  i32 operator [](u64 index) @expression { y+(i32)index; }\n};\nstruct Table alias Table {\n  Pair[2] entries;\n  Pair operator [](usize index) { Pair copy=entries[index]; copy.x+=1; return copy; }\n};\nstruct Matrices alias Matrices { Matrix2 value; Matrix2 operator [](usize i){return value;} };\nstruct Holder alias Holder { Matrix2 matrix; Table table; };\nalias Matrix2 M;\nM make() { M m={{V2(1,2),V2(3,4)}}; return m; }\ni32 verify() {\n  M m=make();\n  V2 v=m[1];\n  if(v.x!=3.0 || v.y!=4.0 || m[0][1]!=2.0) return 1;\n  if(make()[1].y!=4.0) return 2;\n  Table table={{{10,20},{30,40}}};\n  if(table[1].x!=31 || table[0][(i32)2]!=13 || table[1][(u64)3]!=43) return 3;\n  Pair p=table[0];\n  if(p.x!=11 || table.entries[0].x!=10) return 4;\n  Holder holder={m,table};\n  if(holder.matrix[1][0]!=3.0 || holder.table[0].y!=20) return 5;\n  M[2] arr={m,m};\n  if(arr[1][0].x!=1.0) return 6;\n  // Native indexing must coexist in the same compilation unit.\n  i32[2][3] grid={{1,2,3},{4,5,6}};\n  if(grid[1][2]!=6)return 7;\n  soa Pair[3] columns;\n  columns.x[1]=15;\n  if(columns[1][(i32)2]!=17)return 8;\n  aosoa_components(4) Pair[5] split;\n  split.x[4]=17;\n  if(split[4][(i32)3]!=20 || split.blocks[1].x[0]!=17)return 9;\n  Matrices ms={m};\n  if(ms[0].columns[1].x!=3.0 || ms[0][1][1]!=4.0)return 10;\n  V2[2] copied=ms[0].columns;\n  if(copied[1].y!=4.0)return 11;\n  return 42;\n}\nconst VERIFIED=verify();\nglobal i32 effects=0;\nM once() { effects=effects*10+1; return make(); }\nusize index_once() { effects=effects*10+2; return 1; }\ni64 main() {\n  if(VERIFIED!=42 || verify()!=42)return 1;\n  f32 x=once()[index_once()][0];\n  if(effects!=12 || x!=3.0)return 2;\n  M m=make();\n  V2 a=m[0]+m[1];\n  if(a.x!=4.0 || a.y!=6.0)return 3;\n  M* ptr=&m;\n  if((*ptr)[1].y!=4.0)return 4;\n  view aosoa_components(4) Pair[] view_pairs;\n  align(32) u8[128] raw=0;\n  if(!layout_bind(&view_pairs,raw,size(raw),5))return 5;\n  view_pairs.x[4]=15;\n  if(view_pairs[4][(i32)2]!=17 || view_pairs.blocks[1].x[0]!=15)return 6;\n  print(42);return 0;\n}\n");
   struct CompilerArena storage = {0};
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
@@ -4213,25 +4213,25 @@ static void fundamental_index_operators(void) {
   assert(index_ops == 5);
   compiler_arena_dispose(&storage);
   parser_dispose(&parser);
-  check_program("struct A alias A {i32 x; i32 operator [](usize i){return x+(i32)i;}} i64 main(){A a={1};a[0]=3;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32 operator [](usize i){return x+(i32)i;}} i64 main(){A a={1};a[0]+=3;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32 operator [](usize i){return x+(i32)i;}} i64 main(){A a={1};i32* p=&a[0];return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32 operator [](usize i){return x+(i32)i;}} i64 main(){A a={1};i32 b=a[1.5];return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32 operator [](usize i){return x+(i32)i;}} i64 main(){A a={1};i32 b=*a;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32 operator [](usize i){return x+(i32)i;}} i64 main(){A a={1};i32 b=a->x;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32 operator [](usize i){return x+(i32)i;}} i64 main(){A a={1};bool b=a[0];return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC2 "struct A alias A {vec2 v; vec2 operator [](usize i){return v;}} i64 main(){A a={vec2(1)};a[0][0]=3;return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC2 "struct A alias A {vec2 v; vec2 operator [](usize i){return v;}} i64 main(){A a={vec2(1)};a[0].x=3;return 0;}", FALSE);
-  check_program("struct B alias B {i32 x;} struct A alias A {B v; B operator [](usize i){return v;}} i64 main(){A a={{1}};a[0].x=3;return 0;}", FALSE);
-  check_program("struct B alias B {i32 x;} struct A alias A {B v; B operator [](usize i){return v;}} i64 main(){A a={{1}};i32* p=&a[0].x;return 0;}", FALSE);
-  check_program("alias usize Index; struct A alias A {i32 x; i32 operator [](usize i){return x;} i32 operator [](Index i){return x;}} i64 main(){return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32 operator [](i32 i){return x;} i32 operator [](i64 i){return x;}} i64 main(){A a={1};i16 i=1;i32 x=a[i];return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32 operator [](usize i){return x;}} struct B alias B {i32 x;} i64 main(){B b={1};i32 x=b[0];return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32 operator [](usize i){return x+(i32)i;}}; i64 main(){A a={1};a[0]=3;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32 operator [](usize i){return x+(i32)i;}}; i64 main(){A a={1};a[0]+=3;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32 operator [](usize i){return x+(i32)i;}}; i64 main(){A a={1};i32* p=&a[0];return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32 operator [](usize i){return x+(i32)i;}}; i64 main(){A a={1};i32 b=a[1.5];return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32 operator [](usize i){return x+(i32)i;}}; i64 main(){A a={1};i32 b=*a;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32 operator [](usize i){return x+(i32)i;}}; i64 main(){A a={1};i32 b=a->x;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32 operator [](usize i){return x+(i32)i;}}; i64 main(){A a={1};bool b=a[0];return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC2 "struct A alias A {vec2 v; vec2 operator [](usize i){return v;}}; i64 main(){A a={vec2(1)};a[0][0]=3;return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC2 "struct A alias A {vec2 v; vec2 operator [](usize i){return v;}}; i64 main(){A a={vec2(1)};a[0].x=3;return 0;}", FALSE);
+  check_program("struct B alias B {i32 x;}; struct A alias A {B v; B operator [](usize i){return v;}}; i64 main(){A a={{1}};a[0].x=3;return 0;}", FALSE);
+  check_program("struct B alias B {i32 x;}; struct A alias A {B v; B operator [](usize i){return v;}}; i64 main(){A a={{1}};i32* p=&a[0].x;return 0;}", FALSE);
+  check_program("alias usize Index; struct A alias A {i32 x; i32 operator [](usize i){return x;} i32 operator [](Index i){return x;}}; i64 main(){return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32 operator [](i32 i){return x;} i32 operator [](i64 i){return x;}}; i64 main(){A a={1};i16 i=1;i32 x=a[i];return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32 operator [](usize i){return x;}}; struct B alias B {i32 x;}; i64 main(){B b={1};i32 x=b[0];return 0;}", FALSE);
 }
 
 static void fundamental_writable_index(void) {
   struct Parser parser;
-  parser_init(&parser, "alias simd f32[4] V4;\nstruct Matrix alias Matrix {\n  V4[4] columns;\n  V4* operator [](usize i) { return &columns[i]; }\n}\nstruct Entry alias Entry { i32 value; }\nstruct Table alias Table {\n  Entry[2] entries;\n  Entry* operator [](usize i) { return &entries[i]; }\n}\nstruct Holder alias Holder { Matrix matrix; Table table; }\nstruct Scalars alias Scalars {\n  i32[4] items;\n  i32* operator [](usize i) { return &items[i]; }\n}\nglobal i32 effects=0;\nMatrix* receiver(Matrix* m) { effects=effects*10+1; return m; }\nusize idx() { effects=effects*10+2; return 2; }\nf32 rhs() { effects=effects*10+3; return 5.0; }\ni64 main() {\n  Matrix m={{V4(0),V4(0),V4(0),V4(0)}};\n  m[2]=V4(1);\n  m[2][1]=5.0;\n  m[2].x+=10.0;\n  V4* p=&m[2];\n  if(p[0].x!=11.0 || m.columns[2].y!=5.0)return 1;\n  m[2]+=V4(1);\n  if(m[2].x!=12.0 || m[2][1]!=6.0)return 2;\n  (*receiver(&m))[idx()][1]=rhs();\n  if(effects!=123 || m[2].y!=5.0)return 3;\n  Table t={{{1},{2}}};\n  t[1].value++;\n  Entry e=t[1];\n  if(e.value!=3)return 4;\n  t[0]=e;\n  Entry* ep=&t[0];\n  ep->value+=2;\n  if(t[0].value!=5)return 5;\n  Holder h={m,t};\n  h.matrix[0]=V4(9);\n  if(h.matrix[0].w!=9.0)return 6;\n  Scalars s={{1,2,3,4}};\n  s[1]++;\n  s[2]*=4;\n  i32* ip=&s[2];\n  if(s[1]!=3 || *ip!=12)return 7;\n  print(42);return 0;\n}\n");
+  parser_init(&parser, "alias simd f32[4] V4;\nstruct Matrix alias Matrix {\n  V4[4] columns;\n  V4* operator [](usize i) { return &columns[i]; }\n};\nstruct Entry alias Entry { i32 value; };\nstruct Table alias Table {\n  Entry[2] entries;\n  Entry* operator [](usize i) { return &entries[i]; }\n};\nstruct Holder alias Holder { Matrix matrix; Table table; };\nstruct Scalars alias Scalars {\n  i32[4] items;\n  i32* operator [](usize i) { return &items[i]; }\n};\nglobal i32 effects=0;\nMatrix* receiver(Matrix* m) { effects=effects*10+1; return m; }\nusize idx() { effects=effects*10+2; return 2; }\nf32 rhs() { effects=effects*10+3; return 5.0; }\ni64 main() {\n  Matrix m={{V4(0),V4(0),V4(0),V4(0)}};\n  m[2]=V4(1);\n  m[2][1]=5.0;\n  m[2].x+=10.0;\n  V4* p=&m[2];\n  if(p[0].x!=11.0 || m.columns[2].y!=5.0)return 1;\n  m[2]+=V4(1);\n  if(m[2].x!=12.0 || m[2][1]!=6.0)return 2;\n  (*receiver(&m))[idx()][1]=rhs();\n  if(effects!=123 || m[2].y!=5.0)return 3;\n  Table t={{{1},{2}}};\n  t[1].value++;\n  Entry e=t[1];\n  if(e.value!=3)return 4;\n  t[0]=e;\n  Entry* ep=&t[0];\n  ep->value+=2;\n  if(t[0].value!=5)return 5;\n  Holder h={m,t};\n  h.matrix[0]=V4(9);\n  if(h.matrix[0].w!=9.0)return 6;\n  Scalars s={{1,2,3,4}};\n  s[1]++;\n  s[2]*=4;\n  i32* ip=&s[2];\n  if(s[1]!=3 || *ip!=12)return 7;\n  print(42);return 0;\n}\n");
   struct CompilerArena storage = {0};
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
@@ -4257,20 +4257,20 @@ static void fundamental_writable_index(void) {
   assert(ops==3 && lowered>=5);
   compiler_arena_dispose(&storage);
   parser_dispose(&parser);
-  check_program("struct A alias A {i32 x; i32* operator [](usize i){return &x;}} A make(){A a={1};return a;} i64 main(){i32 x=make()[0];return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32* operator [](usize i){return &x;}} const A a={1}; i64 main(){i32 x=a[0];return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32* operator [](usize i){return &x;}} i64 main(){A a={1};a[0]=true;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32* operator [](usize i){return &x;}} i64 main(){A a={1};i32 x=a[1.5];return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32* operator [](usize i){return &x;}} i64 main(){soa A[3] a; a[0][0]=1;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32* operator [](usize i){return &x;}} i64 main(){aosoa_components(4) A[5] a; i32 x=a[0][0];return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32* operator [](usize i){return &x;}} i32 work(){A a={1};return a[0];} const R=work();i64 main(){return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32* operator [](usize i){return &x;} i32 operator [](i32 i){return x;}} i64 main(){return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32* operator [](usize i){return &x;} i32* operator [](i32 i){return &x;}} i64 main(){return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32* operator [](usize i){return &x;}}; A make(){A a={1};return a;} i64 main(){i32 x=make()[0];return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32* operator [](usize i){return &x;}}; const A a={1}; i64 main(){i32 x=a[0];return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32* operator [](usize i){return &x;}}; i64 main(){A a={1};a[0]=true;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32* operator [](usize i){return &x;}}; i64 main(){A a={1};i32 x=a[1.5];return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32* operator [](usize i){return &x;}}; i64 main(){soa A[3] a; a[0][0]=1;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32* operator [](usize i){return &x;}}; i64 main(){aosoa_components(4) A[5] a; i32 x=a[0][0];return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32* operator [](usize i){return &x;}}; i32 work(){A a={1};return a[0];} const R=work();i64 main(){return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32* operator [](usize i){return &x;} i32 operator [](i32 i){return x;}}; i64 main(){return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32* operator [](usize i){return &x;} i32* operator [](i32 i){return &x;}}; i64 main(){return 0;}", FALSE);
 }
 
 static void fundamental_compound_operators(void) {
   struct Parser parser;
-  parser_init(&parser, "alias simd f32[2] V2;\nstruct Number alias Number {\n  i32 value;\n  Number operator +(Number rhs) { Number r={value+rhs.value}; return r; }\n  Number operator +(i32 rhs) { Number r={value+rhs}; return r; }\n  Number operator -(i32 rhs) { Number r={value-rhs}; return r; }\n  Number operator *(i32 rhs) { Number r={value*rhs}; return r; }\n  Number operator /(i32 rhs) { Number r={value/rhs}; return r; }\n}\nstruct Matrix alias Matrix {\n  V2[2] columns;\n  Matrix operator *(f32 rhs) { Matrix r={{columns[0]*rhs,columns[1]*rhs}}; return r; }\n  Matrix operator *(Matrix rhs) { Matrix r={{columns[0]*rhs.columns[0].x+columns[1]*rhs.columns[0].y,columns[0]*rhs.columns[1].x+columns[1]*rhs.columns[1].y}}; return r; }\n  V2 operator *(V2 rhs) @expression { columns[0]*rhs.x+columns[1]*rhs.y; }\n}\nstruct Holder alias Holder { Number n; }\nstruct Table alias Table { Number[2] items; Number* operator [](usize i) { return &items[i]; } }\ni32 verify() {\n  Number n={10}; Number other={5}; n+=other; n+=2; n-=3; n*=3; n/=2;\n  if(n.value!=21 || other.value!=5)return 1;\n  n+=n;\n  if(n.value!=42)return 2;\n  Holder h={n}; h.n-=2; if(h.n.value!=40)return 3;\n  Number[2] arr={n,other}; usize i=1; arr[i]+=7;\n  if(arr[0].value!=42 || arr[1].value!=12)return 4;\n  Matrix m={{V2(1,2),V2(3,4)}}; m*=2.0; m*=m;\n  if(m.columns[0].x!=28 || m.columns[1].y!=88)return 5;\n  return 42;\n}\nconst VERIFIED=verify();\nglobal i32 effects=0;\nTable* receiver(Table* t) { effects=effects*10+1; return t; }\nusize index() { effects=effects*10+2; return 1; }\ni32 rhs(Number* p) { effects=effects*10+3; p->value=100; return 5; }\ni64 main() {\n  if(VERIFIED!=42 || verify()!=42)return 1;\n  Table t={{{10},{20}}};\n  (*receiver(&t))[index()]+=rhs(&t.items[1]);\n  if(effects!=123 || t[1].value!=25 || t[0].value!=10)return 2;\n  Number* p=&t.items[0]; (*p)*=3;\n  if(p->value!=30)return 3;\n  Holder h={{10}}; Holder* hp=&h; hp->n+=2;\n  if(h.n.value!=12)return 4;\n  print(42); return 0;\n}\n");
+  parser_init(&parser, "alias simd f32[2] V2;\nstruct Number alias Number {\n  i32 value;\n  Number operator +(Number rhs) { Number r={value+rhs.value}; return r; }\n  Number operator +(i32 rhs) { Number r={value+rhs}; return r; }\n  Number operator -(i32 rhs) { Number r={value-rhs}; return r; }\n  Number operator *(i32 rhs) { Number r={value*rhs}; return r; }\n  Number operator /(i32 rhs) { Number r={value/rhs}; return r; }\n};\nstruct Matrix alias Matrix {\n  V2[2] columns;\n  Matrix operator *(f32 rhs) { Matrix r={{columns[0]*rhs,columns[1]*rhs}}; return r; }\n  Matrix operator *(Matrix rhs) { Matrix r={{columns[0]*rhs.columns[0].x+columns[1]*rhs.columns[0].y,columns[0]*rhs.columns[1].x+columns[1]*rhs.columns[1].y}}; return r; }\n  V2 operator *(V2 rhs) @expression { columns[0]*rhs.x+columns[1]*rhs.y; }\n};\nstruct Holder alias Holder { Number n; };\nstruct Table alias Table { Number[2] items; Number* operator [](usize i) { return &items[i]; } };\ni32 verify() {\n  Number n={10}; Number other={5}; n+=other; n+=2; n-=3; n*=3; n/=2;\n  if(n.value!=21 || other.value!=5)return 1;\n  n+=n;\n  if(n.value!=42)return 2;\n  Holder h={n}; h.n-=2; if(h.n.value!=40)return 3;\n  Number[2] arr={n,other}; usize i=1; arr[i]+=7;\n  if(arr[0].value!=42 || arr[1].value!=12)return 4;\n  Matrix m={{V2(1,2),V2(3,4)}}; m*=2.0; m*=m;\n  if(m.columns[0].x!=28 || m.columns[1].y!=88)return 5;\n  return 42;\n}\nconst VERIFIED=verify();\nglobal i32 effects=0;\nTable* receiver(Table* t) { effects=effects*10+1; return t; }\nusize index() { effects=effects*10+2; return 1; }\ni32 rhs(Number* p) { effects=effects*10+3; p->value=100; return 5; }\ni64 main() {\n  if(VERIFIED!=42 || verify()!=42)return 1;\n  Table t={{{10},{20}}};\n  (*receiver(&t))[index()]+=rhs(&t.items[1]);\n  if(effects!=123 || t[1].value!=25 || t[0].value!=10)return 2;\n  Number* p=&t.items[0]; (*p)*=3;\n  if(p->value!=30)return 3;\n  Holder h={{10}}; Holder* hp=&h; hp->n+=2;\n  if(h.n.value!=12)return 4;\n  print(42); return 0;\n}\n");
   struct CompilerArena storage = {0};
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
@@ -4293,19 +4293,19 @@ static void fundamental_compound_operators(void) {
   assert(selected==13);
   compiler_arena_dispose(&storage);
   parser_dispose(&parser);
-  check_program("struct A alias A {i32 x; A operator +(i32 r){A a={x+r};return a;}} i64 main(){A a={1};a*=2;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; A operator +(i32 r){A a={x+r};return a;}} i64 main(){A a={1};a+=true;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; A operator +(i32 r){A a={x+r};return a;}} i64 main(){const A a={1};a+=1;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; A operator +(i32 r){A a={x+r};return a;}} i64 main(){A a={1};a++;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; A operator +(i32 r){A a={x+r};return a;}} i64 main(){soa A[3] a; a[0]+=1;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; A operator +(i32 r){A a={x+r};return a;}} i64 main(){aosoa_components(4) A[3] a; a[0]+=1;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32 operator +(i32 r){return x+r;}} i64 main(){A a={1};a+=2;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; A operator +(i32 r){A a={r};return a;} A operator +(i64 r){A a={(i32)r};return a;}} i64 main(){A a={1};a+=(i16)2;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; A operator +(i32 r){A a={x+r};return a;}}; i64 main(){A a={1};a*=2;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; A operator +(i32 r){A a={x+r};return a;}}; i64 main(){A a={1};a+=true;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; A operator +(i32 r){A a={x+r};return a;}}; i64 main(){const A a={1};a+=1;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; A operator +(i32 r){A a={x+r};return a;}}; i64 main(){A a={1};a++;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; A operator +(i32 r){A a={x+r};return a;}}; i64 main(){soa A[3] a; a[0]+=1;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; A operator +(i32 r){A a={x+r};return a;}}; i64 main(){aosoa_components(4) A[3] a; a[0]+=1;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32 operator +(i32 r){return x+r;}}; i64 main(){A a={1};a+=2;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; A operator +(i32 r){A a={r};return a;} A operator +(i64 r){A a={(i32)r};return a;}}; i64 main(){A a={1};a+=(i16)2;return 0;}", FALSE);
 }
 
 static void fundamental_symmetric_operators(void) {
   struct Parser parser;
-  parser_init(&parser, "alias simd f32[2] V2;\nstruct Matrix alias Matrix {\n  V2[2] columns;\n  Matrix operator *(f32 rhs) @symmetric {\n    Matrix r={{columns[0]*rhs,columns[1]*rhs}}; return r;\n  }\n  V2 operator *(V2 rhs) @expression { columns[0]*rhs.x+columns[1]*rhs.y; }\n  Matrix operator *(Matrix rhs) {\n    Matrix r={{columns[0]*rhs.columns[0].x+columns[1]*rhs.columns[0].y,columns[0]*rhs.columns[1].x+columns[1]*rhs.columns[1].y}}; return r;\n  }\n}\nstruct Number alias Number {\n  i32 value;\n  Number operator +(i32 rhs) @symmetric { Number n={value+rhs}; return n; }\n  Number operator +(i64 rhs) { Number n={value+(i32)rhs+100}; return n; }\n  Number operator *(i32 rhs) @symmetric { Number n={value*rhs}; return n; }\n}\nalias Number N;\nstruct Holder alias Holder { Number n; }\ni32 ct_scalar(i32[1] state) { state[0]=state[0]*10+1; return 2; }\nNumber ct_record(i32[1] state) { state[0]=state[0]*10+2; Number n={5}; return n; }\ni32 verify() {\n  Matrix m={{V2(1,2),V2(3,4)}};\n  Matrix a=2.0*m; Matrix b=m*2.0;\n  if(a.columns[0].y!=4 || a.columns[1].x!=6 || b.columns[1].y!=8)return 1;\n  Matrix c=3.0*(2.0*m); if(c.columns[0].x!=6)return 2;\n  V2 v=m*V2(2,3); if(v.x!=11 || v.y!=16)return 3;\n  N n={10}; N k=2+n; if(k.value!=12)return 4;\n  k=n+(i64)2; if(k.value!=112)return 5;\n  Holder h={n}; k=3*h.n; if(k.value!=30)return 6;\n  N[2] items={n,k}; k=2*items[1]; if(k.value!=60)return 7;\n  k=(2+3)*n; if(k.value!=50)return 8;\n  i32[1] state=0; N ordered=ct_scalar(state)*ct_record(state);\n  if(ordered.value!=10 || state[0]!=12)return 9;\n  return 42;\n}\nconst VERIFIED=verify();\nglobal i32 effects=0;\ni32 scalar(){ effects=effects*10+1; return 2; }\nNumber record(){ effects=effects*10+2; Number n={5}; return n; }\ni64 main(){\n  if(VERIFIED!=42 || verify()!=42)return 1;\n  Number n=scalar()*record();\n  if(n.value!=10 || effects!=12)return 2;\n  effects=0;\n  n=record()*scalar();\n  if(n.value!=10 || effects!=21)return 3;\n  print(42); return 0;\n}\n");
+  parser_init(&parser, "alias simd f32[2] V2;\nstruct Matrix alias Matrix {\n  V2[2] columns;\n  Matrix operator *(f32 rhs) @symmetric {\n    Matrix r={{columns[0]*rhs,columns[1]*rhs}}; return r;\n  }\n  V2 operator *(V2 rhs) @expression { columns[0]*rhs.x+columns[1]*rhs.y; }\n  Matrix operator *(Matrix rhs) {\n    Matrix r={{columns[0]*rhs.columns[0].x+columns[1]*rhs.columns[0].y,columns[0]*rhs.columns[1].x+columns[1]*rhs.columns[1].y}}; return r;\n  }\n};\nstruct Number alias Number {\n  i32 value;\n  Number operator +(i32 rhs) @symmetric { Number n={value+rhs}; return n; }\n  Number operator +(i64 rhs) { Number n={value+(i32)rhs+100}; return n; }\n  Number operator *(i32 rhs) @symmetric { Number n={value*rhs}; return n; }\n};\nalias Number N;\nstruct Holder alias Holder { Number n; };\ni32 ct_scalar(i32[1] state) { state[0]=state[0]*10+1; return 2; }\nNumber ct_record(i32[1] state) { state[0]=state[0]*10+2; Number n={5}; return n; }\ni32 verify() {\n  Matrix m={{V2(1,2),V2(3,4)}};\n  Matrix a=2.0*m; Matrix b=m*2.0;\n  if(a.columns[0].y!=4 || a.columns[1].x!=6 || b.columns[1].y!=8)return 1;\n  Matrix c=3.0*(2.0*m); if(c.columns[0].x!=6)return 2;\n  V2 v=m*V2(2,3); if(v.x!=11 || v.y!=16)return 3;\n  N n={10}; N k=2+n; if(k.value!=12)return 4;\n  k=n+(i64)2; if(k.value!=112)return 5;\n  Holder h={n}; k=3*h.n; if(k.value!=30)return 6;\n  N[2] items={n,k}; k=2*items[1]; if(k.value!=60)return 7;\n  k=(2+3)*n; if(k.value!=50)return 8;\n  i32[1] state=0; N ordered=ct_scalar(state)*ct_record(state);\n  if(ordered.value!=10 || state[0]!=12)return 9;\n  return 42;\n}\nconst VERIFIED=verify();\nglobal i32 effects=0;\ni32 scalar(){ effects=effects*10+1; return 2; }\nNumber record(){ effects=effects*10+2; Number n={5}; return n; }\ni64 main(){\n  if(VERIFIED!=42 || verify()!=42)return 1;\n  Number n=scalar()*record();\n  if(n.value!=10 || effects!=12)return 2;\n  effects=0;\n  n=record()*scalar();\n  if(n.value!=10 || effects!=21)return 3;\n  print(42); return 0;\n}\n");
   struct CompilerArena storage = {0};
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
@@ -4328,16 +4328,16 @@ static void fundamental_symmetric_operators(void) {
   assert(reversed==1);
   compiler_arena_dispose(&storage);
   parser_dispose(&parser);
-  check_program("struct A alias A {i32 x; A operator +(i32 r) @symmetric {A a={x+r};return a;} A operator +(i64 r){A a={x+(i32)r};return a;}} i64 main(){A a={1}; A b=(i64)2+a;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; A operator +(i32 r) @symmetric {A a={x+r};return a;} A operator +(i64 r){A a={x+(i32)r};return a;}} i64 main(){A a={1}; A b=true+a;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; A operator +(i32 r) @symmetric {A a={x+r};return a;} A operator +(i64 r){A a={x+(i32)r};return a;}} i64 main(){A a={1}; A b=2-a;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; A operator *(i32 r){A a={x*r};return a;}} i64 main(){A a={1};A b=2*a;return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; A operator *(i32 r) @symmetric {A a={x*r};return a;} A operator *(i64 r) @symmetric {A a={x*(i32)r};return a;}} i64 main(){A a={1};A b=(i16)2*a;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; A operator +(i32 r) @symmetric {A a={x+r};return a;} A operator +(i64 r){A a={x+(i32)r};return a;}}; i64 main(){A a={1}; A b=(i64)2+a;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; A operator +(i32 r) @symmetric {A a={x+r};return a;} A operator +(i64 r){A a={x+(i32)r};return a;}}; i64 main(){A a={1}; A b=true+a;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; A operator +(i32 r) @symmetric {A a={x+r};return a;} A operator +(i64 r){A a={x+(i32)r};return a;}}; i64 main(){A a={1}; A b=2-a;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; A operator *(i32 r){A a={x*r};return a;}}; i64 main(){A a={1};A b=2*a;return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; A operator *(i32 r) @symmetric {A a={x*r};return a;} A operator *(i64 r) @symmetric {A a={x*(i32)r};return a;}}; i64 main(){A a={1};A b=(i16)2*a;return 0;}", FALSE);
 }
 
 static void fundamental_designated_index(void) {
   struct Parser parser;
-  parser_init(&parser, "alias simd f32[2] V2;\nstruct Matrix alias Matrix {\n  u32 marker;\n  @index V2[2] columns;\n  Matrix operator *(f32 s) { Matrix m={marker,{columns[0]*s,columns[1]*s}}; return m; }\n}\nstruct Grid alias Grid { @index i32[2][3] rows; }\nstruct Entry alias Entry { i32 value; }\nstruct Table alias Table { @index Entry[2] items; }\nstruct Holder alias Holder { Table table; }\nMatrix make_matrix() { Matrix m={7,{V2(1,2),V2(3,4)}}; return m; }\ni32 verify() {\n  Matrix m=make_matrix();\n  m[0]=V2(5,6); m[1].x+=2.0; m[0][1]=9.0;\n  m[1]+=V2(1); m*=2.0;\n  if(m.marker!=7 || m.columns[0].y!=18 || m[1].x!=12 || m[1].y!=10) return 1;\n  Grid g={0}; g[1][2]=42; g[0]=g[1];\n  i32[3] row=g[0]; if(row[2]!=42) return 2;\n  Holder h={{{{1},{2}}}}; h.table[1].value+=40;\n  if(h.table[1].value!=42) return 3;\n  if(make_matrix()[1].y!=4) return 4;\n  return 42;\n}\nconst VERIFIED=verify();\nglobal i32 effects=0;\nTable* receiver(Table* t){effects=effects*10+1;return t;}\nusize index(){effects=effects*10+2;return 1;}\ni32 rhs(){effects=effects*10+3;return 40;}\nvoid fill(i32[3] row){row[0]=42;}\ni64 main(){\n  if(VERIFIED!=42 || verify()!=42) return 1;\n  Table t={{{1},{2}}};\n  (*receiver(&t))[index()].value+=rhs();\n  if(effects!=123 || t[1].value!=42)return 2;\n  Entry* e=&t[0]; e->value=42; if(t.items[0].value!=42)return 3;\n  Grid g={0}; fill(g[1]); if(g[1][0]!=42)return 4;\n  Matrix m=make_matrix(); V2* c=&m[0]; *c=V2(42); if(m[0].x!=42)return 5;\n  print(42);return 0;\n}\n");
+  parser_init(&parser, "alias simd f32[2] V2;\nstruct Matrix alias Matrix {\n  u32 marker;\n  @index V2[2] columns;\n  Matrix operator *(f32 s) { Matrix m={marker,{columns[0]*s,columns[1]*s}}; return m; }\n};\nstruct Grid alias Grid { @index i32[2][3] rows; };\nstruct Entry alias Entry { i32 value; };\nstruct Table alias Table { @index Entry[2] items; };\nstruct Holder alias Holder { Table table; };\nMatrix make_matrix() { Matrix m={7,{V2(1,2),V2(3,4)}}; return m; }\ni32 verify() {\n  Matrix m=make_matrix();\n  m[0]=V2(5,6); m[1].x+=2.0; m[0][1]=9.0;\n  m[1]+=V2(1); m*=2.0;\n  if(m.marker!=7 || m.columns[0].y!=18 || m[1].x!=12 || m[1].y!=10) return 1;\n  Grid g={0}; g[1][2]=42; g[0]=g[1];\n  i32[3] row=g[0]; if(row[2]!=42) return 2;\n  Holder h={{{{1},{2}}}}; h.table[1].value+=40;\n  if(h.table[1].value!=42) return 3;\n  if(make_matrix()[1].y!=4) return 4;\n  return 42;\n}\nconst VERIFIED=verify();\nglobal i32 effects=0;\nTable* receiver(Table* t){effects=effects*10+1;return t;}\nusize index(){effects=effects*10+2;return 1;}\ni32 rhs(){effects=effects*10+3;return 40;}\nvoid fill(i32[3] row){row[0]=42;}\ni64 main(){\n  if(VERIFIED!=42 || verify()!=42) return 1;\n  Table t={{{1},{2}}};\n  (*receiver(&t))[index()].value+=rhs();\n  if(effects!=123 || t[1].value!=42)return 2;\n  Entry* e=&t[0]; e->value=42; if(t.items[0].value!=42)return 3;\n  Grid g={0}; fill(g[1]); if(g[1][0]!=42)return 4;\n  Matrix m=make_matrix(); V2* c=&m[0]; *c=V2(42); if(m[0].x!=42)return 5;\n  print(42);return 0;\n}\n");
   struct CompilerArena storage = {0};
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
@@ -4355,22 +4355,22 @@ static void fundamental_designated_index(void) {
   assert(forwarded>=2);
   compiler_arena_dispose(&storage);
   parser_dispose(&parser);
-  check_program("struct A alias A { @index i32[2] items; } i64 main(){A a={0};print(a[2]);return 0;}", FALSE);
-  check_program("struct A alias A { @index i32[2] items; } i64 main(){A a={0};a[-1]=1;return 0;}", FALSE);
-  check_program("struct A alias A { @index i32[2] items; } i64 main(){A a={0};print(a[true]);return 0;}", FALSE);
-  check_program("struct A alias A { @index i32[2] items; } i64 main(){A a={0};a[0]=true;return 0;}", FALSE);
-  check_program("struct A alias A { @index i32[2] items; } A make(){A a={0};return a;} i64 main(){i32* p=&make()[0];return 0;}", FALSE);
-  check_program("struct A alias A {@index i32[2] items; i32 operator [](usize i){return items[i];}} i64 main(){return 0;}", FALSE);
-  check_program("struct A alias A {i32[2] items;} i64 main(){A a={0};print(a[0]);return 0;}", FALSE);
-  check_program("struct A alias A { @index i32[2] items; } i64 main(){A a={0};a[1]=42;print(a[1]);return 0;}", TRUE);
-  check_program("struct A alias A {@index i32*[2] ptrs;} i64 main(){i32 x=1;A a={null};a[0]=&x;*a[0]+=1;return 0;}", TRUE);
-  check_program("struct A alias A {@index i32[2] items;} alias A B; i64 main(){B a={0};a[1]++;return 0;}", TRUE);
-  check_program("struct A alias A {@index i32[2] items;} i64 main(){A a={0};A* p=&a;(*p)[0]=42;return 0;}", TRUE);
+  check_program("struct A alias A { @index i32[2] items; }; i64 main(){A a={0};print(a[2]);return 0;}", FALSE);
+  check_program("struct A alias A { @index i32[2] items; }; i64 main(){A a={0};a[-1]=1;return 0;}", FALSE);
+  check_program("struct A alias A { @index i32[2] items; }; i64 main(){A a={0};print(a[true]);return 0;}", FALSE);
+  check_program("struct A alias A { @index i32[2] items; }; i64 main(){A a={0};a[0]=true;return 0;}", FALSE);
+  check_program("struct A alias A { @index i32[2] items; }; A make(){A a={0};return a;} i64 main(){i32* p=&make()[0];return 0;}", FALSE);
+  check_program("struct A alias A {@index i32[2] items; i32 operator [](usize i){return items[i];}}; i64 main(){return 0;}", FALSE);
+  check_program("struct A alias A {i32[2] items;}; i64 main(){A a={0};print(a[0]);return 0;}", FALSE);
+  check_program("struct A alias A { @index i32[2] items; }; i64 main(){A a={0};a[1]=42;print(a[1]);return 0;}", TRUE);
+  check_program("struct A alias A {@index i32*[2] ptrs;}; i64 main(){i32 x=1;A a={null};a[0]=&x;*a[0]+=1;return 0;}", TRUE);
+  check_program("struct A alias A {@index i32[2] items;}; alias A B; i64 main(){B a={0};a[1]++;return 0;}", TRUE);
+  check_program("struct A alias A {@index i32[2] items;}; i64 main(){A a={0};A* p=&a;(*p)[0]=42;return 0;}", TRUE);
 }
 
 static void fundamental_index_setter(void) {
   struct Parser parser;
-  parser_init(&parser, "struct Table alias Table {\n  i32[4] items;\n  i32 writes;\n  i32 operator [](usize index) { return items[index]; }\n  void operator []=(usize index, i32 value) {\n    items[index] = value + 1;\n    writes++;\n  }\n}\nstruct Container alias Container { Table table; }\nglobal i32 order = 0;\nusize receiver_index() { order = order * 10 + 1; return 0; }\nusize element_index() { order = order * 10 + 2; return 1; }\ni32 value() { order = order * 10 + 3; return 40; }\nvoid assign(Table* t) { (*t)[0] = 9; }\ni64 main() {\n  Container initial = {{0, 0}};\n  Container[2] containers = initial;\n  containers[receiver_index()].table[element_index()] = value();\n  if (order != 123) return 1;\n  if (containers[0].table[1] != 41 || containers[0].table.writes != 1) return 2;\n  assign(&containers[0].table);\n  if (containers[0].table[0] != 10 || containers[0].table.writes != 2) return 3;\n  print(containers[0].table[1] + 1);\n  return 0;\n}\n");
+  parser_init(&parser, "struct Table alias Table {\n  i32[4] items;\n  i32 writes;\n  i32 operator [](usize index) { return items[index]; }\n  void operator []=(usize index, i32 value) {\n    items[index] = value + 1;\n    writes++;\n  }\n};\nstruct Container alias Container { Table table; };\nglobal i32 order = 0;\nusize receiver_index() { order = order * 10 + 1; return 0; }\nusize element_index() { order = order * 10 + 2; return 1; }\ni32 value() { order = order * 10 + 3; return 40; }\nvoid assign(Table* t) { (*t)[0] = 9; }\ni64 main() {\n  Container initial = {{0, 0}};\n  Container[2] containers = initial;\n  containers[receiver_index()].table[element_index()] = value();\n  if (order != 123) return 1;\n  if (containers[0].table[1] != 41 || containers[0].table.writes != 1) return 2;\n  assign(&containers[0].table);\n  if (containers[0].table[0] != 10 || containers[0].table.writes != 2) return 3;\n  print(containers[0].table[1] + 1);\n  return 0;\n}\n");
   struct CompilerArena storage = {0};
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
@@ -4391,30 +4391,30 @@ static void fundamental_index_setter(void) {
   assert(lowered==2);
   compiler_arena_dispose(&storage);
   parser_dispose(&parser);
-  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} } i64 main(){A a={0};a[0]+=1;return 0;}", FALSE);
-  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} } i64 main(){A a={0};a[0]++;return 0;}", FALSE);
-  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} } i64 main(){A a={0};i32* p=&a[0];return 0;}", FALSE);
-  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} } i64 main(){A a={0};a[0]=true;return 0;}", FALSE);
-  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} } i64 main(){A a={0};a[true]=1;return 0;}", FALSE);
-  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} } A make(){A a={0};return a;} i64 main(){make()[0]=1;return 0;}", FALSE);
-  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} } i64 main(){const A a={0};a[0]=1;return 0;}", FALSE);
-  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} } i32 verify(){A a={0};a[0]=1;return a[0];} const V=verify(); i64 main(){return 0;}", FALSE);
-  check_program("struct A alias A {@index i32[2] items; void operator []=(usize i,i32 v){items[i]=v;}} i64 main(){return 0;}", FALSE);
-  check_program("struct A alias A {i32[2] items; i32* operator [](usize i){return &items[i];} void operator []=(usize i,i32 v){items[i]=v;}} i64 main(){return 0;}", FALSE);
-  check_program("struct A alias A {i32[2] items; void operator []=(usize i,i32 v){items[i]=v;} i32* operator [](usize i){return &items[i];}} i64 main(){return 0;}", FALSE);
-  check_program("struct A alias A {i32[2] items; void operator []=(usize i,i32 v){items[i]=v;} void operator []=(i32 i,i32 v){items[i]=v;}} i64 main(){return 0;}", FALSE);
-  check_program("struct A alias A {i32[2] items; void operator []=(usize i,i32 v){items[i]=v;}} i64 main(){A a={0};print(a[0]);return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; void operator []=(usize i,i32 v){x=v;}} i64 main(){soa A[4] a; a[0][0]=1;return 0;}", FALSE);
-  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} } i64 main(){A a={0};a[0]=42;print(a[0]);return 0;}", TRUE);
-  check_program("struct A alias A {i32 x; void operator []=(usize i,i32 v){x=v;}} i64 main(){A a={0};a[0]=42;return 0;}", TRUE);
-  check_program(TEST_ALIAS_VEC3 "struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} } struct B alias B {vec3 p; f32 x;} i64 main(){aosoa_components(4) B[8] b; b.p.x[5]=1.0; b.blocks[0].p.x[1]=2.0; b[0].p.y=3.0; soa B[8] s; s.x[1]=4.0; view aosoa_components(4) B[] v; v.p.x[0]=5.0; A a={0}; a[0]=42;return 0;}", TRUE);
-  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} } struct B alias B {@index i32[2] x;} i64 main(){B b={0}; b[1]=42; A a={0}; a[0]=1;return 0;}", TRUE);
-  check_program("struct V alias V {i32 x;} struct A alias A {V[2] items; void operator []=(usize i,V v){items[i]=v;}} i64 main(){V v={42}; A a={v}; a[0]=v;return 0;}", TRUE);
+  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} }; i64 main(){A a={0};a[0]+=1;return 0;}", FALSE);
+  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} }; i64 main(){A a={0};a[0]++;return 0;}", FALSE);
+  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} }; i64 main(){A a={0};i32* p=&a[0];return 0;}", FALSE);
+  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} }; i64 main(){A a={0};a[0]=true;return 0;}", FALSE);
+  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} }; i64 main(){A a={0};a[true]=1;return 0;}", FALSE);
+  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} }; A make(){A a={0};return a;} i64 main(){make()[0]=1;return 0;}", FALSE);
+  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} }; i64 main(){const A a={0};a[0]=1;return 0;}", FALSE);
+  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} }; i32 verify(){A a={0};a[0]=1;return a[0];} const V=verify(); i64 main(){return 0;}", FALSE);
+  check_program("struct A alias A {@index i32[2] items; void operator []=(usize i,i32 v){items[i]=v;}}; i64 main(){return 0;}", FALSE);
+  check_program("struct A alias A {i32[2] items; i32* operator [](usize i){return &items[i];} void operator []=(usize i,i32 v){items[i]=v;}}; i64 main(){return 0;}", FALSE);
+  check_program("struct A alias A {i32[2] items; void operator []=(usize i,i32 v){items[i]=v;} i32* operator [](usize i){return &items[i];}}; i64 main(){return 0;}", FALSE);
+  check_program("struct A alias A {i32[2] items; void operator []=(usize i,i32 v){items[i]=v;} void operator []=(i32 i,i32 v){items[i]=v;}}; i64 main(){return 0;}", FALSE);
+  check_program("struct A alias A {i32[2] items; void operator []=(usize i,i32 v){items[i]=v;}}; i64 main(){A a={0};print(a[0]);return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; void operator []=(usize i,i32 v){x=v;}}; i64 main(){soa A[4] a; a[0][0]=1;return 0;}", FALSE);
+  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} }; i64 main(){A a={0};a[0]=42;print(a[0]);return 0;}", TRUE);
+  check_program("struct A alias A {i32 x; void operator []=(usize i,i32 v){x=v;}}; i64 main(){A a={0};a[0]=42;return 0;}", TRUE);
+  check_program(TEST_ALIAS_VEC3 "struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} }; struct B alias B {vec3 p; f32 x;}; i64 main(){aosoa_components(4) B[8] b; b.p.x[5]=1.0; b.blocks[0].p.x[1]=2.0; b[0].p.y=3.0; soa B[8] s; s.x[1]=4.0; view aosoa_components(4) B[] v; v.p.x[0]=5.0; A a={0}; a[0]=42;return 0;}", TRUE);
+  check_program("struct A alias A { i32[2] items; i32 operator [](usize i){return items[i];} void operator []=(usize i,i32 v){items[i]=v;} }; struct B alias B {@index i32[2] x;}; i64 main(){B b={0}; b[1]=42; A a={0}; a[0]=1;return 0;}", TRUE);
+  check_program("struct V alias V {i32 x;}; struct A alias A {V[2] items; void operator []=(usize i,V v){items[i]=v;}}; i64 main(){V v={42}; A a={v}; a[0]=v;return 0;}", TRUE);
 }
 
 static void fundamental_array_iteration(void) {
   struct Parser parser;
-  parser_init(&parser, TEST_ALIAS_VEC2 "struct Item alias Item { i32 value; vec2 position; }\ni32 verify() {\n  i32[4] values = {1, 2, 3, 4};\n  i32 total = 0;\n  for (value, index : values) {\n    if (index == 1) continue;\n    defer total += 1;\n    total += value;\n    index = 100;\n    value = 0;\n  }\n  if (total != 11 || values[0] != 1) return 0;\n  i32[2] inner = {5, 6};\n  search: for (v : values) {\n    for (w : inner) {\n      total += v + w;\n      if (w == 6) escape search;\n    }\n  }\n  if (total != 24) return 0;\n  Item initial = {7, vec2(1, 2)};\n  Item[2] items = initial;\n  for (item : items) {\n    total += item.value;\n    item.value = 0;\n  }\n  if (total != 38 || items[1].value != 7) return 0;\n  vec2[2] vectors = vec2(2, 3);\n  for (v : vectors) total += (i32)v.y;\n  return total;\n}\nconst VERIFIED = verify();\nvoid update(i32[4] values) {\n  for (*value, index : values) {\n    *value += (i32)index;\n  }\n}\ni64 main() {\n  if (VERIFIED != 44 || verify() != 44) return 1;\n  i32[4] values = {1, 2, 3, 4};\n  update(values);\n  if (values[0] != 1 || values[1] != 3 || values[2] != 5 || values[3] != 7) return 2;\n  Item initial = {7, vec2(1, 2)};\n  Item[2] items = initial;\n  for (*item : items) item->value += 2;\n  if (items[0].value != 9 || items[1].value != 9) return 3;\n  print(42);\n  return 0;\n}\n");
+  parser_init(&parser, TEST_ALIAS_VEC2 "struct Item alias Item { i32 value; vec2 position; };\ni32 verify() {\n  i32[4] values = {1, 2, 3, 4};\n  i32 total = 0;\n  for (value, index : values) {\n    if (index == 1) continue;\n    defer total += 1;\n    total += value;\n    index = 100;\n    value = 0;\n  }\n  if (total != 11 || values[0] != 1) return 0;\n  i32[2] inner = {5, 6};\n  search: for (v : values) {\n    for (w : inner) {\n      total += v + w;\n      if (w == 6) escape search;\n    }\n  }\n  if (total != 24) return 0;\n  Item initial = {7, vec2(1, 2)};\n  Item[2] items = initial;\n  for (item : items) {\n    total += item.value;\n    item.value = 0;\n  }\n  if (total != 38 || items[1].value != 7) return 0;\n  vec2[2] vectors = vec2(2, 3);\n  for (v : vectors) total += (i32)v.y;\n  return total;\n}\nconst VERIFIED = verify();\nvoid update(i32[4] values) {\n  for (*value, index : values) {\n    *value += (i32)index;\n  }\n}\ni64 main() {\n  if (VERIFIED != 44 || verify() != 44) return 1;\n  i32[4] values = {1, 2, 3, 4};\n  update(values);\n  if (values[0] != 1 || values[1] != 3 || values[2] != 5 || values[3] != 7) return 2;\n  Item initial = {7, vec2(1, 2)};\n  Item[2] items = initial;\n  for (*item : items) item->value += 2;\n  if (items[0].value != 9 || items[1].value != 9) return 3;\n  print(42);\n  return 0;\n}\n");
   struct CompilerArena storage = {0};
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
@@ -4441,7 +4441,7 @@ static void fundamental_array_iteration(void) {
 
 static void fundamental_extended_iteration(void) {
   struct Parser parser;
-  parser_init(&parser, "struct Grid alias Grid {\n  i32 marker;\n  @index i32[2][3] cells;\n}\nstruct Outer alias Outer { Grid grid; i32[2] extra; }\ni32 verify() {\n  Grid grid = {9, {{1,2,3},{4,5,6}}};\n  Outer outer = {grid, {7,8}};\n  i32 total = 0;\n  for (row, index : outer.grid.cells) {\n    for (v : row) total += v;\n    row[0] = 99;\n    index = 99;\n  }\n  if (outer.grid.cells[0][0] != 1 || total != 21) return 0;\n  for (row : outer.grid) total += row[1];\n  for (v : outer.extra) total += v;\n  i32[2][2][2] volume = 1;\n  for (plane : volume) {\n    for (row : plane) {\n      for (v : row) total += v;\n    }\n  }\n  if (total != 51) return 0;\n  return total;\n}\nconst VERIFIED = verify();\ni64 main() {\n  if (VERIFIED != 51 || verify() != 51) return 1;\n  Grid grid = {9, {{1,2,3},{4,5,6}}};\n  for (*row, index : grid) {\n    (*row)[1] += (i32)index + 10;\n  }\n  if (grid.cells[0][1] != 12 || grid.cells[1][1] != 16) return 2;\n  Outer outer = {grid, {7,8}};\n  for (*v : outer.extra) *v += 10;\n  if (outer.extra[0] != 17 || outer.extra[1] != 18) return 3;\n  print(42);\n  return 0;\n}\n");
+  parser_init(&parser, "struct Grid alias Grid {\n  i32 marker;\n  @index i32[2][3] cells;\n};\nstruct Outer alias Outer { Grid grid; i32[2] extra; };\ni32 verify() {\n  Grid grid = {9, {{1,2,3},{4,5,6}}};\n  Outer outer = {grid, {7,8}};\n  i32 total = 0;\n  for (row, index : outer.grid.cells) {\n    for (v : row) total += v;\n    row[0] = 99;\n    index = 99;\n  }\n  if (outer.grid.cells[0][0] != 1 || total != 21) return 0;\n  for (row : outer.grid) total += row[1];\n  for (v : outer.extra) total += v;\n  i32[2][2][2] volume = 1;\n  for (plane : volume) {\n    for (row : plane) {\n      for (v : row) total += v;\n    }\n  }\n  if (total != 51) return 0;\n  return total;\n}\nconst VERIFIED = verify();\ni64 main() {\n  if (VERIFIED != 51 || verify() != 51) return 1;\n  Grid grid = {9, {{1,2,3},{4,5,6}}};\n  for (*row, index : grid) {\n    (*row)[1] += (i32)index + 10;\n  }\n  if (grid.cells[0][1] != 12 || grid.cells[1][1] != 16) return 2;\n  Outer outer = {grid, {7,8}};\n  for (*v : outer.extra) *v += 10;\n  if (outer.extra[0] != 17 || outer.extra[1] != 18) return 3;\n  print(42);\n  return 0;\n}\n");
   struct CompilerArena storage = {0};
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
@@ -4450,22 +4450,22 @@ static void fundamental_extended_iteration(void) {
   compiler_arena_dispose(&storage);
   parser_dispose(&parser);
   check_program("i64 main(){i32[2][2][2] a=0;for(*p:a){print(1);}return 0;}", FALSE);
-  check_program("struct S alias S {i32[2] a;} i64 main(){S s={0};for(s:s.a){print(s);}return 0;}", FALSE);
-  check_program("struct S alias S {i32 a;} i64 main(){S s={0};for(v:s.a){print(v);}return 0;}", FALSE);
-  check_program("struct S alias S {i32[2] a;} i64 main(){S s={0};for(v,s:s.a){print(v);}return 0;}", FALSE);
-  check_program("struct S alias S {i32[2] a;} i64 main(){const S s={0};for(*v:s.a){*v=3;}return 0;}", FALSE);
-  check_program("struct S alias S {i32*[2] a;} i64 main(){S s={null};for(v:s.a){print(1);}return 0;}", FALSE);
-  check_program("struct S alias S {i32 a;} i64 main(){soa S[2] s;for(v:s.a){print(v);}return 0;}", FALSE);
+  check_program("struct S alias S {i32[2] a;}; i64 main(){S s={0};for(s:s.a){print(s);}return 0;}", FALSE);
+  check_program("struct S alias S {i32 a;}; i64 main(){S s={0};for(v:s.a){print(v);}return 0;}", FALSE);
+  check_program("struct S alias S {i32[2] a;}; i64 main(){S s={0};for(v,s:s.a){print(v);}return 0;}", FALSE);
+  check_program("struct S alias S {i32[2] a;}; i64 main(){const S s={0};for(*v:s.a){*v=3;}return 0;}", FALSE);
+  check_program("struct S alias S {i32*[2] a;}; i64 main(){S s={null};for(v:s.a){print(1);}return 0;}", FALSE);
+  check_program("struct S alias S {i32 a;}; i64 main(){soa S[2] s;for(v:s.a){print(v);}return 0;}", FALSE);
   check_program("i64 main(){i32[2][2] a=0;for(v:a){print(v[2]);}return 0;}", FALSE);
-  check_program("struct S alias S {@index i32[2] a;} i64 main(){S s={0};for(*v:s){*v=3;}return 0;}", TRUE);
-  check_program("struct S alias S {i32[2] a;} i64 main(){S s={0};for(v:s.a){print(v);}return 0;}", TRUE);
+  check_program("struct S alias S {@index i32[2] a;}; i64 main(){S s={0};for(*v:s){*v=3;}return 0;}", TRUE);
+  check_program("struct S alias S {i32[2] a;}; i64 main(){S s={0};for(v:s.a){print(v);}return 0;}", TRUE);
   check_program("i64 main(){i32[2][2] a=0;for(*r:a){(*r)[0]=2;}return 0;}", TRUE);
-  check_program("struct S alias S {i32[2] a;} i64 main(){S s={0};outer: for(v:s.a){defer print(v);escape outer;}return 0;}", TRUE);
+  check_program("struct S alias S {i32[2] a;}; i64 main(){S s={0};outer: for(v:s.a){defer print(v);escape outer;}return 0;}", TRUE);
 }
 
 static void fundamental_view_iteration(void) {
   struct Parser parser;
-  parser_init(&parser, TEST_ALIAS_VEC3 "struct P alias P { vec3 position; i32 n; }\nstruct E alias E { P p; u32 flags; }\nstruct System alias System { view aosoa_components(4) E[] entities; }\ni32 fixed_sum() {\n  P init = {vec3(1,2,3), 7};\n  soa P[5] a = init;\n  aosoa(4) P[5] b = init;\n  aosoa_components(4) P[5] c = init;\n  i32 sum = 0;\n  for (v : a) sum += v.n;\n  for (v : b) sum += (i32)v.position.x;\n  for (v, i : c) { sum += v.n + (i32)i; v.n = 0; i = 100; }\n  if (c[4].n != 7) return 0;\n  return sum;\n}\nconst VERIFIED = fixed_sum();\nvoid update(view P[] particles) {\n  for (*p, i : particles) { p->n += (i32)i; }\n}\ni64 main() {\n  if (VERIFIED != 85 || fixed_sum() != 85) return 1;\n  i32[5] nums = {1,2,3,4,5};\n  view i32[] values = {nums, 5};\n  i32 total = 0;\n  for (*v, i : values) { *v += (i32)i; }\n  for (v, i : values) { total += v; if (i == 2) values.length = 3; }\n  if (total != 9 || nums[4] != 9) return 2;\n  view i32[] empty;\n  for (v : empty) return 3;\n  P initial = {vec3(1,2,3), 7}; P[5] records = initial;\n  view P[] aos; if (!layout_bind(&aos,records,size(records),5)) return 4;\n  update(aos);\n  align(32) u8[1024] m1=0; align(32) u8[1024] m2=0; align(32) u8[1024] m3=0;\n  view soa P[] soa_v; view aosoa(4) P[] blocked; view aosoa_components(4) P[] components;\n  if (!layout_bind(&soa_v,m1,size(m1),5)||!layout_bind(&blocked,m2,size(m2),5)||!layout_bind(&components,m3,size(m3),5)) return 5;\n  if (!layout_copy(soa_v,aos)||!layout_copy(blocked,aos)||!layout_copy(components,aos)) return 6;\n  total=0;\n  for (p : soa_v) total += p.n;\n  for (p : blocked) total += p.n;\n  components.blocks[1].n[1]=999;\n  for (p, i : components) { total += p.n; components[i].n += 1; p.n=0; }\n  if (total != 135 || components[4].n != 12 || components.blocks[1].n[1] != 999) return 7;\n  view aosoa_components(4) E[] empty_e; System system = {empty_e};\n  align(32) u8[1024] m4=0;\n  if (!layout_bind(&system.entities,m4,size(m4),5)) return 8;\n  E entity = {initial, 3};\n  for (usize i=0;i<5;i++) system.entities[i]=entity;\n  total=0;\n  search: for (e, i : system.entities) {\n    defer total += 1;\n    if (i == 1) continue;\n    total += e.p.n;\n    if (i == 2) escape search;\n  }\n  if (total != 17) return 9;\n  print(42); return 0;\n}\n");
+  parser_init(&parser, TEST_ALIAS_VEC3 "struct P alias P { vec3 position; i32 n; };\nstruct E alias E { P p; u32 flags; };\nstruct System alias System { view aosoa_components(4) E[] entities; };\ni32 fixed_sum() {\n  P init = {vec3(1,2,3), 7};\n  soa P[5] a = init;\n  aosoa(4) P[5] b = init;\n  aosoa_components(4) P[5] c = init;\n  i32 sum = 0;\n  for (v : a) sum += v.n;\n  for (v : b) sum += (i32)v.position.x;\n  for (v, i : c) { sum += v.n + (i32)i; v.n = 0; i = 100; }\n  if (c[4].n != 7) return 0;\n  return sum;\n}\nconst VERIFIED = fixed_sum();\nvoid update(view P[] particles) {\n  for (*p, i : particles) { p->n += (i32)i; }\n}\ni64 main() {\n  if (VERIFIED != 85 || fixed_sum() != 85) return 1;\n  i32[5] nums = {1,2,3,4,5};\n  view i32[] values = {nums, 5};\n  i32 total = 0;\n  for (*v, i : values) { *v += (i32)i; }\n  for (v, i : values) { total += v; if (i == 2) values.length = 3; }\n  if (total != 9 || nums[4] != 9) return 2;\n  view i32[] empty;\n  for (v : empty) return 3;\n  P initial = {vec3(1,2,3), 7}; P[5] records = initial;\n  view P[] aos; if (!layout_bind(&aos,records,size(records),5)) return 4;\n  update(aos);\n  align(32) u8[1024] m1=0; align(32) u8[1024] m2=0; align(32) u8[1024] m3=0;\n  view soa P[] soa_v; view aosoa(4) P[] blocked; view aosoa_components(4) P[] components;\n  if (!layout_bind(&soa_v,m1,size(m1),5)||!layout_bind(&blocked,m2,size(m2),5)||!layout_bind(&components,m3,size(m3),5)) return 5;\n  if (!layout_copy(soa_v,aos)||!layout_copy(blocked,aos)||!layout_copy(components,aos)) return 6;\n  total=0;\n  for (p : soa_v) total += p.n;\n  for (p : blocked) total += p.n;\n  components.blocks[1].n[1]=999;\n  for (p, i : components) { total += p.n; components[i].n += 1; p.n=0; }\n  if (total != 135 || components[4].n != 12 || components.blocks[1].n[1] != 999) return 7;\n  view aosoa_components(4) E[] empty_e; System system = {empty_e};\n  align(32) u8[1024] m4=0;\n  if (!layout_bind(&system.entities,m4,size(m4),5)) return 8;\n  E entity = {initial, 3};\n  for (usize i=0;i<5;i++) system.entities[i]=entity;\n  total=0;\n  search: for (e, i : system.entities) {\n    defer total += 1;\n    if (i == 1) continue;\n    total += e.p.n;\n    if (i == 2) escape search;\n  }\n  if (total != 17) return 9;\n  print(42); return 0;\n}\n");
   struct CompilerArena storage = {0};
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
@@ -4473,25 +4473,25 @@ static void fundamental_view_iteration(void) {
   assert(verified->var_decl.value->comptime.bits == 85);
   compiler_arena_dispose(&storage);
   parser_dispose(&parser);
-  check_program("struct P alias P {i32 n;} i64 main(){view soa P[] v;for(*p:v){p->n=3;}return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){view aosoa(4) P[] v;for(*p:v){p->n=3;}return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 p;} i64 main(){view aosoa_components(4) P[] v;for(*p:v){print(1);}return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){soa P[5] v;for(*p:v){print(1);}return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){aosoa(4) P[5] v;for(*p:v){print(1);}return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 p;} i64 main(){aosoa_components(4) P[5] v;for(*p:v){print(1);}return 0;}", FALSE);
-  check_program("struct P alias P {i32 n;} i64 main(){view soa P[] v;for(p:v.n){print(p);}return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){view soa P[] v;for(*p:v){p->n=3;}return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){view aosoa(4) P[] v;for(*p:v){p->n=3;}return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 p;}; i64 main(){view aosoa_components(4) P[] v;for(*p:v){print(1);}return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){soa P[5] v;for(*p:v){print(1);}return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){aosoa(4) P[5] v;for(*p:v){print(1);}return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct P alias P {vec3 p;}; i64 main(){aosoa_components(4) P[5] v;for(*p:v){print(1);}return 0;}", FALSE);
+  check_program("struct P alias P {i32 n;}; i64 main(){view soa P[] v;for(p:v.n){print(p);}return 0;}", FALSE);
   check_program("i64 main(){view i32[] v;for(x,v:v){print(x);}return 0;}", FALSE);
   check_program("i32 f(){view i32[] v;for(x:v){return x;}return 0;}const A=f();i64 main(){return 0;}", FALSE);
   check_program("i64 main(){view i32[] v;for(x:v){print(x);}print(x);return 0;}", FALSE);
   check_program(TEST_ALIAS_VEC3 "i64 main(){view vec3[] v;for(*x:v){*x=vec3(1);}return 0;}", TRUE);
-  check_program("struct P alias P {i32 n;} struct E alias E {P p;} i64 main(){aosoa_components(4) E[5] v;for(x,i:v){v[i].p.n=x.p.n+1;}return 0;}", TRUE);
-  check_program("struct S alias S {view i32[] v;} i64 main(){view i32[] empty;S s={empty};for(*x:s.v){*x=42;}return 0;}", TRUE);
+  check_program("struct P alias P {i32 n;}; struct E alias E {P p;}; i64 main(){aosoa_components(4) E[5] v;for(x,i:v){v[i].p.n=x.p.n+1;}return 0;}", TRUE);
+  check_program("struct S alias S {view i32[] v;}; i64 main(){view i32[] empty;S s={empty};for(*x:s.v){*x=42;}return 0;}", TRUE);
   check_program("void f(view i32[] v){for(x:v){for(y:v){print(x+y);}}}i64 main(){return 0;}", TRUE);
 }
 
 static void fundamental_simd_iteration(void) {
   struct Parser parser;
-  parser_init(&parser, "alias simd i32[8] Int8;\nstruct Payload alias Payload {\n  Int8 values;\n  mask[8] active;\n}\ni32 verify() {\n  Int8 values = {1,2,3,4,5,6,7,8};\n  mask[8] active = tail_mask(8, 5);\n  Payload p = {values, active};\n  i32 total = 0;\n  for (v, lane : p.values) {\n    if (p.active[lane]) total += v;\n    v = 100;\n    lane = 100;\n  }\n  if (total != 15 || p.values[0] != 1) return 0;\n  for (enabled, lane : p.active) {\n    if (enabled) total += (i32)lane;\n    enabled = false;\n  }\n  if (total != 25 || !p.active[0]) return 0;\n  simd f64[3] xyz = {1.0, 2.0, 3.0};\n  for (x : xyz) total += (i32)x;\n  simd u8[64] wide = (simd u8[64])1;\n  for (v : wide) total += (i32)v;\n  mask[64] empty = tail_mask(64, 0);\n  for (enabled : empty) if (enabled) return 0;\n  const mask[4] sparse = {true, false, true, false};\n  for (enabled, lane : sparse) if (enabled) total += (i32)lane;\n  Int8 live = values;\n  outer: for (v, lane : live) {\n    defer total += 1;\n    if (lane == 0) { live[1] = 20; continue; }\n    total += v;\n    if (lane == 1) escape outer;\n  }\n  return total;\n}\nconst VERIFIED = verify();\ni32 sum_lanes(Int8 values) {\n  i32 sum = 0;\n  for (v : values) sum += v;\n  return sum;\n}\ni64 main() {\n  if (VERIFIED != 119 || verify() != 119) return 1;\n  Int8 values = Int8(2);\n  if (sum_lanes(values) != 16) return 2;\n  mask[8] enabled = values > 1;\n  for (active, lane : enabled) {\n    if (!active) return 3;\n    values[lane] = 3;\n  }\n  if (sum_lanes(values) != 24) return 4;\n  print(42);\n  return 0;\n}\n");
+  parser_init(&parser, "alias simd i32[8] Int8;\nstruct Payload alias Payload {\n  Int8 values;\n  mask[8] active;\n};\ni32 verify() {\n  Int8 values = {1,2,3,4,5,6,7,8};\n  mask[8] active = tail_mask(8, 5);\n  Payload p = {values, active};\n  i32 total = 0;\n  for (v, lane : p.values) {\n    if (p.active[lane]) total += v;\n    v = 100;\n    lane = 100;\n  }\n  if (total != 15 || p.values[0] != 1) return 0;\n  for (enabled, lane : p.active) {\n    if (enabled) total += (i32)lane;\n    enabled = false;\n  }\n  if (total != 25 || !p.active[0]) return 0;\n  simd f64[3] xyz = {1.0, 2.0, 3.0};\n  for (x : xyz) total += (i32)x;\n  simd u8[64] wide = (simd u8[64])1;\n  for (v : wide) total += (i32)v;\n  mask[64] empty = tail_mask(64, 0);\n  for (enabled : empty) if (enabled) return 0;\n  const mask[4] sparse = {true, false, true, false};\n  for (enabled, lane : sparse) if (enabled) total += (i32)lane;\n  Int8 live = values;\n  outer: for (v, lane : live) {\n    defer total += 1;\n    if (lane == 0) { live[1] = 20; continue; }\n    total += v;\n    if (lane == 1) escape outer;\n  }\n  return total;\n}\nconst VERIFIED = verify();\ni32 sum_lanes(Int8 values) {\n  i32 sum = 0;\n  for (v : values) sum += v;\n  return sum;\n}\ni64 main() {\n  if (VERIFIED != 119 || verify() != 119) return 1;\n  Int8 values = Int8(2);\n  if (sum_lanes(values) != 16) return 2;\n  mask[8] enabled = values > 1;\n  for (active, lane : enabled) {\n    if (!active) return 3;\n    values[lane] = 3;\n  }\n  if (sum_lanes(values) != 24) return 4;\n  print(42);\n  return 0;\n}\n");
   struct CompilerArena storage = {0};
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
@@ -4501,7 +4501,7 @@ static void fundamental_simd_iteration(void) {
   parser_dispose(&parser);
   check_program(TEST_ALIAS_VEC3 "i64 main(){vec3 v=vec3(1);for(*x:v){*x=2.0;}return 0;}", FALSE);
   check_program("i64 main(){mask[8] v=tail_mask(8,4);for(*x:v){*x=false;}return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct S alias S {vec3 v;} i64 main(){S s={vec3(1)};for(*x:s.v){*x=2.0;}return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct S alias S {vec3 v;}; i64 main(){S s={vec3(1)};for(*x:s.v){*x=2.0;}return 0;}", FALSE);
   check_program(TEST_ALIAS_VEC3 "i64 main(){vec3 v=vec3(1);for(v:v){print(v);}return 0;}", FALSE);
   check_program("i64 main(){mask[4] v=tail_mask(4,2);for(x,v:v){print(1);}return 0;}", FALSE);
   check_program(TEST_ALIAS_VEC3 "i64 main(){vec3 v=vec3(1);for(x:v){print(x);}print(x);return 0;}", FALSE);
@@ -4516,7 +4516,7 @@ static void fundamental_simd_iteration(void) {
 static void fundamental_type_info(void) {
   struct Parser parser;
   struct CompilerArena storage = {0};
-  parser_init(&parser, TEST_ALIAS_VEC3 "alias simd f32[3] Position;\nalias i32[16] Row;\nalias Row* RowPointer;\nalias i32*[4] PointerArray;\nstruct Pair alias Pair { i32 x, y; }\nstruct Other alias Other { i32 x, y; }\nalias Pair PairAlias;\nunion Number alias Number { i32 i; f32 f; }\nenum State : u8 { IDLE, ACTIVE }\nenum OtherState : u8 { IDLE, ACTIVE }\nalias State StateAlias;\n\nbool verify() {\n  if (!is_integer(i32) || !is_integer(usize) || is_integer(bool) || is_integer(State)) return false;\n  if (!is_float(f32) || is_float(f32[4]) || is_integer(i32*)) return false;\n  if (!is_bool(bool) || is_bool(mask[4]) || !is_simd(Position) || is_simd(mask[4])) return false;\n  if (!is_mask(mask[8]) || is_mask(simd i32[8])) return false;\n  if (lane_count(Position) != 3 || lane_count(mask[64]) != 64) return false;\n  if (!is_pointer(RowPointer) || !is_pointer(void*) || is_pointer(PointerArray)) return false;\n  if (!is_array(PointerArray) || !is_array(i32[2][3]) || is_array(RowPointer)) return false;\n  if (!is_struct(Pair) || is_struct(Pair*) || is_struct(Number) || !is_union(Number)) return false;\n  if (!is_enum(State) || is_enum(u8) || field_count(Pair) != 2 || field_count(Number) != 2) return false;\n  if (!same_type(Position, simd f32[3]) || !same_type(vec3, Position)) return false;\n  if (!same_type(Row, i32[16]) || !same_type(RowPointer, i32[16]*)) return false;\n  if (!same_type(PointerArray, i32*[4]) || same_type(i32[4]*, i32*[4])) return false;\n  if (same_type(i32[2][3], i32[3][2]) || same_type(i32*, i32**)) return false;\n  if (!same_type(PairAlias, struct Pair) || same_type(Pair, Other)) return false;\n  if (!same_type(StateAlias, State) || same_type(State, OtherState) || same_type(State, u8)) return false;\n  if (!same_type(void, void) || is_integer(void)) return false;\n  return true;\n}\nconst VERIFIED = verify();\nconst SELECTED = lane_count(Position);\nglobal bool INTEGER = is_integer(i32);\nglobal usize LANES = lane_count(mask[8]);\ni64 main() {\n  if (!VERIFIED || !verify() || SELECTED != 3 || !INTEGER || LANES != 8) return 1;\n  print(42);\n  return 0;\n}\n");
+  parser_init(&parser, TEST_ALIAS_VEC3 "alias simd f32[3] Position;\nalias i32[16] Row;\nalias Row* RowPointer;\nalias i32*[4] PointerArray;\nstruct Pair alias Pair { i32 x, y; };\nstruct Other alias Other { i32 x, y; };\nalias Pair PairAlias;\nunion Number alias Number { i32 i; f32 f; };\nenum State : u8 { IDLE, ACTIVE }\nenum OtherState : u8 { IDLE, ACTIVE }\nalias State StateAlias;\n\nbool verify() {\n  if (!is_integer(i32) || !is_integer(usize) || is_integer(bool) || is_integer(State)) return false;\n  if (!is_float(f32) || is_float(f32[4]) || is_integer(i32*)) return false;\n  if (!is_bool(bool) || is_bool(mask[4]) || !is_simd(Position) || is_simd(mask[4])) return false;\n  if (!is_mask(mask[8]) || is_mask(simd i32[8])) return false;\n  if (lane_count(Position) != 3 || lane_count(mask[64]) != 64) return false;\n  if (!is_pointer(RowPointer) || !is_pointer(void*) || is_pointer(PointerArray)) return false;\n  if (!is_array(PointerArray) || !is_array(i32[2][3]) || is_array(RowPointer)) return false;\n  if (!is_struct(Pair) || is_struct(Pair*) || is_struct(Number) || !is_union(Number)) return false;\n  if (!is_enum(State) || is_enum(u8) || field_count(Pair) != 2 || field_count(Number) != 2) return false;\n  if (!same_type(Position, simd f32[3]) || !same_type(vec3, Position)) return false;\n  if (!same_type(Row, i32[16]) || !same_type(RowPointer, i32[16]*)) return false;\n  if (!same_type(PointerArray, i32*[4]) || same_type(i32[4]*, i32*[4])) return false;\n  if (same_type(i32[2][3], i32[3][2]) || same_type(i32*, i32**)) return false;\n  if (!same_type(PairAlias, struct Pair) || same_type(Pair, Other)) return false;\n  if (!same_type(StateAlias, State) || same_type(State, OtherState) || same_type(State, u8)) return false;\n  if (!same_type(void, void) || is_integer(void)) return false;\n  return true;\n}\nconst VERIFIED = verify();\nconst SELECTED = lane_count(Position);\nglobal bool INTEGER = is_integer(i32);\nglobal usize LANES = lane_count(mask[8]);\ni64 main() {\n  if (!VERIFIED || !verify() || SELECTED != 3 || !INTEGER || LANES != 8) return 1;\n  print(42);\n  return 0;\n}\n");
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
   struct Ast* verified = program->function.program->globals;
@@ -4539,19 +4539,19 @@ static void fundamental_type_info(void) {
   check_program("i64 main(){usize n=lane_count(i32);return 0;}", FALSE);
   check_program(TEST_ALIAS_VEC3 "i64 main(){usize n=lane_count(vec3*);return 0;}", FALSE);
   check_program("i64 main(){usize n=field_count(i32);return 0;}", FALSE);
-  check_program("struct S alias S {i32 x;} i64 main(){usize n=field_count(S*);return 0;}", FALSE);
-  check_program("union U {i32 x;} i64 main(){bool b=is_struct(struct U);return 0;}", FALSE);
+  check_program("struct S alias S {i32 x;}; i64 main(){usize n=field_count(S*);return 0;}", FALSE);
+  check_program("union U {i32 x;}; i64 main(){bool b=is_struct(struct U);return 0;}", FALSE);
   check_program("i64 main(){bool b=same_type(i32,Missing);return 0;}", FALSE);
   check_program("i64 main(){i32 n=is_float(f32);return 0;}", FALSE);
   check_program(TEST_ALIAS_VEC3 "i64 main(){u8 n=lane_count(vec3);return 0;}", FALSE);
   check_program(TEST_ALIAS_VEC4 "i64 main(){i32[lane_count(vec4)] a=0;return a[3];}", TRUE);
-  check_program("struct S alias S {i32 x; const ZERO={0};} i64 main(){return (i64)field_count(S)-1;}", TRUE);
+  check_program("struct S alias S {i32 x; const ZERO={0};}; i64 main(){return (i64)field_count(S)-1;}", TRUE);
 }
 
 static void fundamental_distinct_types(void) {
   struct Parser parser;
   struct CompilerArena storage = {0};
-  parser_init(&parser, "typedef u32 TextureID;\ntypedef u32 MeshID;\ntypedef i16 Delta;\nalias TextureID TextureAlias;\nalias u32 RawID;\nstruct Resource alias Resource { TextureID texture; MeshID mesh; }\n\nTextureID identity(TextureID id) { return id; }\ni32 classify(TextureID id) { return 1; }\ni32 classify(MeshID id) { return 2; }\ni32 classify(u32 id) { return 3; }\n\nbool verify() {\n  TextureID a = (TextureID)42;\n  TextureAlias b = identity(a);\n  MeshID m = (MeshID)42;\n  Delta d = (Delta)-7;\n  Resource r = {b, m};\n  TextureID[2] ids = {a, b};\n  if (!is_distinct(TextureID) || is_distinct(u32) || is_distinct(TextureID*) || is_integer(TextureID) || is_enum(TextureID)) return false;\n  if (!same_type(TextureID, TextureAlias) || same_type(TextureID, MeshID) || same_type(TextureID, RawID)) return false;\n  if (same_type(TextureID*, MeshID*) || same_type(TextureID[2], MeshID[2])) return false;\n  if (a != b || r.texture != ids[1] || (u32)r.mesh != 42 || (i64)d != -7) return false;\n  if (classify(a) != 1 || classify(m) != 2 || classify((u32)42) != 3) return false;\n  return true;\n}\nconst VERIFIED = verify();\nconst TextureID INVALID = (TextureID)0;\nglobal MeshID GLOBAL_ID = @comptime ((MeshID)12);\ni64 main() {\n  if (!VERIFIED || !verify()) return 1;\n  if (size(TextureID) != size(u32) || alignment(TextureID) != alignment(u32)) return 2;\n  if (size(TextureID[2]) != size(u32[2])) return 3;\n  TextureID id = INVALID;\n  TextureID* ptr = &id;\n  *ptr = (TextureID)9;\n  if ((u32)id != 9 || (u32)GLOBAL_ID != 12) return 4;\n  print(42);\n  return 0;\n}\n");
+  parser_init(&parser, "typedef u32 TextureID;\ntypedef u32 MeshID;\ntypedef i16 Delta;\nalias TextureID TextureAlias;\nalias u32 RawID;\nstruct Resource alias Resource { TextureID texture; MeshID mesh; };\n\nTextureID identity(TextureID id) { return id; }\ni32 classify(TextureID id) { return 1; }\ni32 classify(MeshID id) { return 2; }\ni32 classify(u32 id) { return 3; }\n\nbool verify() {\n  TextureID a = (TextureID)42;\n  TextureAlias b = identity(a);\n  MeshID m = (MeshID)42;\n  Delta d = (Delta)-7;\n  Resource r = {b, m};\n  TextureID[2] ids = {a, b};\n  if (!is_distinct(TextureID) || is_distinct(u32) || is_distinct(TextureID*) || is_integer(TextureID) || is_enum(TextureID)) return false;\n  if (!same_type(TextureID, TextureAlias) || same_type(TextureID, MeshID) || same_type(TextureID, RawID)) return false;\n  if (same_type(TextureID*, MeshID*) || same_type(TextureID[2], MeshID[2])) return false;\n  if (a != b || r.texture != ids[1] || (u32)r.mesh != 42 || (i64)d != -7) return false;\n  if (classify(a) != 1 || classify(m) != 2 || classify((u32)42) != 3) return false;\n  return true;\n}\nconst VERIFIED = verify();\nconst TextureID INVALID = (TextureID)0;\nglobal MeshID GLOBAL_ID = @comptime ((MeshID)12);\ni64 main() {\n  if (!VERIFIED || !verify()) return 1;\n  if (size(TextureID) != size(u32) || alignment(TextureID) != alignment(u32)) return 2;\n  if (size(TextureID[2]) != size(u32[2])) return 3;\n  TextureID id = INVALID;\n  TextureID* ptr = &id;\n  *ptr = (TextureID)9;\n  if ((u32)id != 9 || (u32)GLOBAL_ID != 12) return 4;\n  print(42);\n  return 0;\n}\n");
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
   struct Ast* verified = program->function.program->globals;
@@ -4583,7 +4583,7 @@ static void fundamental_distinct_types(void) {
 static void fundamental_designated_initializers(void) {
   struct Parser parser;
   struct CompilerArena storage = {0};
-  parser_init(&parser, "struct Point alias Point { i32 x, y; }\nstruct Item alias Item {\n  i32 id;\n  Point position;\n  i32[3] values;\n  simd f32[4] color;\n  bool enabled;\n}\n\ni32 record_order(i32[1] state, i32 n) {\n  state[0] = state[0] * 10 + n;\n  return n;\n}\nbool verify_designated() {\n  i32[1] state = 0;\n  Point ordered = {.y = record_order(state, 1), .x = record_order(state, 2)};\n  if (state[0] != 12 || ordered.x != 2 || ordered.y != 1)\n    return false;\n  Item item = {\n    .enabled = true,\n    .position = {.y = 7},\n    .id = 42,\n    .values = {1, 2, 3},\n  };\n  if (item.id != 42 || item.position.x != 0 || item.position.y != 7 || !item.enabled)\n    return false;\n  if (item.values[2] != 3 || item.color.x != 0.0)\n    return false;\n  Item empty = {.id = 5};\n  if (empty.values[2] != 0 || empty.enabled || empty.position.y != 0)\n    return false;\n  Point[2] points = {{.y = 3}, {.x = 4}};\n  return points[0].x == 0 && points[0].y == 3 && points[1].x == 4 && points[1].y == 0;\n}\nconst VERIFIED = verify_designated();\nglobal Item GLOBAL_ITEM = {.position = {.y = 11}, .id = 3};\nglobal i32 trace = 0;\nstruct Ref alias Ref { i32* pointer; i32 value; }\ni32 next_value(i32 value) {\n  trace = trace * 10 + value;\n  return value;\n}\ni64 main() {\n  if (!VERIFIED || !verify_designated())\n    return 1;\n  Point point = {.y = next_value(1), .x = next_value(2)};\n  if (trace != 12 || point.x != 2 || point.y != 1)\n    return 2;\n  if (GLOBAL_ITEM.id != 3 || GLOBAL_ITEM.position.y != 11 || GLOBAL_ITEM.values[2] != 0)\n    return 3;\n  Ref ref = {.value = 9};\n  if (ref.pointer != null || ref.value != 9)\n    return 4;\n  print(42);\n  return 0;\n}\n");
+  parser_init(&parser, "struct Point alias Point { i32 x, y; };\nstruct Item alias Item {\n  i32 id;\n  Point position;\n  i32[3] values;\n  simd f32[4] color;\n  bool enabled;\n};\n\ni32 record_order(i32[1] state, i32 n) {\n  state[0] = state[0] * 10 + n;\n  return n;\n}\nbool verify_designated() {\n  i32[1] state = 0;\n  Point ordered = {.y = record_order(state, 1), .x = record_order(state, 2)};\n  if (state[0] != 12 || ordered.x != 2 || ordered.y != 1)\n    return false;\n  Item item = {\n    .enabled = true,\n    .position = {.y = 7},\n    .id = 42,\n    .values = {1, 2, 3},\n  };\n  if (item.id != 42 || item.position.x != 0 || item.position.y != 7 || !item.enabled)\n    return false;\n  if (item.values[2] != 3 || item.color.x != 0.0)\n    return false;\n  Item empty = {.id = 5};\n  if (empty.values[2] != 0 || empty.enabled || empty.position.y != 0)\n    return false;\n  Point[2] points = {{.y = 3}, {.x = 4}};\n  return points[0].x == 0 && points[0].y == 3 && points[1].x == 4 && points[1].y == 0;\n}\nconst VERIFIED = verify_designated();\nglobal Item GLOBAL_ITEM = {.position = {.y = 11}, .id = 3};\nglobal i32 trace = 0;\nstruct Ref alias Ref { i32* pointer; i32 value; };\ni32 next_value(i32 value) {\n  trace = trace * 10 + value;\n  return value;\n}\ni64 main() {\n  if (!VERIFIED || !verify_designated())\n    return 1;\n  Point point = {.y = next_value(1), .x = next_value(2)};\n  if (trace != 12 || point.x != 2 || point.y != 1)\n    return 2;\n  if (GLOBAL_ITEM.id != 3 || GLOBAL_ITEM.position.y != 11 || GLOBAL_ITEM.values[2] != 0)\n    return 3;\n  Ref ref = {.value = 9};\n  if (ref.pointer != null || ref.value != 9)\n    return 4;\n  print(42);\n  return 0;\n}\n");
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
   struct Ast* verified = program->function.program->globals;
@@ -4592,20 +4592,20 @@ static void fundamental_designated_initializers(void) {
   assert(verified->var_decl.value->comptime.bits == 1);
   compiler_arena_dispose(&storage);
   parser_dispose(&parser);
-  check_program("struct S alias S {i32 x,y;} i64 main(){S s={.missing=1};return 0;}", FALSE);
-  check_program("struct S alias S {i32 x,y;} i64 main(){S s={.x=1,.x=2};return 0;}", FALSE);
-  check_program("struct S alias S {i32 x,y;} i64 main(){S s={.x=true};return 0;}", FALSE);
-  check_program("struct S alias S {i32[2] x;} i64 main(){S s={.x={.bad=1}};return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct S alias S {vec3 x;} i64 main(){S s={.x={.x=1}};return 0;}", FALSE);
-  check_program("union U alias U {i32 x; f32 y;} i64 main(){U u={.x=1};return 0;}", TRUE);
-  check_program("struct S alias S {i32 x,y;} i64 main(){S s={1};return 0;}", FALSE);
-  check_program("struct S alias S {i32 x,y; const DEFAULT={.y=2};} i64 main(){S s=S.DEFAULT;return s.x;}", TRUE);
+  check_program("struct S alias S {i32 x,y;}; i64 main(){S s={.missing=1};return 0;}", FALSE);
+  check_program("struct S alias S {i32 x,y;}; i64 main(){S s={.x=1,.x=2};return 0;}", FALSE);
+  check_program("struct S alias S {i32 x,y;}; i64 main(){S s={.x=true};return 0;}", FALSE);
+  check_program("struct S alias S {i32[2] x;}; i64 main(){S s={.x={.bad=1}};return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct S alias S {vec3 x;}; i64 main(){S s={.x={.x=1}};return 0;}", FALSE);
+  check_program("union U alias U {i32 x; f32 y;}; i64 main(){U u={.x=1};return 0;}", TRUE);
+  check_program("struct S alias S {i32 x,y;}; i64 main(){S s={1};return 0;}", FALSE);
+  check_program("struct S alias S {i32 x,y; const DEFAULT={.y=2};}; i64 main(){S s=S.DEFAULT;return s.x;}", TRUE);
 }
 
 static void fundamental_struct_expression_returns(void) {
   struct Parser parser;
   struct CompilerArena storage = {0};
-  parser_init(&parser, "struct Vector3 alias Vector3 {\n  f32 x, y, z;\n\n  const ZERO = {0.0, 0.0, 0.0};\n  const ONE = {1.0, 1.0, 1.0};\n\n  Vector3 operator +(Vector3 rhs) @expression {\n    {x + rhs.x, y + rhs.y, z + rhs.z};\n  }\n\n  Vector3 operator *(f32 rhs) @expression @symmetric {\n    {.z = z * rhs, .x = x * rhs, .y = y * rhs};\n  }\n\n  f32 total() @expression @nodiscard {\n    x + y + z;\n  }\n\n  void scale(f32 amount) {\n    x *= amount;\n    y *= amount;\n    z *= amount;\n  }\n\n  f32 operator [](usize index) {\n    f32[3] values = {x, y, z};\n    return values[index];\n  }\n}\n\nVector3 make(f32 y) {\n  return {.y = y};\n}\n\nsimd f32[3] lanes(f32 x) @expression {\n  {x, x + 1, x + 2};\n}\n\nbool verify() {\n  Vector3 one = Vector3.ONE;\n  Vector3 two = one + one;\n  Vector3 three = two * 3.0;\n  Vector3 sparse = make(7);\n  simd f32[3] v = lanes(2);\n  return two[0] == 2 && three.z == 6 && sparse.x == 0 && sparse.y == 7 && sparse.z == 0 && v.z == 4;\n}\n\nconst VERIFIED = verify();\n\ni64 main() {\n  if (!VERIFIED || !verify())\n    return 1;\n\n  Vector3 one = Vector3.ONE;\n  Vector3 two = one + one;\n  two.scale(2);\n  if (two.total() != 12 || two[0] != 4)\n    return 2;\n  Vector3* ptr = &two;\n  ptr->scale(2);\n  if (ptr->total() != 24)\n    return 3;\n  print(42);\n  return 0;\n}\n");
+  parser_init(&parser, "struct Vector3 alias Vector3 {\n  f32 x, y, z;\n\n  const ZERO = {0.0, 0.0, 0.0};\n  const ONE = {1.0, 1.0, 1.0};\n\n  Vector3 operator +(Vector3 rhs) @expression {\n    {x + rhs.x, y + rhs.y, z + rhs.z};\n  }\n\n  Vector3 operator *(f32 rhs) @expression @symmetric {\n    {.z = z * rhs, .x = x * rhs, .y = y * rhs};\n  }\n\n  f32 total() @expression @nodiscard {\n    x + y + z;\n  }\n\n  void scale(f32 amount) {\n    x *= amount;\n    y *= amount;\n    z *= amount;\n  }\n\n  f32 operator [](usize index) {\n    f32[3] values = {x, y, z};\n    return values[index];\n  }\n};\n\nVector3 make(f32 y) {\n  return {.y = y};\n}\n\nsimd f32[3] lanes(f32 x) @expression {\n  {x, x + 1, x + 2};\n}\n\nbool verify() {\n  Vector3 one = Vector3.ONE;\n  Vector3 two = one + one;\n  Vector3 three = two * 3.0;\n  Vector3 sparse = make(7);\n  simd f32[3] v = lanes(2);\n  return two[0] == 2 && three.z == 6 && sparse.x == 0 && sparse.y == 7 && sparse.z == 0 && v.z == 4;\n}\n\nconst VERIFIED = verify();\n\ni64 main() {\n  if (!VERIFIED || !verify())\n    return 1;\n\n  Vector3 one = Vector3.ONE;\n  Vector3 two = one + one;\n  two.scale(2);\n  if (two.total() != 12 || two[0] != 4)\n    return 2;\n  Vector3* ptr = &two;\n  ptr->scale(2);\n  if (ptr->total() != 24)\n    return 3;\n  print(42);\n  return 0;\n}\n");
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
   struct Ast* verified = program->function.program->globals;
@@ -4614,19 +4614,19 @@ static void fundamental_struct_expression_returns(void) {
   assert(verified->var_decl.value->comptime.bits == 1);
   compiler_arena_dispose(&storage);
   parser_dispose(&parser);
-  check_program("struct P alias P {i32 x,y;} P f(){return {1};} i64 main(){return 0;}", FALSE);
-  check_program("struct P alias P {i32 x,y;} P f() @expression {{.bad=1};} i64 main(){return 0;}", FALSE);
-  check_program("struct P alias P {i32 x,y;} P f() @expression {{.x=1,.x=2};} i64 main(){return 0;}", FALSE);
+  check_program("struct P alias P {i32 x,y;}; P f(){return {1};} i64 main(){return 0;}", FALSE);
+  check_program("struct P alias P {i32 x,y;}; P f() @expression {{.bad=1};} i64 main(){return 0;}", FALSE);
+  check_program("struct P alias P {i32 x,y;}; P f() @expression {{.x=1,.x=2};} i64 main(){return 0;}", FALSE);
   check_program("i32 f(){return {1};} i64 main(){return 0;}", FALSE);
-  check_program("struct P alias P {i32 x; i32 total() @expression @nodiscard {x;}} i64 main(){P p={1};p.total();return 0;}", FALSE);
-  check_program("struct P alias P {i32 x; i32 total() @expression {x;}} P make(){return {1};} i64 main(){return make().total();}", FALSE);
-  check_program("struct P alias P {i32 x;} P make() @expression {{i32 local=1;} {2};} i64 main(){P p=make();return p.x-2;}", TRUE);
+  check_program("struct P alias P {i32 x; i32 total() @expression @nodiscard {x;}}; i64 main(){P p={1};p.total();return 0;}", FALSE);
+  check_program("struct P alias P {i32 x; i32 total() @expression {x;}}; P make(){return {1};} i64 main(){return make().total();}", FALSE);
+  check_program("struct P alias P {i32 x;}; P make() @expression {{i32 local=1;} {2};} i64 main(){P p=make();return p.x-2;}", TRUE);
 }
 
 static void fundamental_array_designators(void) {
   struct Parser parser;
   struct CompilerArena storage = {0};
-  parser_init(&parser, "enum Material : u8 { ICE, WOOD, ROCK, SAND }\nstruct Point alias Point { i32 x, y; }\nstruct Table alias Table { i32[4] values; Point[3] points; }\nconst INDEX = 2;\nconst i32[5] LUT = {[INDEX] = 22, [0] = 7};\nconst f32[4] FRICTION = {[Material.ROCK] = 0.75, [Material.ICE] = 0.125};\ni32 record_order(i32[1] state, i32 n) {\n  state[0] = state[0] * 10 + n;\n  return n;\n}\nbool verify() {\n  i32[1] state = 0;\n  i32[8] values = {[5] = record_order(state, 1), [1 + 1] = record_order(state, 2)};\n  if (state[0] != 12 || values[0] != 0 || values[5] != 1 || values[2] != 2 || values[7] != 0)\n    return false;\n  Table table = {.values = {[3] = 17}, .points = {[1] = {.y = 9}}};\n  if (table.values[3] != 17 || table.values[0] != 0 || table.points[1].y != 9 || table.points[2].x != 0)\n    return false;\n  i32[3][4] grid = {[2] = {[3] = 42}, [0] = {1, 2, 3, 4}};\n  if (grid[2][3] != 42 || grid[2][1] != 0 || grid[1][0] != 0 || grid[0][3] != 4)\n    return false;\n  simd f32[4][3] vectors = {[1] = {1,2,3,4}};\n  return vectors[1].w == 4 && vectors[2].x == 0 && LUT[2] == 22 && LUT[4] == 0 && FRICTION[2] == 0.75 && FRICTION[1] == 0.0;\n}\nconst VERIFIED = verify();\nglobal i32[6] global_values = {[4] = 23};\nglobal i32 global_target = 17;\nglobal i32*[3] global_ptrs = {[1] = &global_target};\nglobal i32 trace = 0;\ni32 next_value(i32 n) {\n  trace = trace * 10 + n;\n  return n;\n}\ni64 main() {\n  if (!VERIFIED || !verify())\n    return 1;\n  i32[4] ordered = {[3] = next_value(1), [0] = next_value(2)};\n  if (trace != 12 || ordered[0] != 2 || ordered[3] != 1 || ordered[1] != 0)\n    return 2;\n  i32 target = 42;\n  i32*[3] pointers = {[2] = &target};\n  if (pointers[0] != null || *pointers[2] != 42 || global_ptrs[0] != null || *global_ptrs[1] != 17)\n    return 3;\n  if (global_values[4] != 23 || global_values[3] != 0)\n    return 4;\n  print(42);\n  return 0;\n}\n");
+  parser_init(&parser, "enum Material : u8 { ICE, WOOD, ROCK, SAND }\nstruct Point alias Point { i32 x, y; };\nstruct Table alias Table { i32[4] values; Point[3] points; };\nconst INDEX = 2;\nconst i32[5] LUT = {[INDEX] = 22, [0] = 7};\nconst f32[4] FRICTION = {[Material.ROCK] = 0.75, [Material.ICE] = 0.125};\ni32 record_order(i32[1] state, i32 n) {\n  state[0] = state[0] * 10 + n;\n  return n;\n}\nbool verify() {\n  i32[1] state = 0;\n  i32[8] values = {[5] = record_order(state, 1), [1 + 1] = record_order(state, 2)};\n  if (state[0] != 12 || values[0] != 0 || values[5] != 1 || values[2] != 2 || values[7] != 0)\n    return false;\n  Table table = {.values = {[3] = 17}, .points = {[1] = {.y = 9}}};\n  if (table.values[3] != 17 || table.values[0] != 0 || table.points[1].y != 9 || table.points[2].x != 0)\n    return false;\n  i32[3][4] grid = {[2] = {[3] = 42}, [0] = {1, 2, 3, 4}};\n  if (grid[2][3] != 42 || grid[2][1] != 0 || grid[1][0] != 0 || grid[0][3] != 4)\n    return false;\n  simd f32[4][3] vectors = {[1] = {1,2,3,4}};\n  return vectors[1].w == 4 && vectors[2].x == 0 && LUT[2] == 22 && LUT[4] == 0 && FRICTION[2] == 0.75 && FRICTION[1] == 0.0;\n}\nconst VERIFIED = verify();\nglobal i32[6] global_values = {[4] = 23};\nglobal i32 global_target = 17;\nglobal i32*[3] global_ptrs = {[1] = &global_target};\nglobal i32 trace = 0;\ni32 next_value(i32 n) {\n  trace = trace * 10 + n;\n  return n;\n}\ni64 main() {\n  if (!VERIFIED || !verify())\n    return 1;\n  i32[4] ordered = {[3] = next_value(1), [0] = next_value(2)};\n  if (trace != 12 || ordered[0] != 2 || ordered[3] != 1 || ordered[1] != 0)\n    return 2;\n  i32 target = 42;\n  i32*[3] pointers = {[2] = &target};\n  if (pointers[0] != null || *pointers[2] != 42 || global_ptrs[0] != null || *global_ptrs[1] != 17)\n    return 3;\n  if (global_values[4] != 23 || global_values[3] != 0)\n    return 4;\n  print(42);\n  return 0;\n}\n");
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
   struct Ast* verified = program->function.program->globals;
@@ -4644,30 +4644,30 @@ static void fundamental_array_designators(void) {
   check_program("i64 main(){i32 i=1;i32[3] a={[i]=1};return 0;}", FALSE);
   check_program("i64 main(){i32[3] a={[1]=true};return 0;}", FALSE);
   check_program("i64 main(){i32[2][3] a={[1]={[3]=1}};return 0;}", FALSE);
-  check_program("struct S alias S {i32 x;} i64 main(){S s={[0]=1};return 0;}", FALSE);
+  check_program("struct S alias S {i32 x;}; i64 main(){S s={[0]=1};return 0;}", FALSE);
   check_program("i64 main(){simd f32[4] s={[0]=1};return 0;}", FALSE);
   check_program("enum E:u8 {A=1,B=1} i64 main(){i32[3] a={[E.A]=1,[E.B]=2};return 0;}", FALSE);
   check_program("const N=4; i64 main(){i32[N] a={[N-1]=1};return a[3];}", TRUE);
 }
 
 static void fundamental_union_designators(void) {
-  check_program("struct Pair alias Pair {\n  i32 x, y;\n}\n\nunion Value alias Value {\n  u8 first;\n  f32 real;\n  u64 bits;\n  Pair pair;\n  i32[3] array;\n  simd f32[4] lanes;\n  i32* pointer;\n}\n\nunion Word alias Word {\n  u64 bits;\n  f32 real;\n  bool enabled;\n}\n\nunion Reference alias Reference {\n  void* raw;\n  i32* number;\n}\n\nglobal i32 target = 42;\nglobal Reference ref = {.number = &target};\nglobal Value wide = {.bits = 4294967298};\nglobal Value real = {.real = 3.5};\nglobal Word flag = {.enabled = true};\nstruct Holder alias Holder { Value value; }\nglobal Holder holder = {.value = {.bits = 12345}};\nglobal Value[2] table = {[1] = {.bits = 70000}};\n\nglobal i32 calls = 0;\ni32 next() {\n  calls++;\n  return 9;\n}\n\nValue make() {\n  return {.pair = {.y = next()}};\n}\n\ni64 main() {\n  if (wide.bits != 4294967298 || real.real != 3.5 || ref.number[0] != 42 || !flag.enabled)\n    return 1;\n  if (holder.value.bits != 12345 || table[0].bits != 0 || table[1].bits != 70000)\n    return 2;\n  Value v = make();\n  if (v.pair.x != 0 || v.pair.y != 9 || calls != 1)\n    return 3;\n  Value arr = {.array = {[2] = 42}};\n  v = arr;\n  if (v.array[0] != 0 || v.array[2] != 42)\n    return 4;\n  Value copy = v;\n  if (copy.array[2] != 42)\n    return 5;\n  Value s = {.lanes = {1, 2, 3, 4}};\n  if (s.lanes.w != 4)\n    return 6;\n  i32 local = 7;\n  Value p = {.pointer = &local};\n  if (p.pointer[0] != 7)\n    return 7;\n  Value[2] local_table = {[1] = {.pair = {.x = next()}}};\n  if (local_table[0].bits != 0 || local_table[1].pair.x != 9 || calls != 2)\n    return 8;\n  persist Value saved = {.bits = 90000};\n  if (saved.bits != 90000)\n    return 9;\n  print(42);\n  return 0;\n}\n", TRUE);
-  check_program("union U alias U {i32 x; f32 y;} i64 main(){U u={.missing=1};return 0;}", FALSE);
-  check_program("union U alias U {i32 x; f32 y;} i64 main(){U u={.x=1,.y=2};return 0;}", FALSE);
-  check_program("union U alias U {i32 x; f32 y;} i64 main(){U u={.x=1,.x=2};return 0;}", FALSE);
-  check_program("union U alias U {i32 x; f32 y;} i64 main(){U u={[1]=1};return 0;}", FALSE);
-  check_program("union U alias U {i32 x; f32 y;} i64 main(){U u={.y=true};return 0;}", FALSE);
-  check_program("union U alias U {i32 x; i32[2] y;} global U u={.y={1,2}}; i64 main(){return 0;}", FALSE);
-  check_program("union U alias U {i32 x; i32* p;} global i32 n=1; global U u={.p=&n}; i64 main(){return 0;}", FALSE);
-  check_program("union U alias U {i32* p; i32 x;} global U u={.x=1}; i64 main(){return 0;}", FALSE);
-  check_program("union U alias U {i32 x; f32 y;} const U u={.y=1.0}; i64 main(){return 0;}", FALSE);
-  check_program("union U alias U {i32 x; f32 y;} i64 main(){U u={.y=1.0};return 0;}", TRUE);
+  check_program("struct Pair alias Pair {\n  i32 x, y;\n};\n\nunion Value alias Value {\n  u8 first;\n  f32 real;\n  u64 bits;\n  Pair pair;\n  i32[3] array;\n  simd f32[4] lanes;\n  i32* pointer;\n};\n\nunion Word alias Word {\n  u64 bits;\n  f32 real;\n  bool enabled;\n};\n\nunion Reference alias Reference {\n  void* raw;\n  i32* number;\n};\n\nglobal i32 target = 42;\nglobal Reference ref = {.number = &target};\nglobal Value wide = {.bits = 4294967298};\nglobal Value real = {.real = 3.5};\nglobal Word flag = {.enabled = true};\nstruct Holder alias Holder { Value value; };\nglobal Holder holder = {.value = {.bits = 12345}};\nglobal Value[2] table = {[1] = {.bits = 70000}};\n\nglobal i32 calls = 0;\ni32 next() {\n  calls++;\n  return 9;\n}\n\nValue make() {\n  return {.pair = {.y = next()}};\n}\n\ni64 main() {\n  if (wide.bits != 4294967298 || real.real != 3.5 || ref.number[0] != 42 || !flag.enabled)\n    return 1;\n  if (holder.value.bits != 12345 || table[0].bits != 0 || table[1].bits != 70000)\n    return 2;\n  Value v = make();\n  if (v.pair.x != 0 || v.pair.y != 9 || calls != 1)\n    return 3;\n  Value arr = {.array = {[2] = 42}};\n  v = arr;\n  if (v.array[0] != 0 || v.array[2] != 42)\n    return 4;\n  Value copy = v;\n  if (copy.array[2] != 42)\n    return 5;\n  Value s = {.lanes = {1, 2, 3, 4}};\n  if (s.lanes.w != 4)\n    return 6;\n  i32 local = 7;\n  Value p = {.pointer = &local};\n  if (p.pointer[0] != 7)\n    return 7;\n  Value[2] local_table = {[1] = {.pair = {.x = next()}}};\n  if (local_table[0].bits != 0 || local_table[1].pair.x != 9 || calls != 2)\n    return 8;\n  persist Value saved = {.bits = 90000};\n  if (saved.bits != 90000)\n    return 9;\n  print(42);\n  return 0;\n}\n", TRUE);
+  check_program("union U alias U {i32 x; f32 y;}; i64 main(){U u={.missing=1};return 0;}", FALSE);
+  check_program("union U alias U {i32 x; f32 y;}; i64 main(){U u={.x=1,.y=2};return 0;}", FALSE);
+  check_program("union U alias U {i32 x; f32 y;}; i64 main(){U u={.x=1,.x=2};return 0;}", FALSE);
+  check_program("union U alias U {i32 x; f32 y;}; i64 main(){U u={[1]=1};return 0;}", FALSE);
+  check_program("union U alias U {i32 x; f32 y;}; i64 main(){U u={.y=true};return 0;}", FALSE);
+  check_program("union U alias U {i32 x; i32[2] y;}; global U u={.y={1,2}}; i64 main(){return 0;}", FALSE);
+  check_program("union U alias U {i32 x; i32* p;}; global i32 n=1; global U u={.p=&n}; i64 main(){return 0;}", FALSE);
+  check_program("union U alias U {i32* p; i32 x;}; global U u={.x=1}; i64 main(){return 0;}", FALSE);
+  check_program("union U alias U {i32 x; f32 y;}; const U u={.y=1.0}; i64 main(){return 0;}", FALSE);
+  check_program("union U alias U {i32 x; f32 y;}; i64 main(){U u={.y=1.0};return 0;}", TRUE);
 }
 
 static void fundamental_chained_designators(void) {
   struct Parser parser;
   struct CompilerArena storage = {0};
-  parser_init(&parser, TEST_ALIAS_VEC3 "struct Point alias Point {\n  i32 x, y;\n}\nstruct Entity alias Entity {\n  Point position;\n  i32 health;\n  i32[4] inventory;\n  Point[3] children;\n  vec3 scale;\n}\nenum Slot : u8 { A, B, C }\ni32 record_order(i32[1] trace, i32 n) {\n  trace[0] = trace[0] * 10 + n;\n  return n;\n}\nbool verify() {\n  i32[1] trace = 0;\n  Entity entity = {\n    .position.y = record_order(trace, 1),\n    .health = record_order(trace, 2),\n    .position.x = record_order(trace, 3),\n    .inventory[Slot.C] = 42,\n    .children[1].y = 17,\n    .children[1].x = 18,\n    .scale = vec3(1),\n  };\n  if (trace[0] != 123 || entity.position.x != 3 || entity.position.y != 1 || entity.health != 2)\n    return false;\n  if (entity.inventory[2] != 42 || entity.inventory[0] != 0 || entity.children[1].y != 17 || entity.children[1].x != 18 || entity.children[0].x != 0 || entity.scale.z != 1)\n    return false;\n  i32[3][4] grid = {[2][3] = 42, [0][1] = 17, [2][0] = 12};\n  Point[3] points = {[2].y = 9, [1] = {.x = 7}, [2].x = 8};\n  return grid[2][3] == 42 && grid[2][0] == 12 && grid[0][1] == 17 && grid[1][2] == 0 && points[2].x == 8 && points[2].y == 9 && points[1].x == 7 && points[0].y == 0;\n}\nconst VERIFIED = verify();\nglobal Entity stored = {.position.x = 10, .inventory[3] = 99, .position.y = 20};\nglobal i32[2][3] sparse = {[1][2] = 13, [1][0] = 19};\nstruct Refs alias Refs { i32*[3] pointers; }\nglobal i32 target = 42;\nglobal Refs refs = {.pointers[1] = &target};\ni64 main() {\n  if (!VERIFIED || !verify())\n    return 1;\n  if (stored.position.x != 10 || stored.position.y != 20 || stored.inventory[3] != 99 || stored.inventory[0] != 0)\n    return 2;\n  if (sparse[1][0] != 19 || sparse[1][2] != 13 || sparse[0][0] != 0)\n    return 3;\n  if (refs.pointers[0] != null || *refs.pointers[1] != 42)\n    return 4;\n  i32 local = 17;\n  Refs r = {.pointers[2] = &local};\n  if (r.pointers[0] != null || *r.pointers[2] != 17)\n    return 5;\n  print(42);\n  return 0;\n}\n");
+  parser_init(&parser, TEST_ALIAS_VEC3 "struct Point alias Point {\n  i32 x, y;\n};\nstruct Entity alias Entity {\n  Point position;\n  i32 health;\n  i32[4] inventory;\n  Point[3] children;\n  vec3 scale;\n};\nenum Slot : u8 { A, B, C }\ni32 record_order(i32[1] trace, i32 n) {\n  trace[0] = trace[0] * 10 + n;\n  return n;\n}\nbool verify() {\n  i32[1] trace = 0;\n  Entity entity = {\n    .position.y = record_order(trace, 1),\n    .health = record_order(trace, 2),\n    .position.x = record_order(trace, 3),\n    .inventory[Slot.C] = 42,\n    .children[1].y = 17,\n    .children[1].x = 18,\n    .scale = vec3(1),\n  };\n  if (trace[0] != 123 || entity.position.x != 3 || entity.position.y != 1 || entity.health != 2)\n    return false;\n  if (entity.inventory[2] != 42 || entity.inventory[0] != 0 || entity.children[1].y != 17 || entity.children[1].x != 18 || entity.children[0].x != 0 || entity.scale.z != 1)\n    return false;\n  i32[3][4] grid = {[2][3] = 42, [0][1] = 17, [2][0] = 12};\n  Point[3] points = {[2].y = 9, [1] = {.x = 7}, [2].x = 8};\n  return grid[2][3] == 42 && grid[2][0] == 12 && grid[0][1] == 17 && grid[1][2] == 0 && points[2].x == 8 && points[2].y == 9 && points[1].x == 7 && points[0].y == 0;\n}\nconst VERIFIED = verify();\nglobal Entity stored = {.position.x = 10, .inventory[3] = 99, .position.y = 20};\nglobal i32[2][3] sparse = {[1][2] = 13, [1][0] = 19};\nstruct Refs alias Refs { i32*[3] pointers; };\nglobal i32 target = 42;\nglobal Refs refs = {.pointers[1] = &target};\ni64 main() {\n  if (!VERIFIED || !verify())\n    return 1;\n  if (stored.position.x != 10 || stored.position.y != 20 || stored.inventory[3] != 99 || stored.inventory[0] != 0)\n    return 2;\n  if (sparse[1][0] != 19 || sparse[1][2] != 13 || sparse[0][0] != 0)\n    return 3;\n  if (refs.pointers[0] != null || *refs.pointers[1] != 42)\n    return 4;\n  i32 local = 17;\n  Refs r = {.pointers[2] = &local};\n  if (r.pointers[0] != null || *r.pointers[2] != 17)\n    return 5;\n  print(42);\n  return 0;\n}\n");
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
   struct Ast* verified = program->function.program->globals;
@@ -4677,16 +4677,16 @@ static void fundamental_chained_designators(void) {
   assert(verified->var_decl.value->comptime.bits == 1);
   compiler_arena_dispose(&storage);
   parser_dispose(&parser);
-  check_program("struct P alias P {i32 x,y;} struct S alias S {P p;} i64 main(){S s={.p.x=1,.p.x=2};return 0;}", FALSE);
-  check_program("struct P alias P {i32 x,y;} struct S alias S {P p;} i64 main(){S s={.p.x=1,.p={1,2}};return 0;}", FALSE);
-  check_program("struct P alias P {i32 x,y;} struct S alias S {P p;} i64 main(){S s={.p={1,2},.p.y=2};return 0;}", FALSE);
-  check_program("struct S alias S {i32[2] a;} i64 main(){S s={.a[2]=1};return 0;}", FALSE);
-  check_program("struct S alias S {i32[2] a;} i64 main(){S s={.a[-1]=1};return 0;}", FALSE);
-  check_program("struct S alias S {i32[2] a;} i64 main(){i32 i=0;S s={.a[i]=1};return 0;}", FALSE);
-  check_program("struct S alias S {i32 x;} i64 main(){S s={.x.y=1};return 0;}", FALSE);
-  check_program("struct S alias S {i32* p;} i64 main(){S s={.p[0]=1};return 0;}", FALSE);
-  check_program(TEST_ALIAS_VEC3 "struct S alias S {vec3 v;} i64 main(){S s={.v.x=1};return 0;}", FALSE);
-  check_program("union U alias U {i32 x;f32 y;} struct S alias S {U u;} i64 main(){S s={.u.y=1};return 0;}", FALSE);
+  check_program("struct P alias P {i32 x,y;}; struct S alias S {P p;}; i64 main(){S s={.p.x=1,.p.x=2};return 0;}", FALSE);
+  check_program("struct P alias P {i32 x,y;}; struct S alias S {P p;}; i64 main(){S s={.p.x=1,.p={1,2}};return 0;}", FALSE);
+  check_program("struct P alias P {i32 x,y;}; struct S alias S {P p;}; i64 main(){S s={.p={1,2},.p.y=2};return 0;}", FALSE);
+  check_program("struct S alias S {i32[2] a;}; i64 main(){S s={.a[2]=1};return 0;}", FALSE);
+  check_program("struct S alias S {i32[2] a;}; i64 main(){S s={.a[-1]=1};return 0;}", FALSE);
+  check_program("struct S alias S {i32[2] a;}; i64 main(){i32 i=0;S s={.a[i]=1};return 0;}", FALSE);
+  check_program("struct S alias S {i32 x;}; i64 main(){S s={.x.y=1};return 0;}", FALSE);
+  check_program("struct S alias S {i32* p;}; i64 main(){S s={.p[0]=1};return 0;}", FALSE);
+  check_program(TEST_ALIAS_VEC3 "struct S alias S {vec3 v;}; i64 main(){S s={.v.x=1};return 0;}", FALSE);
+  check_program("union U alias U {i32 x;f32 y;}; struct S alias S {U u;}; i64 main(){S s={.u.y=1};return 0;}", FALSE);
   check_program("i64 main(){i32[2][3] a={[1][2]=1,[1][2]=2};return 0;}", FALSE);
   check_program("i64 main(){i32[2][3] a={[1][2]=true};return 0;}", FALSE);
   check_program("const N=4; i64 main(){i32[N] a={[N-1]=1};return a[3];}", TRUE);
@@ -4695,7 +4695,7 @@ static void fundamental_chained_designators(void) {
 static void fundamental_mixed_designators(void) {
   struct Parser parser;
   struct CompilerArena storage = {0};
-  parser_init(&parser, "struct Point alias Point {\n  i32 x, y;\n}\nstruct Item alias Item {\n  i32 id;\n  Point position;\n  i32[4] slots;\n  i32 flags;\n}\nenum Slot : u8 { A, B, C, D }\nconst i32[8] LUT = {10, 20, [5] = 50, 60};\ni32 record_order(i32[1] trace, i32 n) {\n  trace[0] = trace[0] * 10 + n;\n  return n;\n}\nbool verify() {\n  i32[1] trace = 0;\n  Item item = {\n    record_order(trace, 1),\n    .position.x = record_order(trace, 2),\n    record_order(trace, 3),\n    .slots[Slot.C] = record_order(trace, 4),\n    record_order(trace, 5),\n    record_order(trace, 6),\n  };\n  if (trace[0] != 123456 || item.id != 1 || item.position.x != 2 || item.position.y != 3 || item.slots[2] != 4 || item.slots[3] != 5 || item.flags != 6 || item.slots[0] != 0)\n    return false;\n  i32[3][3] grid = {[0][1] = 7, 8, {1, 2, 3}, [2][2] = 9};\n  if (grid[0][0] != 0 || grid[0][1] != 7 || grid[0][2] != 8 || grid[1][2] != 3 || grid[2][2] != 9)\n    return false;\n  Point[3] points = {{1, 2}, [2].x = 3, 4};\n  Point plain = {1, .y = 2};\n  return points[0].x == 1 && points[1].x == 0 && points[2].x == 3 && points[2].y == 4 && plain.y == 2 && LUT[0] == 10 && LUT[1] == 20 && LUT[2] == 0 && LUT[5] == 50 && LUT[6] == 60 && LUT[7] == 0;\n}\nconst VERIFIED = verify();\nglobal Item stored = {7, .position.x = 8, 9, .slots[3] = 10, 11};\nglobal i32[6] sparse = {1, [4] = 2, 3};\nglobal i32 target = 42;\nglobal i32*[3] refs = {&target, [2] = &target};\ni64 main() {\n  if (!VERIFIED || !verify())\n    return 1;\n  if (stored.id != 7 || stored.position.x != 8 || stored.position.y != 9 || stored.slots[3] != 10 || stored.flags != 11)\n    return 2;\n  if (sparse[0] != 1 || sparse[1] != 0 || sparse[4] != 2 || sparse[5] != 3 || refs[1] != null || *refs[2] != 42)\n    return 3;\n  i32 local = 12;\n  i32*[4] pointers = {&local, [2] = &local, null};\n  if (pointers[1] != null || *pointers[2] != 12 || pointers[3] != null)\n    return 4;\n  print(42);\n  return 0;\n}\n");
+  parser_init(&parser, "struct Point alias Point {\n  i32 x, y;\n};\nstruct Item alias Item {\n  i32 id;\n  Point position;\n  i32[4] slots;\n  i32 flags;\n};\nenum Slot : u8 { A, B, C, D }\nconst i32[8] LUT = {10, 20, [5] = 50, 60};\ni32 record_order(i32[1] trace, i32 n) {\n  trace[0] = trace[0] * 10 + n;\n  return n;\n}\nbool verify() {\n  i32[1] trace = 0;\n  Item item = {\n    record_order(trace, 1),\n    .position.x = record_order(trace, 2),\n    record_order(trace, 3),\n    .slots[Slot.C] = record_order(trace, 4),\n    record_order(trace, 5),\n    record_order(trace, 6),\n  };\n  if (trace[0] != 123456 || item.id != 1 || item.position.x != 2 || item.position.y != 3 || item.slots[2] != 4 || item.slots[3] != 5 || item.flags != 6 || item.slots[0] != 0)\n    return false;\n  i32[3][3] grid = {[0][1] = 7, 8, {1, 2, 3}, [2][2] = 9};\n  if (grid[0][0] != 0 || grid[0][1] != 7 || grid[0][2] != 8 || grid[1][2] != 3 || grid[2][2] != 9)\n    return false;\n  Point[3] points = {{1, 2}, [2].x = 3, 4};\n  Point plain = {1, .y = 2};\n  return points[0].x == 1 && points[1].x == 0 && points[2].x == 3 && points[2].y == 4 && plain.y == 2 && LUT[0] == 10 && LUT[1] == 20 && LUT[2] == 0 && LUT[5] == 50 && LUT[6] == 60 && LUT[7] == 0;\n}\nconst VERIFIED = verify();\nglobal Item stored = {7, .position.x = 8, 9, .slots[3] = 10, 11};\nglobal i32[6] sparse = {1, [4] = 2, 3};\nglobal i32 target = 42;\nglobal i32*[3] refs = {&target, [2] = &target};\ni64 main() {\n  if (!VERIFIED || !verify())\n    return 1;\n  if (stored.id != 7 || stored.position.x != 8 || stored.position.y != 9 || stored.slots[3] != 10 || stored.flags != 11)\n    return 2;\n  if (sparse[0] != 1 || sparse[1] != 0 || sparse[4] != 2 || sparse[5] != 3 || refs[1] != null || *refs[2] != 42)\n    return 3;\n  i32 local = 12;\n  i32*[4] pointers = {&local, [2] = &local, null};\n  if (pointers[1] != null || *pointers[2] != 12 || pointers[3] != null)\n    return 4;\n  print(42);\n  return 0;\n}\n");
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
   struct Ast* verified = program->function.program->globals;
@@ -4708,22 +4708,22 @@ static void fundamental_mixed_designators(void) {
   check_program("i64 main(){i32[3] a={1,[0]=2};return 0;}", FALSE);
   check_program("i64 main(){i32[3] a={[2]=1,2};return 0;}", FALSE);
   check_program("i64 main(){i32[3] a={[1]=1,2,[2]=3};return 0;}", FALSE);
-  check_program("struct S alias S {i32 x,y;} i64 main(){S s={1,.x=2};return 0;}", FALSE);
-  check_program("struct S alias S {i32 x,y;} i64 main(){S s={.y=1,2};return 0;}", FALSE);
-  check_program("struct P alias P {i32 x,y;} struct S alias S {P p;i32 z;} i64 main(){S s={.p.x=1,2,.p.y=3};return 0;}", FALSE);
-  check_program("struct P alias P {i32 x,y;} struct S alias S {P p;i32 z;} i64 main(){S s={.p.x=1,2,.p={3,4}};return 0;}", FALSE);
+  check_program("struct S alias S {i32 x,y;}; i64 main(){S s={1,.x=2};return 0;}", FALSE);
+  check_program("struct S alias S {i32 x,y;}; i64 main(){S s={.y=1,2};return 0;}", FALSE);
+  check_program("struct P alias P {i32 x,y;}; struct S alias S {P p;i32 z;}; i64 main(){S s={.p.x=1,2,.p.y=3};return 0;}", FALSE);
+  check_program("struct P alias P {i32 x,y;}; struct S alias S {P p;i32 z;}; i64 main(){S s={.p.x=1,2,.p={3,4}};return 0;}", FALSE);
   check_program("i64 main(){i32[2][2] a={[1][1]=1,2};return 0;}", FALSE);
   check_program("i64 main(){i32[2] a={1,.bad=2};return 0;}", FALSE);
-  check_program("struct S alias S {i32 x,y;} i64 main(){S s={1,[1]=2};return 0;}", FALSE);
-  check_program("struct P alias P {i32 x,y;} struct S alias S {P p;i32 z;} i64 main(){S s={.z=1,.p.x=2,3,4};return 0;}", FALSE);
-  check_program("union U alias U {i32 x;f32 y;} i64 main(){U u={1,.y=2};return 0;}", FALSE);
+  check_program("struct S alias S {i32 x,y;}; i64 main(){S s={1,[1]=2};return 0;}", FALSE);
+  check_program("struct P alias P {i32 x,y;}; struct S alias S {P p;i32 z;}; i64 main(){S s={.z=1,.p.x=2,3,4};return 0;}", FALSE);
+  check_program("union U alias U {i32 x;f32 y;}; i64 main(){U u={1,.y=2};return 0;}", FALSE);
   check_program("const N=4; i64 main(){i32[N] a={[N-1]=1};return a[3];}", TRUE);
 }
 
 static void fundamental_method_overloads(void) {
   struct Parser parser;
   struct CompilerArena storage = {0};
-  parser_init(&parser, TEST_ALIAS_VEC3 "struct Offset alias Offset {\n  vec3 delta;\n}\n\nstruct Player alias Player {\n  vec3 position;\n  i32 health;\n\n  void move(vec3 offset) {\n    position += offset;\n  }\n\n  void move(f32 x, f32 y, f32 z) {\n    position += vec3(x, y, z);\n  }\n\n  void move(Offset offset) {\n    position += offset.delta;\n  }\n\n  i32 heal(i32 amount) {\n    health += amount;\n    return health;\n  }\n\n  i32 heal(i64 amount) {\n    health += (i32)amount + 100;\n    return health;\n  }\n\n  i32 heal() @expression {\n    health;\n  }\n}\n\nstruct Enemy alias Enemy {\n  i32 health;\n  i32 heal(i32 amount) { health += amount * 2; return health; }\n  i32 heal(bool enabled) { if (enabled) health++; return health; }\n}\n\nglobal i32 trace = 0;\n\nusize next_index() {\n  trace = trace * 10 + 1;\n  return 0;\n}\n\ni32 amount() {\n  trace = trace * 10 + 2;\n  return 5;\n}\n\ni64 main() {\n  Player initial = {.health = 10};\n  Player[2] players = initial;\n  players[0].move(vec3(1, 2, 3));\n  Player* p = &players[0];\n  p->move(4.0, 5.0, 6.0);\n  Offset offset = {.delta = vec3(1)};\n  p->move(offset);\n  if (p->position.x != 6 || p->position.y != 8 || p->position.z != 10)\n    return 1;\n  if (players[next_index()].heal(amount()) != 15 || trace != 12)\n    return 2;\n  if (p->heal((i64)2) != 117 || p->heal() != 117 || players[1].health != 10)\n    return 3;\n  Enemy e = {10};\n  if (e.heal((i32)3) != 16 || e.heal(true) != 17)\n    return 4;\n  print(42);\n  return 0;\n}\n");
+  parser_init(&parser, TEST_ALIAS_VEC3 "struct Offset alias Offset {\n  vec3 delta;\n};\n\nstruct Player alias Player {\n  vec3 position;\n  i32 health;\n\n  void move(vec3 offset) {\n    position += offset;\n  }\n\n  void move(f32 x, f32 y, f32 z) {\n    position += vec3(x, y, z);\n  }\n\n  void move(Offset offset) {\n    position += offset.delta;\n  }\n\n  i32 heal(i32 amount) {\n    health += amount;\n    return health;\n  }\n\n  i32 heal(i64 amount) {\n    health += (i32)amount + 100;\n    return health;\n  }\n\n  i32 heal() @expression {\n    health;\n  }\n};\n\nstruct Enemy alias Enemy {\n  i32 health;\n  i32 heal(i32 amount) { health += amount * 2; return health; }\n  i32 heal(bool enabled) { if (enabled) health++; return health; }\n};\n\nglobal i32 trace = 0;\n\nusize next_index() {\n  trace = trace * 10 + 1;\n  return 0;\n}\n\ni32 amount() {\n  trace = trace * 10 + 2;\n  return 5;\n}\n\ni64 main() {\n  Player initial = {.health = 10};\n  Player[2] players = initial;\n  players[0].move(vec3(1, 2, 3));\n  Player* p = &players[0];\n  p->move(4.0, 5.0, 6.0);\n  Offset offset = {.delta = vec3(1)};\n  p->move(offset);\n  if (p->position.x != 6 || p->position.y != 8 || p->position.z != 10)\n    return 1;\n  if (players[next_index()].heal(amount()) != 15 || trace != 12)\n    return 2;\n  if (p->heal((i64)2) != 117 || p->heal() != 117 || players[1].health != 10)\n    return 3;\n  Enemy e = {10};\n  if (e.heal((i32)3) != 16 || e.heal(true) != 17)\n    return 4;\n  print(42);\n  return 0;\n}\n");
   struct Ast* program = parse_program(&parser);
   assert(semantic_analyze(program, &storage));
   int methods = 0;
@@ -4756,19 +4756,19 @@ static void fundamental_method_overloads(void) {
          vector_call->call.signature != record_call->call.signature);
   compiler_arena_dispose(&storage);
   parser_dispose(&parser);
-  check_program("struct A alias A {i32 x; i32 f(i32 n){return n;} i32 f(i64 n){return (i32)n;}} i64 main(){A a={0};return a.f((i16)1);}", FALSE);
-  check_program("struct A alias A {i32 x; i32 f(i64 n){return (i32)n;} i32 f(i32 n){return n;}} i64 main(){A a={0};return a.f((i16)1);}", FALSE);
-  check_program("struct A alias A {i32 x; i32 f(i32 n){return n;} i32 f(i64 n){return (i32)n;}} i64 main(){A a={0};return a.f(true);}", FALSE);
-  check_program("struct A alias A {i32 x; i32 f(i32 n){return n;} i32 f(i64 n){return (i32)n;}} i64 main(){A a={0};return a.f();}", FALSE);
-  check_program("struct A alias A {i32 x; i32 f(i32 n){return n;} i64 f(i32 n){return n;}} i64 main(){return 0;}", FALSE);
-  check_program("alias i32 I; struct A alias A {i32 x; i32 f(I n){return n;} i32 f(i32 n){return n;}} i64 main(){return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32 f(i32* n){return *n;} i32 f(i32 n){return n;}} i64 main(){return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32 f(i32 n){return n;} i32 f(i64 n){return (i32)n;}} A make(){return {0};} i64 main(){return make().f((i32)1);}", FALSE);
-  check_program("struct A alias A {i32 x; i32 f(i32 n){return n;} i32 f(i64 n){return (i32)n;}} i64 main(){const A a={0};return a.f((i32)1);}", FALSE);
-  check_program("struct A alias A {i32 x; i32 f(i32 n) @nodiscard {return n;} i32 f(bool n){return x;}} i64 main(){A a={0};a.f((i32)1);return 0;}", FALSE);
-  check_program("struct A alias A {i32 x; i32 f(i32 n) @nodiscard {return n;} i32 f(bool n){return x;}} i64 main(){A a={0};a.f(true);return 0;}", TRUE);
-  check_program("struct A alias A {i32 x; i32 f(i32 n){return n;} i32 f(bool n){return x;}} i64 main(){A a={0};return a.f((i16)1);}", TRUE);
-  check_program("struct A alias A {i32 x; i32 f(i32 n){return n;} i32 f(i64 n){return (i32)n;}} i64 main(){A a={0};return a.f((i32)1);}", TRUE);
+  check_program("struct A alias A {i32 x; i32 f(i32 n){return n;} i32 f(i64 n){return (i32)n;}}; i64 main(){A a={0};return a.f((i16)1);}", FALSE);
+  check_program("struct A alias A {i32 x; i32 f(i64 n){return (i32)n;} i32 f(i32 n){return n;}}; i64 main(){A a={0};return a.f((i16)1);}", FALSE);
+  check_program("struct A alias A {i32 x; i32 f(i32 n){return n;} i32 f(i64 n){return (i32)n;}}; i64 main(){A a={0};return a.f(true);}", FALSE);
+  check_program("struct A alias A {i32 x; i32 f(i32 n){return n;} i32 f(i64 n){return (i32)n;}}; i64 main(){A a={0};return a.f();}", FALSE);
+  check_program("struct A alias A {i32 x; i32 f(i32 n){return n;} i64 f(i32 n){return n;}}; i64 main(){return 0;}", FALSE);
+  check_program("alias i32 I; struct A alias A {i32 x; i32 f(I n){return n;} i32 f(i32 n){return n;}}; i64 main(){return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32 f(i32* n){return *n;} i32 f(i32 n){return n;}}; i64 main(){return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32 f(i32 n){return n;} i32 f(i64 n){return (i32)n;}}; A make(){return {0};} i64 main(){return make().f((i32)1);}", FALSE);
+  check_program("struct A alias A {i32 x; i32 f(i32 n){return n;} i32 f(i64 n){return (i32)n;}}; i64 main(){const A a={0};return a.f((i32)1);}", FALSE);
+  check_program("struct A alias A {i32 x; i32 f(i32 n) @nodiscard {return n;} i32 f(bool n){return x;}}; i64 main(){A a={0};a.f((i32)1);return 0;}", FALSE);
+  check_program("struct A alias A {i32 x; i32 f(i32 n) @nodiscard {return n;} i32 f(bool n){return x;}}; i64 main(){A a={0};a.f(true);return 0;}", TRUE);
+  check_program("struct A alias A {i32 x; i32 f(i32 n){return n;} i32 f(bool n){return x;}}; i64 main(){A a={0};return a.f((i16)1);}", TRUE);
+  check_program("struct A alias A {i32 x; i32 f(i32 n){return n;} i32 f(i64 n){return (i32)n;}}; i64 main(){A a={0};return a.f((i32)1);}", TRUE);
 }
 
 static void matrix_source_cutover(void) {
@@ -4782,9 +4782,9 @@ static void matrix_source_cutover(void) {
   check_program("i64 main(){transpose(1);return 0;}", FALSE);
   check_program("i64 main(){inverse(1);return 0;}", FALSE);
   check_program("i32 mat4(i32 x){return x;} i32 translate(i32 x){return x;} const A=mat4(1)+translate(2); i64 main(){return A-3;}", TRUE);
-  check_program("struct mat3 alias mat3 {i32 value;} i64 main(){mat3 m={1};return m.value-1;}", TRUE);
+  check_program("struct mat3 alias mat3 {i32 value;}; i64 main(){mat3 m={1};return m.value-1;}", TRUE);
   check_program("enum mat2 : u8 { A } i64 main(){mat2 m=mat2.A;return 0;}", TRUE);
-  check_program("struct R alias R {i32 x;} i64 main(){soa R[4] a; a.x[2]=7;return a.x[2]-7;}", TRUE);
+  check_program("struct R alias R {i32 x;}; i64 main(){soa R[4] a; a.x[2]=7;return a.x[2]-7;}", TRUE);
 }
 
 // Exercise the linear and indexed alias paths, including growth and misses.
@@ -4844,14 +4844,14 @@ static void comptime_fill(void) {
   const char* sources[] = {
     "i32 fill() { i32[1] a = 7; return a[0]; } const RESULT = fill(); i64 main() { return 0; }",
     "i32 fill() { i32[16001] a = 7; return a[0]+a[8000]+a[16000]; } const RESULT = fill(); i64 main() { return 0; }",
-    "struct Item alias Item { i32 x,y,z; } "
+    "struct Item alias Item { i32 x,y,z; }; "
     "i32 fill() { Item value = {2,3,4}; Item[5001] a = value; return a[0].x+a[2500].y+a[5000].z; } "
     "const RESULT = fill(); i64 main() { return 0; }",
     "i32 next(i32[1] n) { n[0] += 1; return n[0]; } "
     "bool fill() { i32[1] n = 0; i32[17] a = next(n); "
     "for (i32 i=0; i<17; i++) { if (a[i] != 1) return false; } return n[0] == 1; } "
     "const RESULT = fill(); i64 main() { return 0; }",
-    "struct Item alias Item { i32 x,y,z; } "
+    "struct Item alias Item { i32 x,y,z; }; "
     "bool fill() { Item v = {-2,3,4}; Item[17] a = v; i32[3][5] nested = 9; "
     "for (i32 i=0; i<17; i++) { if (a[i].x != -2 || a[i].y != 3 || a[i].z != 4) return false; } "
     "for (i32 i=0; i<3; i++) { for (i32 j=0; j<5; j++) { if (nested[i][j] != 9) return false; } } "
@@ -5053,7 +5053,7 @@ int main(int argc, char** argv) {
   // scalar, callback and built-in enum declarations distinct from value uses.
   check_program(
     "alias i32 Number; alias i32[2] Row; enum State : u32 { A, B } "
-    "callback i32 Handler(i32); struct Item alias Item { i32 value; } "
+    "callback i32 Handler(i32); struct Item alias Item { i32 value; }; "
     "i32 identity(i32 n) { return n; } "
     "i64 main() { Number Number = 1; Number += 2; "
     "Row values = {1,2}; values[0] = Number; Number[2] array = {3,4}; "

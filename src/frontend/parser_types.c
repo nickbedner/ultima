@@ -669,7 +669,7 @@ struct StructDef* parser_parse_struct_definition(struct Parser* p,
     expect(p, TOK_SEMI, "Expected ';' after struct field");
   }
   expect(p, TOK_RBRACE, "Expected '}' after struct fields");
-  match(p, TOK_SEMI);
+  expect(p, TOK_SEMI, is_union ? "Expected ';' after union definition" : "Expected ';' after struct definition");
   if (count == 0)
     error(p, "Struct must declare at least one field");
   fields = parser_array_finish(p, fields, (size_t)count, sizeof(*fields));

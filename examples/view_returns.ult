@@ -1,7 +1,7 @@
 include "../lib/vector_aliases.hult";
 
-struct P alias P{vec3 p;i32 n;}
-struct T alias T{vec3 p;} struct E alias E{T t;i32 n;}
+struct P alias P{vec3 p;i32 n;};
+struct T alias T{vec3 p;}; struct E alias E{T t;i32 n;};
 global i32 calls=0;
 view i32[] bind_ints(i32[4] a){calls+=1;view i32[] v={a,4};return v;}
 view i32[] prefix(view i32[] v){v.length=2;return v;}

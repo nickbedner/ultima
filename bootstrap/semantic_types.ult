@@ -1,0 +1,224 @@
+include "arena.ult";
+include "tokens.hult";
+
+// IDs are local to a type table. Zero is invalid. Scalar IDs are stable
+// within the table; derived and nominal IDs are canonicalized by full key.
+const u32 BOOT_SEM_SCALAR = 1;
+const u32 BOOT_SEM_POINTER = 2;
+const u32 BOOT_SEM_ARRAY = 3;
+const u32 BOOT_SEM_STRUCT = 4;
+const u32 BOOT_SEM_UNION = 5;
+const u32 BOOT_SEM_DISTINCT = 6;
+const u32 BOOT_SEM_ENUM = 7;
+const u32 BOOT_SEM_CALLBACK = 8;
+const u32 BOOT_SEM_SIMD = 9;
+const u32 BOOT_SEM_MASK = 10;
+const u32 BOOT_SEM_VIEW = 11;
+const u32 BOOT_SEM_VIEW_SOA = 12;
+const u32 BOOT_SEM_VIEW_AOSOA = 13;
+const u32 BOOT_SEM_VIEW_COMPONENTS = 14;
+const usize BOOT_SEM_PRIMITIVES = 14;
+
+struct BootTypeKey alias BootTypeKey {
+  u32 kind;
+  u32 scalar;
+  usize element;
+  usize extent;
+  usize file;
+  usize node;
+};
+
+struct BootSemanticType alias BootSemanticType {
+  BootTypeKey key;
+  usize next;
+};
+
+struct BootTypes alias BootTypes {
+  BootSemanticType* entries;
+  usize* buckets;
+  usize capacity;
+  usize count;
+  usize bucket_count;
+  u32 pointer_bits;
+};
+
+bool boot_type_key_equal(BootTypeKey a, BootTypeKey b) {
+  return a.kind == b.kind && a.scalar == b.scalar && a.element == b.element && a.extent == b.extent && a.file == b.file && a.node == b.node;
+}
+
+u64 boot_type_key_hash(BootTypeKey key) {
+  u64 hash = (u64)key.kind;
+  hash = (hash ^ (u64)key.scalar) * (u64)1099511628211;
+  hash = (hash ^ (u64)key.element) * (u64)1099511628211;
+  hash = (hash ^ (u64)key.extent) * (u64)1099511628211;
+  hash = (hash ^ (u64)key.file) * (u64)1099511628211;
+  return (hash ^ (u64)key.node) * (u64)1099511628211;
+}
+
+BootSemanticType* boot_sem_type_get(BootTypes* table, usize id) {
+  if (table == null || table->entries == null || id == 0 || id > table->count) return null;
+  return table->entries + (id - 1);
+}
+
+// Internal insertion: callers construct normalized keys. Existing keys can
+// still be queried when the table is full. No mutation occurs on exhaustion.
+internal usize boot_sem_intern(BootTypes* table, BootTypeKey key) {
+  if (table == null || table->entries == null || table->buckets == null || table->bucket_count == 0) return 0;
+  usize bucket = (usize)(boot_type_key_hash(key) % (u64)table->bucket_count);
+  usize id = table->buckets[bucket];
+  while (id != 0) {
+    BootSemanticType* entry = boot_sem_type_get(table, id);
+    if (boot_type_key_equal(entry->key, key)) return id;
+    id = entry->next;
+  }
+  if (table->count >= table->capacity) return 0;
+  BootSemanticType* entry = table->entries + table->count;
+  entry->key = key;
+  entry->next = table->buckets[bucket];
+  table->count++;
+  table->buckets[bucket] = table->count;
+  return table->count;
+}
+
+// Target pointer width is explicit rather than inherited from the host.
+// The existing Stage 0 maps usize/isize to the matching native integer types.
+bool boot_sem_types_init(BootTypes* table, BootArena* arena, usize capacity, usize buckets, u32 pointer_bits) {
+  if (table == null || arena == null || table->entries != null || table->buckets != null) return false;
+  if (pointer_bits != 32 && pointer_bits != 64) return false;
+  usize limit = ~((usize)0);
+  if (capacity < BOOT_SEM_PRIMITIVES || buckets == 0 || capacity > limit / (usize)size(BootSemanticType) || buckets > limit / (usize)size(usize)) return false;
+  usize mark = boot_arena_mark(arena);
+  BootSemanticType* entries = (BootSemanticType*)boot_arena_push(arena, capacity * (usize)size(BootSemanticType), (usize)alignment(BootSemanticType));
+  usize* heads = (usize*)boot_arena_push(arena, buckets * (usize)size(usize), (usize)alignment(usize));
+  if (entries == null || heads == null) {
+    boot_arena_rewind(arena, mark);
+    return false;
+  }
+  for (usize i = 0; i < buckets; i++) heads[i] = 0;
+  BootTypes tmp = {entries,heads,capacity,0,buckets,pointer_bits};
+  for (u32 token = BOOT_TOK_I32; token <= BOOT_TOK_STR; token++) {
+    BootTypeKey key = {BOOT_SEM_SCALAR,token,0,0,0,0};
+    if (boot_sem_intern(&tmp, key) == 0) {
+      boot_arena_rewind(arena, mark);
+      return false;
+    }
+  }
+  *table = tmp;
+  return true;
+}
+
+usize boot_sem_primitive(BootTypes* table, u32 token) {
+  if (table == null || table->entries == null) return 0;
+  if (token == BOOT_TOK_USIZE) {
+    token = BOOT_TOK_U64;
+    if (table->pointer_bits == 32) token = BOOT_TOK_U32;
+  }
+  if (token == BOOT_TOK_ISIZE) {
+    token = BOOT_TOK_I64;
+    if (table->pointer_bits == 32) token = BOOT_TOK_I32;
+  }
+  if (token < BOOT_TOK_I32 || token > BOOT_TOK_STR) return 0;
+  return (usize)(token - BOOT_TOK_I32 + 1);
+}
+
+// Integer width excludes char and bool, as in Stage 0's type_width.
+u32 boot_sem_integer_bits(BootTypes* table, usize id) {
+  BootSemanticType* entry = boot_sem_type_get(table, id);
+  if (entry == null || entry->key.kind != BOOT_SEM_SCALAR) return 0;
+  u32 token = entry->key.scalar;
+  if (token == BOOT_TOK_I8 || token == BOOT_TOK_U8) return 8;
+  if (token == BOOT_TOK_I16 || token == BOOT_TOK_U16) return 16;
+  if (token == BOOT_TOK_I32 || token == BOOT_TOK_U32) return 32;
+  if (token == BOOT_TOK_I64 || token == BOOT_TOK_U64) return 64;
+  return 0;
+}
+
+bool boot_sem_signed(BootTypes* table, usize id) {
+  BootSemanticType* entry = boot_sem_type_get(table, id);
+  if (entry == null || entry->key.kind != BOOT_SEM_SCALAR) return false;
+  u32 token = entry->key.scalar;
+  return token == BOOT_TOK_I8 || token == BOOT_TOK_I16 || token == BOOT_TOK_I32 || token == BOOT_TOK_I64;
+}
+
+usize boot_sem_pointer(BootTypes* table, usize element) {
+  if (boot_sem_type_get(table, element) == null) return 0;
+  BootTypeKey key = {BOOT_SEM_POINTER,0,element,0,0,0};
+  return boot_sem_intern(table, key);
+}
+
+// This is a type identity constructor, not a declaration-shape validator.
+// Array extents must already be evaluated. Unsized parameters are deferred.
+usize boot_sem_array(BootTypes* table, usize element, usize extent) {
+  BootSemanticType* entry = boot_sem_type_get(table, element);
+  if (entry == null || extent == 0 || (entry->key.kind == BOOT_SEM_SCALAR && entry->key.scalar == BOOT_TOK_VOID)) return 0;
+  BootTypeKey key = {BOOT_SEM_ARRAY,0,element,extent,0,0};
+  return boot_sem_intern(table, key);
+}
+
+// Nominal identity uses the declaration origin in one immutable file graph,
+// not the name or alias spelling. Layout and underlying types are separate
+// later passes. A record tag and its inline alias must use the same origin.
+usize boot_sem_nominal(BootTypes* table, u32 kind, usize file, usize node) {
+  if (kind < BOOT_SEM_STRUCT || kind > BOOT_SEM_CALLBACK || file == 0 || node == 0) return 0;
+  BootTypeKey key = {kind,0,0,0,file,node};
+  return boot_sem_intern(table, key);
+}
+
+// Stage 0 masks store one byte per lane, not a packed predicate bit.
+bool boot_sem_valid_lanes(usize lanes) {
+  return lanes >= 2 && lanes <= 64 && (lanes == 3 || (lanes & (lanes - 1)) == 0);
+}
+
+u32 boot_sem_numeric_bits(BootTypes* table, usize element) {
+  BootSemanticType* entry = boot_sem_type_get(table, element);
+  if (entry == null || entry->key.kind != BOOT_SEM_SCALAR) return 0;
+  if (entry->key.scalar == BOOT_TOK_R32) return 32;
+  if (entry->key.scalar == BOOT_TOK_R64) return 64;
+  return boot_sem_integer_bits(table, element);
+}
+
+bool boot_sem_valid_simd(BootTypes* table, usize element, usize lanes) {
+  u32 bits = boot_sem_numeric_bits(table, element);
+  return bits != 0 && boot_sem_valid_lanes(lanes) && lanes * (usize)bits <= 512;
+}
+
+usize boot_sem_simd(BootTypes* table, usize element, usize lanes) {
+  if (!boot_sem_valid_simd(table, element, lanes)) return 0;
+  BootTypeKey key = {BOOT_SEM_SIMD,0,element,lanes,0,0};
+  return boot_sem_intern(table, key);
+}
+
+usize boot_sem_mask(BootTypes* table, usize lanes) {
+  if (!boot_sem_valid_lanes(lanes)) return 0;
+  usize element = boot_sem_primitive(table, BOOT_TOK_BOOL);
+  if (element == 0) return 0;
+  BootTypeKey key = {BOOT_SEM_MASK,0,element,lanes,0,0};
+  return boot_sem_intern(table, key);
+}
+
+// Descriptor identities are independent of runtime length and backing address.
+bool boot_sem_view_kind(u32 kind) {
+  return kind >= BOOT_SEM_VIEW && kind <= BOOT_SEM_VIEW_COMPONENTS;
+}
+
+bool boot_sem_view_leaf(BootTypes* table, usize element) {
+  BootSemanticType* entry = boot_sem_type_get(table, element);
+  if (entry == null) return false;
+  if (entry->key.kind == BOOT_SEM_SIMD) return boot_sem_valid_simd(table, entry->key.element, entry->key.extent);
+  return entry->key.kind == BOOT_SEM_SCALAR && (boot_sem_numeric_bits(table, element) != 0 || entry->key.scalar == BOOT_TOK_BOOL || entry->key.scalar == BOOT_TOK_CHAR);
+}
+
+bool boot_sem_valid_view(BootTypes* table, u32 kind, usize element, usize width) {
+  BootSemanticType* entry = boot_sem_type_get(table, element);
+  if (entry == null || !boot_sem_view_kind(kind)) return false;
+  if (kind == BOOT_SEM_VIEW) return width == 0 && (entry->key.kind == BOOT_SEM_STRUCT || boot_sem_view_leaf(table, element));
+  if (entry->key.kind != BOOT_SEM_STRUCT) return false;
+  if (kind == BOOT_SEM_VIEW_SOA) return width == 0;
+  return width != 0 && width <= 64 && (width & (width - 1)) == 0;
+}
+
+usize boot_sem_view(BootTypes* table, u32 kind, usize element, usize width) {
+  if (!boot_sem_valid_view(table, kind, element, width)) return 0;
+  BootTypeKey key = {kind,0,element,width,0,0};
+  return boot_sem_intern(table, key);
+}

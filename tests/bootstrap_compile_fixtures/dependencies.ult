@@ -1,0 +1,14 @@
+extern usize memory_page_size();
+extern i32 boot_host_native_target_init();
+extern void* LLVMContextCreate();
+extern void LLVMContextDispose(void* context);
+
+i64 main() {
+  if (memory_page_size() == 0) return 1;
+  if (boot_host_native_target_init() == 0) return 2;
+  void* context = LLVMContextCreate();
+  if (context == null) return 3;
+  LLVMContextDispose(context);
+  print("bootstrap dependencies linked");
+  return 0;
+}

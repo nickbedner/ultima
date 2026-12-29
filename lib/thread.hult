@@ -3,12 +3,12 @@ callback i32 thread_entry(void*);
 struct thread_start alias thread_start {
   thread_entry entry;
   void* data;
-}
+};
 
 struct thread_handle alias thread_handle {
   usize native;
   usize id;
-}
+};
 
 const i32 THREAD_OK = 0;
 const i32 THREAD_INVALID = 1;
@@ -32,12 +32,12 @@ const u32 MUTEX_RECURSIVE = 2;
 union mutex alias mutex {
   u64 reserved;
   u8[128] storage;
-}
+};
 
 union condition alias condition {
   u64 reserved;
   u8[64] storage;
-}
+};
 
 extern i32 mutex_init(mutex* lock, u32 kind) @nodiscard;
 extern i32 mutex_destroy(mutex* lock) @nodiscard;
@@ -55,7 +55,7 @@ extern i32 condition_broadcast(condition* cond) @nodiscard;
 struct tls_key alias tls_key {
   usize native;
   usize active;
-}
+};
 
 callback void tls_destructor(void*);
 
@@ -69,6 +69,6 @@ callback void once_entry();
 
 union once_flag alias once_flag {
   u64 reserved;
-}
+};
 
 extern i32 call_once(once_flag* flag, once_entry entry) @nodiscard;

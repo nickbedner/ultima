@@ -1,0 +1,2 @@
+alias f32 Real;
+typedef Real Nope;

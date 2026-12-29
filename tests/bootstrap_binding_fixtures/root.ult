@@ -1,0 +1,18 @@
+include "types.hult";
+global i32 shared = 7;
+i32 helper(i32 v) { return v; }
+i32 work(Word x, u8[] data) {
+  i32 a = x;
+  { i32 x = a; a = x; }
+  { i32 x = x; a = x; }
+  for (i32 i = 0; i < x; i++) { a += i; }
+  if (x > 0) { i32 branch = a; a = branch; }
+  i32 branch = shared;
+  a = helper(a);
+  const LIMIT = 4;
+  u8[3] values = {1,2,3};
+  for (value, index : values) { a += (i32)value + (i32)index; }
+  outer: while (a > 0) { escape outer; }
+  return a + x + branch;
+}
+i64 main() { return 0; }

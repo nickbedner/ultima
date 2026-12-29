@@ -27,6 +27,7 @@
         # silently leave a fresh full-validation build incomplete.
         set(ultima_check_dependencies
                 Ultima UltimaBuild ultima_debug_scalar_fixture ultima_native_symbols_test
+                        ultima_bootstrap_lexer_reference
                         ultima_compiler_arena_test
                         ultima_driver_utilities_test
                         ultima_driver_link_test
@@ -66,7 +67,8 @@
         foreach(fixture IN ITEMS ultima_pdb_publication_fixture ultima_pgo_cache_fixture
                 ultima_pgo_serializer_fixture ultima_thinlto_serializer_fixture
                 ultima_build_worker_fixture ultima_worker_pipe_fixture
-                ultima_virtual_memory_test ultima_memory_protect_test)
+                ultima_virtual_memory_test ultima_memory_protect_test ultima_bootstrap_file_host
+                ultima_bootstrap_link_host_test)
                 if(TARGET ${fixture})
                         list(APPEND ultima_check_dependencies ${fixture})
                 endif()

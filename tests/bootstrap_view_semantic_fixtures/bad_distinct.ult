@@ -1,0 +1,2 @@
+typedef u32 ID;
+struct H alias H { view ID[] value; };

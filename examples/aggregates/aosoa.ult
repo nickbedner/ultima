@@ -3,7 +3,7 @@ include "../../lib/vector_aliases.hult";
 struct Body alias Body {
   vec3 position;
   f32 lifetime;
-}
+};
 
 void advance(f32[4] values) {
   simd f32[4] v = vector_load_unaligned(values, 4);

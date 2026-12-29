@@ -8,10 +8,10 @@ struct Pair alias Pair {
   Pair operator +(Pair rhs) { Pair r={x+rhs.x,y+rhs.y}; return r; }
   Truth operator !() @expression { x==0 && y==0; }
   Pair operator ~() { Pair r={~x,~y}; return r; }
-}
+};
 alias Pair P;
-struct Holder alias Holder { P value; }
-struct Counter alias Counter { i32 value; i32 operator -() @expression { -value; } }
+struct Holder alias Holder { P value; };
+struct Counter alias Counter { i32 value; i32 operator -() @expression { -value; } };
 P make(i32 n) { P r={n,n+1}; return r; }
 i32 measure(P p) {return p.x+p.y;}
 i32 verify() {

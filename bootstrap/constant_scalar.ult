@@ -1,0 +1,149 @@
+include "scalar_values.ult";
+
+// Scalar constant values use target-width two's-complement bits. The
+// literal descriptor is kept only for syntactic literal conversions.
+struct BootConstant alias BootConstant {
+  BootExprValue value;
+  u64 bits;
+};
+
+u64 boot_const_mask(u32 width) {
+  if (width == 64) return ~((u64)0);
+  return ((u64)1 << width) - 1;
+}
+
+bool boot_const_negative(BootTypes* types, BootConstant value) {
+  u32 width = boot_sem_integer_bits(types, value.value.type_id);
+  return width != 0 && boot_sem_signed(types, value.value.type_id) && (value.bits & ((u64)1 << (width - 1))) != 0;
+}
+
+u64 boot_const_convert(BootTypes* types, BootConstant value, u32 width) {
+  u64 bits = value.bits;
+  if (boot_const_negative(types, value)) bits |= ~boot_const_mask(boot_sem_integer_bits(types, value.value.type_id));
+  return bits & boot_const_mask(width);
+}
+
+bool boot_const_literal(BootTypes* types, BootAst* ast, usize id, BootConstant* out, BootExprTypeError* error) {
+  BootAstNode* n = boot_ast_get(ast, id);
+  u32 token = ast->buffer->tokens[n->anchor].kind;
+  usize bool_id = boot_sem_primitive(types, BOOT_TOK_BOOL);
+  BootConstant result = {{0,BOOT_VALUE_TYPED,0,false},0};
+  if (token == BOOT_TOK_TRUE || token == BOOT_TOK_FALSE) {
+    result.value.type_id = bool_id;
+    if (token == BOOT_TOK_TRUE) result.bits = 1;
+  } else if (token == BOOT_TOK_INT) {
+    if (!boot_expr_integer_read(ast->buffer, n->anchor, &result.bits)) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_RANGE, id);
+    result.value.type_id = boot_expr_integer_default(types, result.bits, false);
+    result.value.literal = BOOT_VALUE_INTEGER;
+    result.value.magnitude = result.bits;
+  } else return boot_expr_type_fail(error, BOOT_EXPR_TYPE_DEFERRED, id);
+  *out = result;
+  return true;
+}
+
+bool boot_const_unary(BootTypes* types, u32 token, BootConstant a, usize id, BootConstant* out, BootExprTypeError* error) {
+  usize bool_id = boot_sem_primitive(types, BOOT_TOK_BOOL);
+  u32 width = boot_sem_integer_bits(types, a.value.type_id);
+  BootConstant result = {{0,BOOT_VALUE_TYPED,0,false},0};
+  if (token == BOOT_TOK_AT) { *out = a; return true; }
+  if (token == BOOT_TOK_BANG && a.value.type_id == bool_id) {
+    result.value.type_id = bool_id;
+    if (a.bits == 0) result.bits = 1;
+  } else if (token == BOOT_TOK_MINUS && a.value.literal == BOOT_VALUE_INTEGER) {
+    result.value = a.value;
+    result.value.negative = !a.value.negative;
+    result.value.type_id = boot_expr_integer_default(types, a.value.magnitude, result.value.negative);
+    if (result.value.type_id == 0) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_RANGE, id);
+    result.bits = a.value.magnitude;
+    if (result.value.negative) result.bits = (u64)0 - result.bits;
+    result.bits &= boot_const_mask(boot_sem_integer_bits(types, result.value.type_id));
+  } else if (width != 0 && (token == BOOT_TOK_TILDE || (token == BOOT_TOK_MINUS && boot_sem_signed(types, a.value.type_id)))) {
+    result.value.type_id = a.value.type_id;
+    result.bits = ~a.bits;
+    if (token == BOOT_TOK_MINUS) result.bits = (u64)0 - a.bits;
+    result.bits &= boot_const_mask(width);
+  } else return boot_expr_type_fail(error, BOOT_EXPR_TYPE_INVALID, id);
+  *out = result;
+  return true;
+}
+
+bool boot_const_binary(BootTypes* types, u32 token, BootConstant a, BootConstant b, usize id, usize right, bool execute, BootConstant* out, BootExprTypeError* error) {
+  usize bool_id = boot_sem_primitive(types, BOOT_TOK_BOOL);
+  u32 width = boot_sem_integer_bits(types, a.value.type_id);
+  bool logical = token == BOOT_TOK_AND_AND || token == BOOT_TOK_OR_OR;
+  BootConstant result = {{0,BOOT_VALUE_TYPED,0,false},0};
+  bool equality = token == BOOT_TOK_EQUAL_EQUAL || token == BOOT_TOK_BANG_EQUAL;
+  if (a.value.type_id == bool_id && b.value.type_id == bool_id && (logical || equality)) {
+    result.value.type_id = bool_id;
+    bool truth = false;
+    if (token == BOOT_TOK_AND_AND) truth = a.bits != 0 && b.bits != 0;
+    else if (token == BOOT_TOK_OR_OR) truth = a.bits != 0 || b.bits != 0;
+    else if (token == BOOT_TOK_EQUAL_EQUAL) truth = a.bits == b.bits;
+    else truth = a.bits != b.bits;
+    if (truth) result.bits = 1;
+  } else {
+    if (logical || width == 0 || boot_sem_integer_bits(types, b.value.type_id) == 0) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_INVALID, id);
+    bool shift = token == BOOT_TOK_SHIFT_LEFT || token == BOOT_TOK_SHIFT_RIGHT;
+    usize common = a.value.type_id;
+    if (!shift) common = boot_expr_numeric_common(types, a.value, b.value);
+    if (common == 0) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_INVALID, id);
+    result.value.type_id = common;
+    width = boot_sem_integer_bits(types, common);
+    u64 bits_mask = boot_const_mask(width);
+    u64 x = boot_const_convert(types, a, width);
+    u64 y = boot_const_convert(types, b, width);
+    bool signed_type = boot_sem_signed(types, common);
+    u64 sign = (u64)1 << (width - 1);
+    bool nx = signed_type && (x & sign) != 0;
+    bool ny = signed_type && (y & sign) != 0;
+    if (token == BOOT_TOK_PLUS) result.bits = x + y;
+    else if (token == BOOT_TOK_MINUS) result.bits = x - y;
+    else if (token == BOOT_TOK_STAR) result.bits = x * y;
+    else if (token == BOOT_TOK_AMPERSAND) result.bits = x & y;
+    else if (token == BOOT_TOK_PIPE) result.bits = x | y;
+    else if (token == BOOT_TOK_CARET) result.bits = x ^ y;
+    else if (shift) {
+      if (boot_const_negative(types, b) || b.bits >= (u64)width) {
+        if (execute || b.value.literal == BOOT_VALUE_INTEGER) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_RANGE, right);
+      } else if (token == BOOT_TOK_SHIFT_LEFT) result.bits = x << b.bits;
+      else {
+        result.bits = x >> b.bits;
+        if (nx && b.bits != 0) result.bits |= bits_mask ^ (bits_mask >> b.bits);
+      }
+    } else if (token == BOOT_TOK_SLASH || token == BOOT_TOK_PERCENT) {
+      if (y == 0 || (nx && x == sign && y == bits_mask)) {
+        if (execute || (y == 0 && b.value.literal == BOOT_VALUE_INTEGER)) return boot_expr_type_fail(error, BOOT_EXPR_TYPE_RANGE, id);
+      } else {
+        if (nx) x = ((u64)0 - x) & bits_mask;
+        if (ny) y = ((u64)0 - y) & bits_mask;
+        if (token == BOOT_TOK_SLASH) {
+          result.bits = x / y;
+          if (nx != ny) result.bits = (u64)0 - result.bits;
+        } else {
+          result.bits = x % y;
+          if (nx) result.bits = (u64)0 - result.bits;
+        }
+      }
+    } else {
+      result.value.type_id = bool_id;
+      if (signed_type) { x ^= sign; y ^= sign; }
+      bool truth = false;
+      if (token == BOOT_TOK_EQUAL_EQUAL) truth = x == y;
+      else if (token == BOOT_TOK_BANG_EQUAL) truth = x != y;
+      else if (token == BOOT_TOK_LESS) truth = x < y;
+      else if (token == BOOT_TOK_LESS_EQUAL) truth = x <= y;
+      else if (token == BOOT_TOK_GREATER) truth = x > y;
+      else if (token == BOOT_TOK_GREATER_EQUAL) truth = x >= y;
+      else return boot_expr_type_fail(error, BOOT_EXPR_TYPE_INVALID, id);
+      if (truth) result.bits = 1;
+    }
+    result.bits &= bits_mask;
+  }
+  *out = result;
+  return true;
+}
+
+bool boot_const_array_extent(BootTypes* types, BootConstant value) {
+  u64 extent = value.bits;
+  return boot_sem_integer_bits(types, value.value.type_id) != 0 && !boot_const_negative(types, value) && extent != 0 && extent < (u64)4611686018427387904 && !(extent >= (u64)2305843009213693952 && extent < (u64)2306124484190404608) && extent <= (u64)(~((usize)0)) && (types->pointer_bits != 32 || extent <= (u64)4294967295);
+}

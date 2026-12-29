@@ -1,0 +1,352 @@
+include "signatures.ult";
+
+const i32 BOOT_BIND_OK = 0;
+const i32 BOOT_BIND_STATE = 1;
+const i32 BOOT_BIND_SPACE = 2;
+const i32 BOOT_BIND_DUPLICATE = 3;
+const i32 BOOT_BIND_UNKNOWN = 4;
+const i32 BOOT_BIND_TYPE = 5;
+const i32 BOOT_BIND_DEPTH = 6;
+const u32 BOOT_BIND_LOCAL = 1;
+const u32 BOOT_BIND_GLOBAL = 2;
+const u32 BOOT_BIND_PENDING = 3;
+const u32 BOOT_BIND_LABEL = 4;
+const u32 BOOT_LOCAL_PARAM = 1;
+const u32 BOOT_LOCAL_VAR = 2;
+const u32 BOOT_LOCAL_CONST = 3;
+const u32 BOOT_LOCAL_ITER = 4;
+const u32 BOOT_LOCAL_LABEL = 5;
+
+struct BootBindingRef alias BootBindingRef {
+  u32 kind;
+  usize id;
+};
+struct BootLocalType alias BootLocalType {
+  usize type_id;
+  u32 shape;
+  // A proven local scalar constant. Zero means not evaluated.
+  usize constant_type;
+  u64 constant_bits;
+  // A checked nonliteral local array type; zero until statement validation.
+  usize late_type;
+  // Requested storage alignment in bytes; zero means no explicit request.
+  usize explicit_align;
+};
+// One table per function. Local IDs are independent of global symbol IDs.
+struct BootBindings alias BootBindings {
+  BootSymbols locals;
+  BootBindingRef* refs;
+  BootLocalType* info;
+  usize node_count;
+  usize pending;
+  usize occurrence;
+};
+struct BootBindError alias BootBindError {
+  i32 status;
+  usize file;
+  usize node;
+  usize previous;
+  BootResolveError resolution;
+};
+struct BootBindWalk alias BootBindWalk {
+  BootFiles* graph;
+  BootDeclarations* declarations;
+  BootTypeResolution* types;
+  BootFile* file;
+  usize file_id;
+  BootBindings* result;
+  BootBindError* error;
+};
+
+bool boot_bind_fail(BootBindWalk* walk, i32 status, usize node, usize previous) {
+  walk->error->status = status;
+  walk->error->file = walk->file_id;
+  walk->error->node = node;
+  walk->error->previous = previous;
+  return false;
+}
+void boot_bind_ref(BootBindWalk* walk, usize node, u32 kind, usize id) {
+  walk->result->refs[node - 1].kind = kind;
+  walk->result->refs[node - 1].id = id;
+  if (kind == BOOT_BIND_PENDING) walk->result->pending++;
+}
+
+bool boot_bind_add(BootBindWalk* walk, usize node, usize anchor, u32 kind, usize type_id, u32 shape) {
+  BootName name = uninitialized;
+  if (!boot_name_token(&walk->file->tokens, anchor, &name)) return boot_bind_fail(walk, BOOT_BIND_STATE, node, 0);
+  u32 space = BOOT_NAME_VALUE;
+  if (kind == BOOT_LOCAL_LABEL) space = BOOT_NAME_LABEL;
+  usize previous = boot_symbol_lookup(&walk->result->locals, name, space, kind != BOOT_LOCAL_LABEL);
+  if (previous != 0) return boot_bind_fail(walk, BOOT_BIND_DUPLICATE, node, boot_symbol_get(&walk->result->locals, previous)->node);
+  usize id = 0;
+  i32 status = boot_symbol_insert(&walk->result->locals, name, space, kind, walk->file_id, node, &id);
+  if (status != BOOT_SYMBOL_OK) return boot_bind_fail(walk, BOOT_BIND_SPACE, node, 0);
+  walk->result->info[id - 1].type_id = type_id;
+  walk->result->info[id - 1].shape = shape;
+  walk->result->info[id - 1].constant_type = 0;
+  walk->result->info[id - 1].constant_bits = 0;
+  walk->result->info[id - 1].late_type = 0;
+  walk->result->info[id - 1].explicit_align = 0;
+  u32 ref_kind = BOOT_BIND_LOCAL;
+  if (kind == BOOT_LOCAL_LABEL) ref_kind = BOOT_BIND_LABEL;
+  boot_bind_ref(walk, node, ref_kind, id);
+  return true;
+}
+
+bool boot_bind_name(BootBindWalk* walk, usize node, bool allow_pending, u32 space) {
+  BootAstNode* n = boot_ast_get(&walk->file->ast, node);
+  BootName name = uninitialized;
+  if (!boot_name_token(&walk->file->tokens, n->anchor, &name)) return boot_bind_fail(walk, BOOT_BIND_STATE, node, 0);
+  usize id = boot_symbol_lookup(&walk->result->locals, name, space, false);
+  if (id != 0) {
+    u32 kind = BOOT_BIND_LOCAL;
+    if (space == BOOT_NAME_LABEL) kind = BOOT_BIND_LABEL;
+    boot_bind_ref(walk, node, kind, id);
+    return true;
+  }
+  if (space == BOOT_NAME_VALUE) {
+    id = boot_symbol_lookup(&walk->declarations->table, name, space, false);
+    if (id != 0) {
+      boot_bind_ref(walk, node, BOOT_BIND_GLOBAL, id);
+      return true;
+    }
+    if (allow_pending) {
+      boot_bind_ref(walk, node, BOOT_BIND_PENDING, 0);
+      return true;
+    }
+  }
+  return boot_bind_fail(walk, BOOT_BIND_UNKNOWN, node, 0);
+}
+
+bool boot_bind_visit(BootBindWalk* walk, usize id, usize depth);
+
+bool boot_bind_children(BootBindWalk* walk, usize child, usize depth) {
+  while (child != 0) {
+    if (!boot_bind_visit(walk, child, depth)) return false;
+    child = boot_ast_get(&walk->file->ast, child)->next_sibling;
+  }
+  return true;
+}
+
+// The outer function body shares the parameter scope. Nested blocks and
+// unbraced branches each introduce a scope (as in Stage 0).
+bool boot_bind_scoped(BootBindWalk* walk, usize id, usize depth) {
+  BootAstNode* n = boot_ast_get(&walk->file->ast, id);
+  if (boot_scope_push(&walk->result->locals) == 0) return boot_bind_fail(walk, BOOT_BIND_SPACE, id, 0);
+  bool ok = false;
+  if (n->kind == BOOT_AST_BLOCK || n->kind == BOOT_AST_SWITCH_BODY) ok = boot_bind_children(walk, n->first_child, depth + 1);
+  else ok = boot_bind_visit(walk, id, depth + 1);
+  boot_scope_pop(&walk->result->locals);
+  return ok;
+}
+
+// Only direct, one-dimensional nonliteral owned arrays use late resolution.
+// The parser already restricts pointer arrays and multidimensional syntax.
+usize boot_bind_late_bound(BootAst* ast, usize type_node) {
+  BootAstNode* syntax = boot_ast_get(ast, type_node);
+  if (syntax == null || syntax->kind != BOOT_AST_TYPE_ARRAY) return 0;
+  BootAstNode* base = boot_ast_get(ast, syntax->first_child);
+  if (base == null || base->kind == BOOT_AST_TYPE_POINTER) return 0;
+  BootAstNode* dim = boot_ast_get(ast, base->next_sibling);
+  if (dim == null || dim->kind != BOOT_AST_TYPE_DIMENSION || dim->next_sibling != 0) return 0;
+  BootAstNode* bound = boot_ast_get(ast, dim->first_child);
+  if (bound == null) return 0;
+  if (bound->kind == BOOT_AST_LITERAL && ast->buffer->tokens[bound->anchor].kind == BOOT_TOK_INT) return 0;
+  return dim->first_child;
+}
+
+bool boot_bind_decl(BootBindWalk* walk, usize id, usize depth) {
+  BootAst* ast = &walk->file->ast;
+  BootAstNode* n = boot_ast_get(ast, id);
+  usize type_node = n->first_child;
+  bool split = n->kind == BOOT_AST_SOA_DECL || n->kind == BOOT_AST_AOSOA_DECL || n->kind == BOOT_AST_AOSOA_COMPONENTS_DECL;
+  if (split && n->kind != BOOT_AST_SOA_DECL) type_node = boot_ast_get(ast, type_node)->next_sibling;
+  usize name_node = type_node;
+  if (boot_ast_get(ast, type_node)->kind == BOOT_AST_IDENT) type_node = 0;
+  else {
+    name_node = boot_ast_get(ast, type_node)->next_sibling;
+    if (split) name_node = boot_ast_get(ast, name_node)->next_sibling;
+  }
+  BootAstNode* name = boot_ast_get(ast, name_node);
+  usize value = name->next_sibling;
+  // Bounds and initializers see the old binding, never the new declaration.
+  usize late_bound = 0;
+  if (type_node != 0 && n->kind == BOOT_AST_VAR_DECL) late_bound = boot_bind_late_bound(ast, type_node);
+  if (late_bound != 0 && !boot_bind_visit(walk, late_bound, depth + 1)) return false;
+  if (value != 0 && !boot_bind_visit(walk, value, depth + 1)) return false;
+  usize type_id = 0;
+  if (type_node != 0 && !split && late_bound == 0) {
+    type_id = boot_resolve_type_node(walk->graph, walk->declarations, walk->types, walk->file_id, type_node, &walk->error->resolution);
+    if (type_id == 0 && walk->error->resolution.status != BOOT_RESOLVE_DEFERRED) return boot_bind_fail(walk, BOOT_BIND_TYPE, type_node, 0);
+    if (type_id == boot_sem_primitive(&walk->types->types, BOOT_TOK_VOID)) return boot_bind_fail(walk, BOOT_BIND_TYPE, type_node, 0);
+  }
+  if (type_id == 0) walk->result->pending++;
+  u32 kind = BOOT_LOCAL_VAR;
+  if (n->kind == BOOT_AST_CONST_DECL) kind = BOOT_LOCAL_CONST;
+  if (!boot_bind_add(walk, id, name->anchor, kind, type_id, BOOT_SIG_VALUE)) return false;
+  boot_bind_ref(walk, name_node, BOOT_BIND_LOCAL, walk->result->refs[id - 1].id);
+  return true;
+}
+
+bool boot_bind_visit(BootBindWalk* walk, usize id, usize depth) {
+  if (depth >= 512) return boot_bind_fail(walk, BOOT_BIND_DEPTH, id, 0);
+  BootAst* ast = &walk->file->ast;
+  BootAstNode* n = boot_ast_get(ast, id);
+  if (n == null) return boot_bind_fail(walk, BOOT_BIND_STATE, id, 0);
+  u32 kind = n->kind;
+  usize child = n->first_child;
+  if (kind == BOOT_AST_IDENT) return boot_bind_name(walk, id, false, BOOT_NAME_VALUE);
+  if (kind == BOOT_AST_VAR_DECL || kind == BOOT_AST_CONST_DECL || kind == BOOT_AST_VIEW_DECL || kind == BOOT_AST_SOA_DECL || kind == BOOT_AST_AOSOA_DECL || kind == BOOT_AST_AOSOA_COMPONENTS_DECL) return boot_bind_decl(walk, id, depth);
+  if (kind == BOOT_AST_BLOCK || kind == BOOT_AST_SWITCH_BODY) return boot_bind_scoped(walk, id, depth);
+  if (kind == BOOT_AST_IF || kind == BOOT_AST_WHILE) {
+    if (!boot_bind_visit(walk, child, depth + 1)) return false;
+    child = boot_ast_get(ast, child)->next_sibling;
+    while (child != 0) {
+      if (!boot_bind_scoped(walk, child, depth + 1)) return false;
+      child = boot_ast_get(ast, child)->next_sibling;
+    }
+    return true;
+  }
+  if (kind == BOOT_AST_DO_WHILE) {
+    return boot_bind_scoped(walk, child, depth + 1) && boot_bind_visit(walk, boot_ast_get(ast, child)->next_sibling, depth + 1);
+  }
+  if (kind == BOOT_AST_FOR) {
+    if (boot_scope_push(&walk->result->locals) == 0) return boot_bind_fail(walk, BOOT_BIND_SPACE, id, 0);
+    usize condition = boot_ast_get(ast, child)->next_sibling;
+    usize update = boot_ast_get(ast, condition)->next_sibling;
+    usize body = boot_ast_get(ast, update)->next_sibling;
+    bool ok = boot_bind_visit(walk, child, depth + 1) && boot_bind_visit(walk, condition, depth + 1) && boot_bind_scoped(walk, body, depth + 1) && boot_bind_visit(walk, update, depth + 1);
+    boot_scope_pop(&walk->result->locals);
+    return ok;
+  }
+  if (kind == BOOT_AST_ARRAY_FOR) {
+    usize source = boot_ast_get(ast, child)->next_sibling;
+    usize index = 0;
+    if (boot_ast_get(ast, source)->kind == BOOT_AST_ITER_INDEX) {
+      index = source;
+      source = boot_ast_get(ast, source)->next_sibling;
+    }
+    if (!boot_bind_visit(walk, source, depth + 1)) return false;
+    if (boot_scope_push(&walk->result->locals) == 0) return boot_bind_fail(walk, BOOT_BIND_SPACE, id, 0);
+    usize name = boot_ast_get(ast, child)->first_child;
+    bool ok = boot_bind_add(walk, child, boot_ast_get(ast, name)->anchor, BOOT_LOCAL_ITER, 0, BOOT_SIG_VALUE);
+    if (ok) boot_bind_ref(walk, name, BOOT_BIND_LOCAL, walk->result->refs[child - 1].id);
+    walk->result->pending++;
+    if (ok && index != 0) ok = boot_bind_add(walk, index, boot_ast_get(ast, index)->anchor, BOOT_LOCAL_ITER, boot_sem_primitive(&walk->types->types, BOOT_TOK_USIZE), BOOT_SIG_VALUE);
+    if (ok) ok = boot_bind_scoped(walk, boot_ast_get(ast, source)->next_sibling, depth + 1);
+    boot_scope_pop(&walk->result->locals);
+    return ok;
+  }
+  if (kind == BOOT_AST_LOOP_LABEL) {
+    if (boot_scope_push(&walk->result->locals) == 0) return boot_bind_fail(walk, BOOT_BIND_SPACE, id, 0);
+    bool ok = boot_bind_add(walk, id, n->anchor, BOOT_LOCAL_LABEL, 0, BOOT_SIG_VALUE) && boot_bind_visit(walk, child, depth + 1);
+    boot_scope_pop(&walk->result->locals);
+    return ok;
+  }
+  if (kind == BOOT_AST_ESCAPE) return boot_bind_name(walk, child, false, BOOT_NAME_LABEL);
+  if (kind == BOOT_AST_MEMBER || kind == BOOT_AST_CALL) {
+    // Member names are not lexical identifiers. A bare callee may be a
+    // builtin, and a member base may be a type/target namespace.
+    BootAstNode* base = boot_ast_get(ast, child);
+    bool ok = false;
+    if (base->kind == BOOT_AST_IDENT) ok = boot_bind_name(walk, child, true, BOOT_NAME_VALUE);
+    else ok = boot_bind_visit(walk, child, depth + 1);
+    if (!ok) return false;
+    if (kind == BOOT_AST_MEMBER) {
+      boot_bind_ref(walk, id, BOOT_BIND_PENDING, 0);
+      return true;
+    }
+    return boot_bind_children(walk, base->next_sibling, depth + 1);
+  }
+  if (kind == BOOT_AST_INIT_FIELD || kind == BOOT_AST_LOOP_HINT || kind == BOOT_AST_MODIFIER || kind == BOOT_AST_ATTRIBUTE || kind == BOOT_AST_UNINITIALIZED || kind == BOOT_AST_LITERAL) return true;
+  if (kind == BOOT_AST_TYPE || kind == BOOT_AST_TYPE_POINTER || kind == BOOT_AST_TYPE_ARRAY || kind == BOOT_AST_TYPE_SIMD || kind == BOOT_AST_TYPE_MASK || kind == BOOT_AST_VIEW || kind == BOOT_AST_VIEW_SOA || kind == BOOT_AST_VIEW_AOSOA || kind == BOOT_AST_VIEW_COMPONENTS) return true;
+  if (kind == BOOT_AST_LAYOUT_QUERY) {
+    BootAstNode* operand = boot_ast_get(ast, child);
+    if (operand == null) return boot_bind_fail(walk, BOOT_BIND_STATE, id, 0);
+    if (operand->kind == BOOT_AST_IDENT) {
+      BootName name = uninitialized;
+      if (!boot_name_token(&walk->file->tokens, operand->anchor, &name)) return boot_bind_fail(walk, BOOT_BIND_STATE, child, 0);
+      usize local = boot_symbol_lookup(&walk->result->locals, name, BOOT_NAME_VALUE, false);
+      if (local != 0) boot_bind_ref(walk, child, BOOT_BIND_LOCAL, local);
+      else {
+        usize global_id = boot_symbol_lookup(&walk->declarations->table, name, BOOT_NAME_VALUE, false);
+        if (global_id != 0) boot_bind_ref(walk, child, BOOT_BIND_GLOBAL, global_id);
+      }
+    }
+    boot_bind_ref(walk, id, BOOT_BIND_PENDING, 0);
+    return true;
+  }
+  if (kind == BOOT_AST_COMPTIME_IF || kind == BOOT_AST_LAYOUT_VALUE_QUERY || kind == BOOT_AST_TYPE_QUERY || kind == BOOT_AST_OFFSET || kind == BOOT_AST_ASM) {
+    boot_bind_ref(walk, id, BOOT_BIND_PENDING, 0);
+    return true;
+  }
+  return boot_bind_children(walk, child, depth + 1);
+}
+
+bool boot_bind_build(BootArena* arena, BootFiles* graph, BootDeclarations* declarations, BootTypeResolution* types, BootSignatures* signatures, usize occurrence, usize local_capacity, usize scope_capacity, usize buckets, BootBindings* out, BootBindError* error) {
+  if (error == null) return false;
+  BootBindError clean = {0,0,0,0,{0,0,0,0}};
+  *error = clean;
+  if (arena == null || graph == null || declarations == null || types == null || signatures == null || out == null || out->refs != null || out->info != null || out->locals.symbols != null || occurrence == 0 || occurrence > declarations->count || graph->deferred != 0 || declarations->deferred != 0) {
+    error->status = BOOT_BIND_STATE;
+    return false;
+  }
+  BootSignature* sig = boot_sig_get(signatures, occurrence);
+  if (sig == null || !sig->definition || sig->callback_type != 0 || sig->file == 0 || sig->file > graph->file_count) {
+    error->status = BOOT_BIND_STATE;
+    return false;
+  }
+  BootFile* file = graph->files + (sig->file - 1);
+  BootBindings table = {{null,null,null,0,0,0,0,0,0},null,null,file->ast.count,0,occurrence};
+  BootBindWalk walk = {graph,declarations,types,file,sig->file,&table,error};
+  usize limit = ~((usize)0);
+  if (table.node_count == 0 || local_capacity == 0 || table.node_count > limit / (usize)size(BootBindingRef) || local_capacity > limit / (usize)size(BootLocalType)) return boot_bind_fail(&walk, BOOT_BIND_SPACE, sig->node, 0);
+  usize mark = boot_arena_mark(arena);
+  usize type_mark = types->types.count;
+  table.refs = (BootBindingRef*)boot_arena_push(arena, table.node_count * (usize)size(BootBindingRef), (usize)alignment(BootBindingRef));
+  table.info = (BootLocalType*)boot_arena_push(arena, local_capacity * (usize)size(BootLocalType), (usize)alignment(BootLocalType));
+  bool ok = table.refs != null && table.info != null && boot_symbols_init(&table.locals, arena, local_capacity, scope_capacity, buckets);
+  if (!ok) boot_bind_fail(&walk, BOOT_BIND_SPACE, sig->node, 0);
+  if (ok) {
+    for (usize i = 0; i < table.node_count; i++) { table.refs[i].kind = 0; table.refs[i].id = 0; }
+    BootAstNode* fn = boot_ast_get(&file->ast, sig->node);
+    usize child = fn->first_child;
+    usize body = 0;
+    usize params = 0;
+    while (child != 0) {
+      BootAstNode* n = boot_ast_get(&file->ast, child);
+      if (n->kind == BOOT_AST_PARAMETERS) params = child;
+      if (n->kind == BOOT_AST_BLOCK) body = child;
+      child = n->next_sibling;
+    }
+    if (params == 0 || body == 0) ok = boot_bind_fail(&walk, BOOT_BIND_STATE, sig->node, 0);
+    if (ok) {
+      child = boot_ast_get(&file->ast, params)->first_child;
+      usize i = 0;
+      while (ok && child != 0) {
+        BootAstNode* param = boot_ast_get(&file->ast, child);
+        if (i >= sig->count) { ok = boot_bind_fail(&walk, BOOT_BIND_STATE, child, 0); break; }
+        BootSignatureParam* p = signatures->params + sig->first + i;
+        ok = boot_bind_add(&walk, child, param->anchor, BOOT_LOCAL_PARAM, p->type_id, p->shape);
+        if (ok) boot_bind_ref(&walk, param->last_child, BOOT_BIND_LOCAL, table.refs[child - 1].id);
+        i++;
+        child = param->next_sibling;
+      }
+      if (ok && i != sig->count) ok = boot_bind_fail(&walk, BOOT_BIND_STATE, params, 0);
+      if (ok) ok = boot_bind_children(&walk, boot_ast_get(&file->ast, body)->first_child, 0);
+    }
+  }
+  if (!ok) {
+    while (types->types.count > type_mark) {
+      BootSemanticType* last = types->types.entries + (types->types.count - 1);
+      usize bucket = (usize)(boot_type_key_hash(last->key) % (u64)types->types.bucket_count);
+      types->types.buckets[bucket] = last->next;
+      types->types.count--;
+    }
+    boot_arena_rewind(arena, mark);
+    return false;
+  }
+  *out = table;
+  *error = clean;
+  return true;
+}

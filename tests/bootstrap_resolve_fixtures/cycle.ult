@@ -1,0 +1,2 @@
+alias B A;
+alias A* B;

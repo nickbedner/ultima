@@ -1,0 +1,4 @@
+const i32 BASE = 2;
+struct Item alias Item { i32 value; };
+i32 twice(i32 value);
+i32 twice(i32 value) { return value * BASE; }

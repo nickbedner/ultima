@@ -1,5 +1,5 @@
-struct S alias S { i32[2] nums; }
-union U alias U { u32 integer; u8[4] bytes; }
+struct S alias S { i32[2] nums; };
+union U alias U { u32 integer; u8[4] bytes; };
 i64 main() {
   i32[2] a = {1,2};
   a[0]++;

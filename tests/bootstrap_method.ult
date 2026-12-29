@@ -1,0 +1,168 @@
+include "../bootstrap/program.ult";
+
+// Preorder triples: syntax kind, anchor token kind, number of children.
+bool boot_test_shape(BootAst* ast, usize id, u32* expected, usize length, usize* cursor) {
+  if (*cursor > length || length - *cursor < 3) return false;
+  BootAstNode* node = boot_ast_get(ast, id);
+  if (node == null) return false;
+  u32 anchor_kind = BOOT_TOK_EOF;
+  if (node->anchor != boot_ast_no_token()) anchor_kind = ast->buffer->tokens[node->anchor].kind;
+  if (node->kind != expected[*cursor] || anchor_kind != expected[*cursor + 1]) return false;
+  u32 children = expected[*cursor + 2];
+  *cursor += 3;
+  usize child = node->first_child;
+  usize last = 0;
+  for (u32 i = 0; i < children; i++) {
+    BootAstNode* item = boot_ast_get(ast, child);
+    if (item == null || item->parent != id || item->first < node->first || item->end > node->end) return false;
+    if (!boot_test_shape(ast, child, expected, length, cursor)) return false;
+    last = child;
+    child = item->next_sibling;
+  }
+  return child == 0 && last == node->last_child;
+}
+
+bool boot_test_statement(BootArena* arena, u8* input, usize length, u32* expected, usize expected_length, u32 delimiter) {
+  usize mark = boot_arena_mark(arena);
+  BootSource source = {null,0};
+  BootTokenBuffer buffer = {null,0,null,0};
+  BootTokenError token_error = {0,0,0,0};
+  BootTokenStream stream = {null,0};
+  BootAst ast = {null,0,0,null};
+  BootExprError error = {0,0,0,0,0,0};
+  if (!boot_source_copy(arena, input, length, &source)) return false;
+  if (boot_tokens_build(arena, &source, &buffer, &token_error) != BOOT_OK) return false;
+  if (!boot_stream_init(&stream, &buffer) || !boot_ast_init(&ast, arena, &buffer, buffer.count * 2 + 1)) return false;
+  usize used = boot_arena_mark(arena);
+  usize root = boot_program_parse(&ast, &stream, &error);
+  if (root == 0 || error.status != BOOT_EXPR_OK || boot_stream_peek(&stream, 0)->kind != delimiter || ast.count != expected_length / 3 || arena->used != used) return false;
+  BootAstNode* node = boot_ast_get(&ast, root);
+  if (node->first != 0 || node->end != stream.cursor || node->parent != 0 || node->next_sibling != 0) return false;
+  BootAstSpan span = {0,0};
+  if (!boot_ast_span(&ast, root, &span) || span.start != 0 || span.end != length) return false;
+  usize cursor = 0;
+  if (!boot_test_shape(&ast, root, expected, expected_length, &cursor) || cursor != expected_length) return false;
+  return boot_arena_rewind(arena, mark);
+}
+
+bool boot_test_reject(BootArena* arena, u8* input, usize length, usize capacity, i32 status) {
+  usize mark = boot_arena_mark(arena);
+  BootSource source = {null,0};
+  BootTokenBuffer buffer = {null,0,null,0};
+  BootTokenError token_error = {0,0,0,0};
+  BootTokenStream stream = {null,0};
+  BootAst ast = {null,0,0,null};
+  BootExprError error = {0,0,0,0,0,0};
+  if (!boot_source_copy(arena, input, length, &source)) return false;
+  if (boot_tokens_build(arena, &source, &buffer, &token_error) != BOOT_OK) return false;
+  if (!boot_stream_init(&stream, &buffer) || !boot_ast_init(&ast, arena, &buffer, capacity)) return false;
+  if (boot_ast_new(&ast, BOOT_AST_RETURN, 0, 2, 0) != 1 || !boot_stream_restore(&stream, 2)) return false;
+  usize used = boot_arena_mark(arena);
+  if (boot_program_parse(&ast, &stream, &error) != 0 || error.status != status || error.offset > length || error.line != 1 || error.column != error.offset + 1) return false;
+  if (stream.cursor != 2 || ast.count != 1 || arena->used != used || boot_ast_get(&ast, 2) != null) return false;
+  BootAstNode* old = boot_ast_get(&ast, 1);
+  if (old->kind != BOOT_AST_RETURN || old->first != 0 || old->end != 2 || old->parent != 0 || old->first_child != 0 || old->last_child != 0 || old->next_sibling != 0) return false;
+  return boot_arena_rewind(arena, mark);
+}
+
+i64 boot_test_methods(BootArena* arena) {
+  // struct A {i32 x; i32 get(){return x;}};
+  u8[39] input1 = {115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,32,105,51,50,32,103,101,116,40,41,123,114,101,116,117,114,110,32,120,59,125,125,59};
+  u32[39] shape1 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_STRUCT_DEF,BOOT_TOK_IDENT,3,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_FIELD_GROUP,BOOT_TOK_IDENT,2,BOOT_AST_TYPE,BOOT_TOK_I32,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_METHOD,BOOT_TOK_IDENT,4,BOOT_AST_TYPE,BOOT_TOK_I32,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_PARAMETERS,BOOT_TOK_LPAREN,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,1,BOOT_AST_RETURN,BOOT_TOK_RETURN,1,BOOT_AST_IDENT,BOOT_TOK_IDENT,0};
+  if (!boot_test_statement(arena, input1, 39, shape1, 39, BOOT_TOK_EOF)) return 1;
+  // struct A {i32 x; const X={0};};
+  u8[31] input2 = {115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,32,99,111,110,115,116,32,88,61,123,48,125,59,125,59};
+  u32[30] shape2 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_STRUCT_DEF,BOOT_TOK_IDENT,3,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_FIELD_GROUP,BOOT_TOK_IDENT,2,BOOT_AST_TYPE,BOOT_TOK_I32,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_MEMBER_CONST,BOOT_TOK_IDENT,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_INIT_LIST,BOOT_TOK_LBRACE,1,BOOT_AST_LITERAL,BOOT_TOK_INT,0};
+  if (!boot_test_statement(arena, input2, 31, shape2, 30, BOOT_TOK_EOF)) return 2;
+  // struct A {const X={-1};i32 x;};
+  u8[31] input3 = {115,116,114,117,99,116,32,65,32,123,99,111,110,115,116,32,88,61,123,45,49,125,59,105,51,50,32,120,59,125,59};
+  u32[33] shape3 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_STRUCT_DEF,BOOT_TOK_IDENT,3,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_MEMBER_CONST,BOOT_TOK_IDENT,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_INIT_LIST,BOOT_TOK_LBRACE,1,BOOT_AST_UNARY,BOOT_TOK_MINUS,1,BOOT_AST_LITERAL,BOOT_TOK_INT,0,BOOT_AST_FIELD_GROUP,BOOT_TOK_IDENT,2,BOOT_AST_TYPE,BOOT_TOK_I32,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0};
+  if (!boot_test_statement(arena, input3, 31, shape3, 33, BOOT_TOK_EOF)) return 3;
+  // struct A {i32 x; i32 get() @expression @nodiscard {x;}};
+  u8[56] input4 = {115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,32,105,51,50,32,103,101,116,40,41,32,64,101,120,112,114,101,115,115,105,111,110,32,64,110,111,100,105,115,99,97,114,100,32,123,120,59,125,125,59};
+  u32[45] shape4 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_STRUCT_DEF,BOOT_TOK_IDENT,3,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_FIELD_GROUP,BOOT_TOK_IDENT,2,BOOT_AST_TYPE,BOOT_TOK_I32,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_METHOD,BOOT_TOK_IDENT,6,BOOT_AST_TYPE,BOOT_TOK_I32,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_PARAMETERS,BOOT_TOK_LPAREN,0,BOOT_AST_ATTRIBUTE,BOOT_TOK_AT,0,BOOT_AST_ATTRIBUTE,BOOT_TOK_AT,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,1,BOOT_AST_TAIL_RESULT,BOOT_TOK_IDENT,1,BOOT_AST_IDENT,BOOT_TOK_IDENT,0};
+  if (!boot_test_statement(arena, input4, 56, shape4, 45, BOOT_TOK_EOF)) return 4;
+  // struct A {i32 x; @expression i32 get(){x+1}};
+  u8[45] input5 = {115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,32,64,101,120,112,114,101,115,115,105,111,110,32,105,51,50,32,103,101,116,40,41,123,120,43,49,125,125,59};
+  u32[48] shape5 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_STRUCT_DEF,BOOT_TOK_IDENT,3,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_FIELD_GROUP,BOOT_TOK_IDENT,2,BOOT_AST_TYPE,BOOT_TOK_I32,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_METHOD,BOOT_TOK_IDENT,5,BOOT_AST_ATTRIBUTE,BOOT_TOK_AT,0,BOOT_AST_TYPE,BOOT_TOK_I32,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_PARAMETERS,BOOT_TOK_LPAREN,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,1,BOOT_AST_TAIL_RESULT,BOOT_TOK_IDENT,1,BOOT_AST_BINARY,BOOT_TOK_PLUS,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_LITERAL,BOOT_TOK_INT,0};
+  if (!boot_test_statement(arena, input5, 45, shape5, 48, BOOT_TOK_EOF)) return 5;
+  // struct A {i32 x; @nodiscard i32 get(i32 y){return y;}};
+  u8[55] input6 = {115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,32,64,110,111,100,105,115,99,97,114,100,32,105,51,50,32,103,101,116,40,105,51,50,32,121,41,123,114,101,116,117,114,110,32,121,59,125,125,59};
+  u32[51] shape6 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_STRUCT_DEF,BOOT_TOK_IDENT,3,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_FIELD_GROUP,BOOT_TOK_IDENT,2,BOOT_AST_TYPE,BOOT_TOK_I32,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_METHOD,BOOT_TOK_IDENT,5,BOOT_AST_ATTRIBUTE,BOOT_TOK_AT,0,BOOT_AST_TYPE,BOOT_TOK_I32,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_PARAMETERS,BOOT_TOK_LPAREN,1,BOOT_AST_PARAMETER,BOOT_TOK_IDENT,2,BOOT_AST_TYPE,BOOT_TOK_I32,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,1,BOOT_AST_RETURN,BOOT_TOK_RETURN,1,BOOT_AST_IDENT,BOOT_TOK_IDENT,0};
+  if (!boot_test_statement(arena, input6, 55, shape6, 51, BOOT_TOK_EOF)) return 6;
+  // struct A {i32 x; i32 get() @expression {i32 y=1; x+y;}};
+  u8[56] input7 = {115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,32,105,51,50,32,103,101,116,40,41,32,64,101,120,112,114,101,115,115,105,111,110,32,123,105,51,50,32,121,61,49,59,32,120,43,121,59,125,125,59};
+  u32[60] shape7 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_STRUCT_DEF,BOOT_TOK_IDENT,3,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_FIELD_GROUP,BOOT_TOK_IDENT,2,BOOT_AST_TYPE,BOOT_TOK_I32,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_METHOD,BOOT_TOK_IDENT,5,BOOT_AST_TYPE,BOOT_TOK_I32,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_PARAMETERS,BOOT_TOK_LPAREN,0,BOOT_AST_ATTRIBUTE,BOOT_TOK_AT,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,2,BOOT_AST_VAR_DECL,BOOT_TOK_IDENT,3,BOOT_AST_TYPE,BOOT_TOK_I32,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_LITERAL,BOOT_TOK_INT,0,BOOT_AST_TAIL_RESULT,BOOT_TOK_IDENT,1,BOOT_AST_BINARY,BOOT_TOK_PLUS,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0};
+  if (!boot_test_statement(arena, input7, 56, shape7, 60, BOOT_TOK_EOF)) return 7;
+  // i32 f() @expression {1}
+  u8[23] input8 = {105,51,50,32,102,40,41,32,64,101,120,112,114,101,115,115,105,111,110,32,123,49,125};
+  u32[27] shape8 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_FUNCTION,BOOT_TOK_IDENT,5,BOOT_AST_TYPE,BOOT_TOK_I32,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_PARAMETERS,BOOT_TOK_LPAREN,0,BOOT_AST_ATTRIBUTE,BOOT_TOK_AT,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,1,BOOT_AST_TAIL_RESULT,BOOT_TOK_INT,1,BOOT_AST_LITERAL,BOOT_TOK_INT,0};
+  if (!boot_test_statement(arena, input8, 23, shape8, 27, BOOT_TOK_EOF)) return 8;
+  // struct A {i32 x; A get() @expression {{1};}};
+  u8[45] input9 = {115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,32,65,32,103,101,116,40,41,32,64,101,120,112,114,101,115,115,105,111,110,32,123,123,49,125,59,125,125,59};
+  u32[45] shape9 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_STRUCT_DEF,BOOT_TOK_IDENT,3,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_FIELD_GROUP,BOOT_TOK_IDENT,2,BOOT_AST_TYPE,BOOT_TOK_I32,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_METHOD,BOOT_TOK_IDENT,5,BOOT_AST_TYPE,BOOT_TOK_IDENT,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_PARAMETERS,BOOT_TOK_LPAREN,0,BOOT_AST_ATTRIBUTE,BOOT_TOK_AT,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,1,BOOT_AST_TAIL_RESULT,BOOT_TOK_LBRACE,1,BOOT_AST_INIT_LIST,BOOT_TOK_LBRACE,1,BOOT_AST_LITERAL,BOOT_TOK_INT,0};
+  if (!boot_test_statement(arena, input9, 45, shape9, 45, BOOT_TOK_EOF)) return 9;
+  // struct A {i32 x; const X={.x=1};};
+  u8[34] input10 = {115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,32,99,111,110,115,116,32,88,61,123,46,120,61,49,125,59,125,59};
+  u32[39] shape10 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_STRUCT_DEF,BOOT_TOK_IDENT,3,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_FIELD_GROUP,BOOT_TOK_IDENT,2,BOOT_AST_TYPE,BOOT_TOK_I32,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_MEMBER_CONST,BOOT_TOK_IDENT,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_INIT_LIST,BOOT_TOK_LBRACE,1,BOOT_AST_INIT_DESIGNATED,BOOT_TOK_EQUAL,2,BOOT_AST_INIT_FIELD,BOOT_TOK_DOT,1,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_LITERAL,BOOT_TOK_INT,0};
+  if (!boot_test_statement(arena, input10, 34, shape10, 39, BOOT_TOK_EOF)) return 10;
+  // return;struct A {i32 x;i32 get();}
+  u8[34] err41 = {114,101,116,117,114,110,59,115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,105,51,50,32,103,101,116,40,41,59,125};
+  if (!boot_test_reject(arena, err41, 34, 64, BOOT_FN_LINKAGE)) return 41;
+  // return;union A {i32 x;i32 get(){return x;}}
+  u8[43] err42 = {114,101,116,117,114,110,59,117,110,105,111,110,32,65,32,123,105,51,50,32,120,59,105,51,50,32,103,101,116,40,41,123,114,101,116,117,114,110,32,120,59,125,125};
+  if (!boot_test_reject(arena, err42, 43, 64, BOOT_RECORD_MEMBER)) return 42;
+  // return;union A {i32 x;const X={1};}
+  u8[35] err43 = {114,101,116,117,114,110,59,117,110,105,111,110,32,65,32,123,105,51,50,32,120,59,99,111,110,115,116,32,88,61,123,49,125,59,125};
+  if (!boot_test_reject(arena, err43, 35, 64, BOOT_RECORD_MEMBER)) return 43;
+  // return;struct A {const X={1};}
+  u8[30] err44 = {114,101,116,117,114,110,59,115,116,114,117,99,116,32,65,32,123,99,111,110,115,116,32,88,61,123,49,125,59,125};
+  if (!boot_test_reject(arena, err44, 30, 64, BOOT_RECORD_EMPTY)) return 44;
+  // return;struct A {i32 x;const X=1;}
+  u8[34] err45 = {114,101,116,117,114,110,59,115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,99,111,110,115,116,32,88,61,49,59,125};
+  if (!boot_test_reject(arena, err45, 34, 64, BOOT_RECORD_MEMBER)) return 45;
+  // return;struct A {i32 x;const X={x};}
+  u8[36] err46 = {114,101,116,117,114,110,59,115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,99,111,110,115,116,32,88,61,123,120,125,59,125};
+  if (!boot_test_reject(arena, err46, 36, 64, BOOT_RECORD_MEMBER)) return 46;
+  // return;struct A {i32 x;const X={1+2};}
+  u8[38] err47 = {114,101,116,117,114,110,59,115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,99,111,110,115,116,32,88,61,123,49,43,50,125,59,125};
+  if (!boot_test_reject(arena, err47, 38, 64, BOOT_RECORD_MEMBER)) return 47;
+  // return;struct A {i32 x;void f() @expression {1;}}
+  u8[49] err48 = {114,101,116,117,114,110,59,115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,118,111,105,100,32,102,40,41,32,64,101,120,112,114,101,115,115,105,111,110,32,123,49,59,125,125};
+  if (!boot_test_reject(arena, err48, 49, 64, BOOT_FN_ATTRIBUTE)) return 48;
+  // return;struct A {i32 x;i32 f() @expression {}}
+  u8[46] err49 = {114,101,116,117,114,110,59,115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,105,51,50,32,102,40,41,32,64,101,120,112,114,101,115,115,105,111,110,32,123,125,125};
+  if (!boot_test_reject(arena, err49, 46, 64, BOOT_FN_TAIL)) return 49;
+  // return;struct A {i32 x;i32 f() @expression {return 1;}}
+  u8[55] err50 = {114,101,116,117,114,110,59,115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,105,51,50,32,102,40,41,32,64,101,120,112,114,101,115,115,105,111,110,32,123,114,101,116,117,114,110,32,49,59,125,125};
+  if (!boot_test_reject(arena, err50, 55, 64, BOOT_FN_TAIL)) return 50;
+  // return;struct A {i32 x;@expression i32 f() @expression {1;}}
+  u8[60] err51 = {114,101,116,117,114,110,59,115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,64,101,120,112,114,101,115,115,105,111,110,32,105,51,50,32,102,40,41,32,64,101,120,112,114,101,115,115,105,111,110,32,123,49,59,125,125};
+  if (!boot_test_reject(arena, err51, 60, 64, BOOT_FN_ATTRIBUTE)) return 51;
+  // return;struct A {i32 x;internal i32 f(){return x;}}
+  u8[51] err52 = {114,101,116,117,114,110,59,115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,105,110,116,101,114,110,97,108,32,105,51,50,32,102,40,41,123,114,101,116,117,114,110,32,120,59,125,125};
+  if (!boot_test_reject(arena, err52, 51, 64, BOOT_FN_LINKAGE)) return 52;
+  // return;struct A {i32 x;i32 f(){return x;}}
+  u8[42] err53 = {114,101,116,117,114,110,59,115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,105,51,50,32,102,40,41,123,114,101,116,117,114,110,32,120,59,125,125};
+  if (!boot_test_reject(arena, err53, 42, 12, BOOT_EXPR_NO_SPACE)) return 53;
+  // return;struct A {i32 x;i32 f(i32 a,i32 a){return a;}}
+  u8[53] err54 = {114,101,116,117,114,110,59,115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,105,51,50,32,102,40,105,51,50,32,97,44,105,51,50,32,97,41,123,114,101,116,117,114,110,32,97,59,125,125};
+  if (!boot_test_reject(arena, err54, 53, 64, BOOT_FN_DUPLICATE)) return 54;
+  // return;struct A {i32 x;const X={-(1+2)};}
+  u8[41] err55 = {114,101,116,117,114,110,59,115,116,114,117,99,116,32,65,32,123,105,51,50,32,120,59,99,111,110,115,116,32,88,61,123,45,40,49,43,50,41,125,59,125};
+  if (!boot_test_reject(arena, err55, 41, 64, BOOT_RECORD_MEMBER)) return 55;
+  return 0;
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena, 32)) {
+    boot_arena_dispose(&arena);
+    return 90;
+  }
+  i64 result = boot_test_methods(&arena);
+  if (!boot_arena_dispose(&arena)) return 91;
+  if (result != 0) return result;
+  print("bootstrap method passed");
+  return 0;
+}

@@ -4,7 +4,7 @@ struct Particle alias Particle {
   vec3 position;
   vec3 velocity;
   f32 lifetime;
-}
+};
 
 i64 main() {
   soa Particle[4] particles;

@@ -1,5 +1,5 @@
 // Exercise a true three-lane value, not a four-lane value with a dummy lane.
-struct packet alias packet { u8 tag; simd f32[3] v; mask[3] m; u8 tail; }
+struct packet alias packet { u8 tag; simd f32[3] v; mask[3] m; u8 tail; };
 simd f32[3] add(simd f32[3] a, simd f32[3] b) @noinline { return a+b; }
 bool verify(simd f32[3] a, simd f32[3] b) @noinline {
   simd f32[3] c=add(a,b);

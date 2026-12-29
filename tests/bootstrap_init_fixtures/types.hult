@@ -1,0 +1,7 @@
+struct Pair alias Pair { i32 x, y; };
+struct Other alias Other { i32 x, y; };
+struct Box alias Box { Pair pair; i32[3] data; };
+struct MatrixBox alias MatrixBox { i32[2][3] grid; };
+union Value alias Value { i32 number; f32 real; };
+struct PtrBox alias PtrBox { i32* ptr; Pair item; };
+struct RawBox alias RawBox { void* ptr; i32 count; };

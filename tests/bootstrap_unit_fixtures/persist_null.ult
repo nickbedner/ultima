@@ -1,0 +1,1 @@
+void work() { persist i32* ptr = null; thread_local i32*[2] ptrs = {null,null}; }

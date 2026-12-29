@@ -1,0 +1,204 @@
+include "../bootstrap/program.ult";
+
+// Preorder triples: syntax kind, anchor token kind, number of children.
+bool boot_test_shape(BootAst* ast, usize id, u32* expected, usize length, usize* cursor) {
+  if (*cursor > length || length - *cursor < 3) return false;
+  BootAstNode* node = boot_ast_get(ast, id);
+  if (node == null) return false;
+  u32 anchor_kind = BOOT_TOK_EOF;
+  if (node->anchor != boot_ast_no_token()) anchor_kind = ast->buffer->tokens[node->anchor].kind;
+  if (node->kind != expected[*cursor] || anchor_kind != expected[*cursor + 1]) return false;
+  u32 children = expected[*cursor + 2];
+  *cursor += 3;
+  usize child = node->first_child;
+  usize last = 0;
+  for (u32 i = 0; i < children; i++) {
+    BootAstNode* item = boot_ast_get(ast, child);
+    if (item == null || item->parent != id || item->first < node->first || item->end > node->end) return false;
+    if (!boot_test_shape(ast, child, expected, length, cursor)) return false;
+    last = child;
+    child = item->next_sibling;
+  }
+  return child == 0 && last == node->last_child;
+}
+
+bool boot_test_statement(BootArena* arena, u8* input, usize length, u32* expected, usize expected_length, u32 delimiter) {
+  usize mark = boot_arena_mark(arena);
+  BootSource source = {null,0};
+  BootTokenBuffer buffer = {null,0,null,0};
+  BootTokenError token_error = {0,0,0,0};
+  BootTokenStream stream = {null,0};
+  BootAst ast = {null,0,0,null};
+  BootExprError error = {0,0,0,0,0,0};
+  if (!boot_source_copy(arena, input, length, &source)) return false;
+  if (boot_tokens_build(arena, &source, &buffer, &token_error) != BOOT_OK) return false;
+  if (!boot_stream_init(&stream, &buffer) || !boot_ast_init(&ast, arena, &buffer, buffer.count * 2 + 1)) return false;
+  usize used = boot_arena_mark(arena);
+  usize root = boot_program_parse(&ast, &stream, &error);
+  if (root == 0 || error.status != BOOT_EXPR_OK || boot_stream_peek(&stream, 0)->kind != delimiter || ast.count != expected_length / 3 || arena->used != used) return false;
+  BootAstNode* node = boot_ast_get(&ast, root);
+  if (node->first != 0 || node->end != stream.cursor || node->parent != 0 || node->next_sibling != 0) return false;
+  BootAstSpan span = {0,0};
+  if (!boot_ast_span(&ast, root, &span) || span.start != 0 || span.end != length) return false;
+  usize cursor = 0;
+  if (!boot_test_shape(&ast, root, expected, expected_length, &cursor) || cursor != expected_length) return false;
+  return boot_arena_rewind(arena, mark);
+}
+
+bool boot_test_reject(BootArena* arena, u8* input, usize length, usize capacity, i32 status) {
+  usize mark = boot_arena_mark(arena);
+  BootSource source = {null,0};
+  BootTokenBuffer buffer = {null,0,null,0};
+  BootTokenError token_error = {0,0,0,0};
+  BootTokenStream stream = {null,0};
+  BootAst ast = {null,0,0,null};
+  BootExprError error = {0,0,0,0,0,0};
+  if (!boot_source_copy(arena, input, length, &source)) return false;
+  if (boot_tokens_build(arena, &source, &buffer, &token_error) != BOOT_OK) return false;
+  if (!boot_stream_init(&stream, &buffer) || !boot_ast_init(&ast, arena, &buffer, capacity)) return false;
+  if (boot_ast_new(&ast, BOOT_AST_RETURN, 0, 2, 0) != 1 || !boot_stream_restore(&stream, 2)) return false;
+  usize used = boot_arena_mark(arena);
+  if (boot_program_parse(&ast, &stream, &error) != 0 || error.status != status || error.offset > length || error.line != 1 || error.column != error.offset + 1) return false;
+  if (stream.cursor != 2 || ast.count != 1 || arena->used != used || boot_ast_get(&ast, 2) != null) return false;
+  BootAstNode* old = boot_ast_get(&ast, 1);
+  if (old->kind != BOOT_AST_RETURN || old->first != 0 || old->end != 2 || old->parent != 0 || old->first_child != 0 || old->last_child != 0 || old->next_sibling != 0) return false;
+  return boot_arena_rewind(arena, mark);
+}
+
+i64 boot_test_conditional(BootArena* arena) {
+  // @comptime if (true) {}
+  u8[22] input1 = {64,99,111,109,112,116,105,109,101,32,105,102,32,40,116,114,117,101,41,32,123,125};
+  u32[12] shape1 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_COMPTIME_TOP,BOOT_TOK_AT,2,BOOT_AST_LITERAL,BOOT_TOK_TRUE,0,BOOT_AST_DECL_BLOCK,BOOT_TOK_LBRACE,0};
+  if (!boot_test_statement(arena, input1, 22, shape1, 12, BOOT_TOK_EOF)) return 1;
+  // @comptime if (false) { return; } else { include "active.hult"; }
+  u8[64] input2 = {64,99,111,109,112,116,105,109,101,32,105,102,32,40,102,97,108,115,101,41,32,123,32,114,101,116,117,114,110,59,32,125,32,101,108,115,101,32,123,32,105,110,99,108,117,100,101,32,34,97,99,116,105,118,101,46,104,117,108,116,34,59,32,125};
+  u32[21] shape2 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_COMPTIME_TOP,BOOT_TOK_AT,3,BOOT_AST_LITERAL,BOOT_TOK_FALSE,0,BOOT_AST_RAW_BRANCH,BOOT_TOK_LBRACE,0,BOOT_AST_DECL_BLOCK,BOOT_TOK_LBRACE,1,BOOT_AST_INCLUDE,BOOT_TOK_IDENT,1,BOOT_AST_LITERAL,BOOT_TOK_STRING_LITERAL,0};
+  if (!boot_test_statement(arena, input2, 64, shape2, 21, BOOT_TOK_EOF)) return 2;
+  // @comptime if (true) {include "x.hult";} else {return; {i32}}
+  u8[60] input3 = {64,99,111,109,112,116,105,109,101,32,105,102,32,40,116,114,117,101,41,32,123,105,110,99,108,117,100,101,32,34,120,46,104,117,108,116,34,59,125,32,101,108,115,101,32,123,114,101,116,117,114,110,59,32,123,105,51,50,125,125};
+  u32[21] shape3 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_COMPTIME_TOP,BOOT_TOK_AT,3,BOOT_AST_LITERAL,BOOT_TOK_TRUE,0,BOOT_AST_DECL_BLOCK,BOOT_TOK_LBRACE,1,BOOT_AST_INCLUDE,BOOT_TOK_IDENT,1,BOOT_AST_LITERAL,BOOT_TOK_STRING_LITERAL,0,BOOT_AST_RAW_BRANCH,BOOT_TOK_LBRACE,0};
+  if (!boot_test_statement(arena, input3, 60, shape3, 21, BOOT_TOK_EOF)) return 3;
+  // @comptime if (FLAG) {not a declaration} else {return;}
+  u8[54] input4 = {64,99,111,109,112,116,105,109,101,32,105,102,32,40,70,76,65,71,41,32,123,110,111,116,32,97,32,100,101,99,108,97,114,97,116,105,111,110,125,32,101,108,115,101,32,123,114,101,116,117,114,110,59,125};
+  u32[15] shape4 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_COMPTIME_TOP,BOOT_TOK_AT,3,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_RAW_BRANCH,BOOT_TOK_LBRACE,0,BOOT_AST_RAW_BRANCH,BOOT_TOK_LBRACE,0};
+  if (!boot_test_statement(arena, input4, 54, shape4, 15, BOOT_TOK_EOF)) return 4;
+  // @comptime if (target.os == OS_WINDOWS) {include "win.hult";} else {include "posix.hult";}
+  u8[89] input5 = {64,99,111,109,112,116,105,109,101,32,105,102,32,40,116,97,114,103,101,116,46,111,115,32,61,61,32,79,83,95,87,73,78,68,79,87,83,41,32,123,105,110,99,108,117,100,101,32,34,119,105,110,46,104,117,108,116,34,59,125,32,101,108,115,101,32,123,105,110,99,108,117,100,101,32,34,112,111,115,105,120,46,104,117,108,116,34,59,125};
+  u32[27] shape5 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_COMPTIME_TOP,BOOT_TOK_AT,3,BOOT_AST_BINARY,BOOT_TOK_EQUAL_EQUAL,2,BOOT_AST_MEMBER,BOOT_TOK_DOT,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_RAW_BRANCH,BOOT_TOK_LBRACE,0,BOOT_AST_RAW_BRANCH,BOOT_TOK_LBRACE,0};
+  if (!boot_test_statement(arena, input5, 89, shape5, 27, BOOT_TOK_EOF)) return 5;
+  // @comptime if (true) {@comptime if (false) {return;} else {}}
+  u8[60] input6 = {64,99,111,109,112,116,105,109,101,32,105,102,32,40,116,114,117,101,41,32,123,64,99,111,109,112,116,105,109,101,32,105,102,32,40,102,97,108,115,101,41,32,123,114,101,116,117,114,110,59,125,32,101,108,115,101,32,123,125,125};
+  u32[24] shape6 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_COMPTIME_TOP,BOOT_TOK_AT,2,BOOT_AST_LITERAL,BOOT_TOK_TRUE,0,BOOT_AST_DECL_BLOCK,BOOT_TOK_LBRACE,1,BOOT_AST_COMPTIME_TOP,BOOT_TOK_AT,3,BOOT_AST_LITERAL,BOOT_TOK_FALSE,0,BOOT_AST_RAW_BRANCH,BOOT_TOK_LBRACE,0,BOOT_AST_DECL_BLOCK,BOOT_TOK_LBRACE,0};
+  if (!boot_test_statement(arena, input6, 60, shape6, 24, BOOT_TOK_EOF)) return 6;
+  // @comptime if ((true)) {} else {}
+  u8[32] input7 = {64,99,111,109,112,116,105,109,101,32,105,102,32,40,40,116,114,117,101,41,41,32,123,125,32,101,108,115,101,32,123,125};
+  u32[18] shape7 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_COMPTIME_TOP,BOOT_TOK_AT,3,BOOT_AST_GROUP,BOOT_TOK_LPAREN,1,BOOT_AST_LITERAL,BOOT_TOK_TRUE,0,BOOT_AST_DECL_BLOCK,BOOT_TOK_LBRACE,0,BOOT_AST_RAW_BRANCH,BOOT_TOK_LBRACE,0};
+  if (!boot_test_statement(arena, input7, 32, shape7, 18, BOOT_TOK_EOF)) return 7;
+  // @comptime if (false) { { { } } }
+  u8[32] input8 = {64,99,111,109,112,116,105,109,101,32,105,102,32,40,102,97,108,115,101,41,32,123,32,123,32,123,32,125,32,125,32,125};
+  u32[12] shape8 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_COMPTIME_TOP,BOOT_TOK_AT,2,BOOT_AST_LITERAL,BOOT_TOK_FALSE,0,BOOT_AST_RAW_BRANCH,BOOT_TOK_LBRACE,0};
+  if (!boot_test_statement(arena, input8, 32, shape8, 12, BOOT_TOK_EOF)) return 8;
+  // @comptime if (false) {"}";}
+  u8[27] input9 = {64,99,111,109,112,116,105,109,101,32,105,102,32,40,102,97,108,115,101,41,32,123,34,125,34,59,125};
+  u32[12] shape9 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_COMPTIME_TOP,BOOT_TOK_AT,2,BOOT_AST_LITERAL,BOOT_TOK_FALSE,0,BOOT_AST_RAW_BRANCH,BOOT_TOK_LBRACE,0};
+  if (!boot_test_statement(arena, input9, 27, shape9, 12, BOOT_TOK_EOF)) return 9;
+  // @comptime if (target.arch == ARCH_ARM64) {}
+  u8[43] input10 = {64,99,111,109,112,116,105,109,101,32,105,102,32,40,116,97,114,103,101,116,46,97,114,99,104,32,61,61,32,65,82,67,72,95,65,82,77,54,52,41,32,123,125};
+  u32[24] shape10 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_COMPTIME_TOP,BOOT_TOK_AT,2,BOOT_AST_BINARY,BOOT_TOK_EQUAL_EQUAL,2,BOOT_AST_MEMBER,BOOT_TOK_DOT,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_RAW_BRANCH,BOOT_TOK_LBRACE,0};
+  if (!boot_test_statement(arena, input10, 43, shape10, 24, BOOT_TOK_EOF)) return 10;
+  // @comptime if (true) {void f(){}} void g(){}
+  u8[43] input11 = {64,99,111,109,112,116,105,109,101,32,105,102,32,40,116,114,117,101,41,32,123,118,111,105,100,32,102,40,41,123,125,125,32,118,111,105,100,32,103,40,41,123,125};
+  u32[42] shape11 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,2,BOOT_AST_COMPTIME_TOP,BOOT_TOK_AT,2,BOOT_AST_LITERAL,BOOT_TOK_TRUE,0,BOOT_AST_DECL_BLOCK,BOOT_TOK_LBRACE,1,BOOT_AST_FUNCTION,BOOT_TOK_IDENT,4,BOOT_AST_TYPE,BOOT_TOK_VOID,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_PARAMETERS,BOOT_TOK_LPAREN,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,0,BOOT_AST_FUNCTION,BOOT_TOK_IDENT,4,BOOT_AST_TYPE,BOOT_TOK_VOID,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_PARAMETERS,BOOT_TOK_LPAREN,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,0};
+  if (!boot_test_statement(arena, input11, 43, shape11, 42, BOOT_TOK_EOF)) return 11;
+  // void f(){@comptime if (true) {return;} else {return;}}
+  u8[54] input12 = {118,111,105,100,32,102,40,41,123,64,99,111,109,112,116,105,109,101,32,105,102,32,40,116,114,117,101,41,32,123,114,101,116,117,114,110,59,125,32,101,108,115,101,32,123,114,101,116,117,114,110,59,125,125};
+  u32[36] shape12 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_FUNCTION,BOOT_TOK_IDENT,4,BOOT_AST_TYPE,BOOT_TOK_VOID,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_PARAMETERS,BOOT_TOK_LPAREN,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,1,BOOT_AST_COMPTIME_IF,BOOT_TOK_AT,3,BOOT_AST_LITERAL,BOOT_TOK_TRUE,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,1,BOOT_AST_RETURN,BOOT_TOK_RETURN,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,1,BOOT_AST_RETURN,BOOT_TOK_RETURN,0};
+  if (!boot_test_statement(arena, input12, 54, shape12, 36, BOOT_TOK_EOF)) return 12;
+  // void f(){@comptime if (FLAG) {@comptime if (false) {}}}
+  u8[55] input13 = {118,111,105,100,32,102,40,41,123,64,99,111,109,112,116,105,109,101,32,105,102,32,40,70,76,65,71,41,32,123,64,99,111,109,112,116,105,109,101,32,105,102,32,40,102,97,108,115,101,41,32,123,125,125,125};
+  u32[36] shape13 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_FUNCTION,BOOT_TOK_IDENT,4,BOOT_AST_TYPE,BOOT_TOK_VOID,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_PARAMETERS,BOOT_TOK_LPAREN,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,1,BOOT_AST_COMPTIME_IF,BOOT_TOK_AT,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,1,BOOT_AST_COMPTIME_IF,BOOT_TOK_AT,2,BOOT_AST_LITERAL,BOOT_TOK_FALSE,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,0};
+  if (!boot_test_statement(arena, input13, 55, shape13, 36, BOOT_TOK_EOF)) return 13;
+  // void f(){@comptime if (false) {} return;}
+  u8[41] input14 = {118,111,105,100,32,102,40,41,123,64,99,111,109,112,116,105,109,101,32,105,102,32,40,102,97,108,115,101,41,32,123,125,32,114,101,116,117,114,110,59,125};
+  u32[30] shape14 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_FUNCTION,BOOT_TOK_IDENT,4,BOOT_AST_TYPE,BOOT_TOK_VOID,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_PARAMETERS,BOOT_TOK_LPAREN,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,2,BOOT_AST_COMPTIME_IF,BOOT_TOK_AT,2,BOOT_AST_LITERAL,BOOT_TOK_FALSE,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,0,BOOT_AST_RETURN,BOOT_TOK_RETURN,0};
+  if (!boot_test_statement(arena, input14, 41, shape14, 30, BOOT_TOK_EOF)) return 14;
+  // void f(){@comptime if (true) {while (true) {break;}}}
+  u8[53] input15 = {118,111,105,100,32,102,40,41,123,64,99,111,109,112,116,105,109,101,32,105,102,32,40,116,114,117,101,41,32,123,119,104,105,108,101,32,40,116,114,117,101,41,32,123,98,114,101,97,107,59,125,125,125};
+  u32[39] shape15 = {BOOT_AST_PROGRAM,BOOT_TOK_EOF,1,BOOT_AST_FUNCTION,BOOT_TOK_IDENT,4,BOOT_AST_TYPE,BOOT_TOK_VOID,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_PARAMETERS,BOOT_TOK_LPAREN,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,1,BOOT_AST_COMPTIME_IF,BOOT_TOK_AT,2,BOOT_AST_LITERAL,BOOT_TOK_TRUE,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,1,BOOT_AST_WHILE,BOOT_TOK_WHILE,2,BOOT_AST_LITERAL,BOOT_TOK_TRUE,0,BOOT_AST_BLOCK,BOOT_TOK_LBRACE,1,BOOT_AST_BREAK,BOOT_TOK_BREAK,0};
+  if (!boot_test_statement(arena, input15, 53, shape15, 39, BOOT_TOK_EOF)) return 15;
+  // @comptime if true {}
+  u8[27] err30 = {114,101,116,117,114,110,59,64,99,111,109,112,116,105,109,101,32,105,102,32,116,114,117,101,32,123,125};
+  if (!boot_test_reject(arena, err30, 27, 256, BOOT_EXPR_EXPECTED)) return 30;
+  // @comptime if () {}
+  u8[25] err31 = {114,101,116,117,114,110,59,64,99,111,109,112,116,105,109,101,32,105,102,32,40,41,32,123,125};
+  if (!boot_test_reject(arena, err31, 25, 256, BOOT_EXPR_OPERAND)) return 31;
+  // @comptime if (true) return;
+  u8[34] err32 = {114,101,116,117,114,110,59,64,99,111,109,112,116,105,109,101,32,105,102,32,40,116,114,117,101,41,32,114,101,116,117,114,110,59};
+  if (!boot_test_reject(arena, err32, 34, 256, BOOT_EXPR_EXPECTED)) return 32;
+  // @comptime if (false) return;
+  u8[35] err33 = {114,101,116,117,114,110,59,64,99,111,109,112,116,105,109,101,32,105,102,32,40,102,97,108,115,101,41,32,114,101,116,117,114,110,59};
+  if (!boot_test_reject(arena, err33, 35, 256, BOOT_EXPR_EXPECTED)) return 33;
+  // @comptime if (FLAG) {
+  u8[28] err34 = {114,101,116,117,114,110,59,64,99,111,109,112,116,105,109,101,32,105,102,32,40,70,76,65,71,41,32,123};
+  if (!boot_test_reject(arena, err34, 28, 256, BOOT_EXPR_EXPECTED)) return 34;
+  // @comptime if (false) {{ }
+  u8[32] err35 = {114,101,116,117,114,110,59,64,99,111,109,112,116,105,109,101,32,105,102,32,40,102,97,108,115,101,41,32,123,123,32,125};
+  if (!boot_test_reject(arena, err35, 32, 256, BOOT_EXPR_EXPECTED)) return 35;
+  // @comptime if (true) {
+  u8[28] err36 = {114,101,116,117,114,110,59,64,99,111,109,112,116,105,109,101,32,105,102,32,40,116,114,117,101,41,32,123};
+  if (!boot_test_reject(arena, err36, 28, 256, BOOT_EXPR_EXPECTED)) return 36;
+  // @comptime if (true) {} else if (true) {}
+  u8[47] err37 = {114,101,116,117,114,110,59,64,99,111,109,112,116,105,109,101,32,105,102,32,40,116,114,117,101,41,32,123,125,32,101,108,115,101,32,105,102,32,40,116,114,117,101,41,32,123,125};
+  if (!boot_test_reject(arena, err37, 47, 256, BOOT_EXPR_EXPECTED)) return 37;
+  // @comptime if (false) {} else
+  u8[35] err38 = {114,101,116,117,114,110,59,64,99,111,109,112,116,105,109,101,32,105,102,32,40,102,97,108,115,101,41,32,123,125,32,101,108,115,101};
+  if (!boot_test_reject(arena, err38, 35, 256, BOOT_EXPR_EXPECTED)) return 38;
+  // @comptime if (true) {return;}
+  u8[36] err39 = {114,101,116,117,114,110,59,64,99,111,109,112,116,105,109,101,32,105,102,32,40,116,114,117,101,41,32,123,114,101,116,117,114,110,59,125};
+  if (!boot_test_reject(arena, err39, 36, 256, BOOT_TYPE_BASE)) return 39;
+  // void f(){@comptime if (true) return;}
+  u8[44] err40 = {114,101,116,117,114,110,59,118,111,105,100,32,102,40,41,123,64,99,111,109,112,116,105,109,101,32,105,102,32,40,116,114,117,101,41,32,114,101,116,117,114,110,59,125};
+  if (!boot_test_reject(arena, err40, 44, 256, BOOT_EXPR_EXPECTED)) return 40;
+  // void f(){@comptime if (false) {return} }
+  u8[47] err41 = {114,101,116,117,114,110,59,118,111,105,100,32,102,40,41,123,64,99,111,109,112,116,105,109,101,32,105,102,32,40,102,97,108,115,101,41,32,123,114,101,116,117,114,110,125,32,125};
+  if (!boot_test_reject(arena, err41, 47, 256, BOOT_EXPR_OPERAND)) return 41;
+  // void f(){@comptime if (true) {} else return;}
+  u8[52] err42 = {114,101,116,117,114,110,59,118,111,105,100,32,102,40,41,123,64,99,111,109,112,116,105,109,101,32,105,102,32,40,116,114,117,101,41,32,123,125,32,101,108,115,101,32,114,101,116,117,114,110,59,125};
+  if (!boot_test_reject(arena, err42, 52, 256, BOOT_EXPR_EXPECTED)) return 42;
+  // void f(){@comptime if (true) {} else if (false) {}}
+  u8[58] err43 = {114,101,116,117,114,110,59,118,111,105,100,32,102,40,41,123,64,99,111,109,112,116,105,109,101,32,105,102,32,40,116,114,117,101,41,32,123,125,32,101,108,115,101,32,105,102,32,40,102,97,108,115,101,41,32,123,125,125};
+  if (!boot_test_reject(arena, err43, 58, 256, BOOT_EXPR_EXPECTED)) return 43;
+  // void f(){@comptime if (true) {break;}}
+  u8[45] err44 = {114,101,116,117,114,110,59,118,111,105,100,32,102,40,41,123,64,99,111,109,112,116,105,109,101,32,105,102,32,40,116,114,117,101,41,32,123,98,114,101,97,107,59,125,125};
+  if (!boot_test_reject(arena, err44, 45, 256, BOOT_STMT_LOOP)) return 44;
+  // void f(){@comptime if (true) {} else {continue;}}
+  u8[56] err45 = {114,101,116,117,114,110,59,118,111,105,100,32,102,40,41,123,64,99,111,109,112,116,105,109,101,32,105,102,32,40,116,114,117,101,41,32,123,125,32,101,108,115,101,32,123,99,111,110,116,105,110,117,101,59,125,125};
+  if (!boot_test_reject(arena, err45, 56, 256, BOOT_STMT_LOOP)) return 45;
+  u8[39] exhausted = {114,101,116,117,114,110,59,64,99,111,109,112,116,105,109,101,32,105,102,32,40,116,114,117,101,41,32,123,118,111,105,100,32,102,40,41,123,125,125};
+  if (!boot_test_reject(arena, exhausted, 39, 5, BOOT_EXPR_NO_SPACE)) return 60;
+  // A selected branch chain must obey the recursive declaration limit.
+  u8[4096] deep = 0;
+  u8[20] prefix = {64,99,111,109,112,116,105,109,101,32,105,102,32,40,116,114,117,101,41,123};
+  u8[7] initial = {114,101,116,117,114,110,59};
+  usize length = 0;
+  for (usize i = 0; i < 7; i++) { deep[length] = initial[i]; length++; }
+  for (usize j = 0; j < 129; j++) {
+    for (usize i = 0; i < 20; i++) { deep[length] = prefix[i]; length++; }
+  }
+  for (usize j = 0; j < 129; j++) { deep[length] = 125; length++; }
+  if (!boot_test_reject(arena, deep, length, 1024, BOOT_EXPR_DEPTH)) return 61;
+  return 0;
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena, 32)) {
+    boot_arena_dispose(&arena);
+    return 90;
+  }
+  i64 result = boot_test_conditional(&arena);
+  if (!boot_arena_dispose(&arena)) return 91;
+  if (result != 0) return result;
+  print("bootstrap conditional passed");
+  return 0;
+}

@@ -1,0 +1,202 @@
+include "signatures.ult";
+
+const i32 BOOT_OVERLOAD_OK = 0;
+const i32 BOOT_OVERLOAD_STATE = 1;
+const i32 BOOT_OVERLOAD_SPACE = 2;
+const i32 BOOT_OVERLOAD_DUPLICATE = 3;
+const i32 BOOT_OVERLOAD_CONFLICT = 4;
+const i32 BOOT_OVERLOAD_RESTRICTED = 5;
+const i32 BOOT_OVERLOAD_NO_MATCH = 6;
+const i32 BOOT_OVERLOAD_AMBIGUOUS = 7;
+
+struct BootOverloadEntry alias BootOverloadEntry {
+  usize occurrence;
+  usize next;
+  bool eligible;
+  bool private_linkage;
+};
+struct BootOverloads alias BootOverloads {
+  BootOverloadEntry* entries;
+  usize* heads;
+  usize* canonical;
+  usize count;
+  usize symbol_count;
+  usize occurrence_count;
+};
+struct BootOverloadError alias BootOverloadError {
+  i32 status;
+  usize occurrence;
+  usize previous;
+};
+struct BootCallType alias BootCallType {
+  usize type_id;
+  u32 shape;
+};
+
+bool boot_overload_fail(BootOverloadError* error, i32 status, usize occurrence, usize previous) {
+  error->status = status;
+  error->occurrence = occurrence;
+  error->previous = previous;
+  return false;
+}
+
+bool boot_overload_value_type(BootTypes* types, usize id) {
+  BootSemanticType* t = boot_sem_type_get(types, id);
+  return t != null && t->key.kind != BOOT_SEM_POINTER && t->key.kind != BOOT_SEM_ARRAY && t->key.kind != BOOT_SEM_CALLBACK;
+}
+
+bool boot_overload_flags(BootFiles* graph, BootTypes* types, BootSignatures* signatures, BootSignature* sig, BootOverloadEntry* member) {
+  BootFile* file = graph->files + (sig->file - 1);
+  BootAstNode* fn = boot_ast_get(&file->ast, sig->node);
+  if (fn == null) return false;
+  member->eligible = !sig->external && !sig->entry_point && boot_overload_value_type(types, sig->result);
+  member->private_linkage = false;
+  usize child = fn->first_child;
+  while (child != 0) {
+    BootAstNode* n = boot_ast_get(&file->ast, child);
+    if (n->kind == BOOT_AST_MODIFIER && file->tokens.tokens[n->anchor].kind == BOOT_TOK_INTERNAL) member->private_linkage = true;
+    if (n->kind == BOOT_AST_ATTRIBUTE) {
+      BootTokenStream stream = {&file->tokens,n->anchor + 1};
+      u32 kind = boot_fn_attribute_kind(&stream, boot_stream_peek(&stream, 0));
+      if (kind == BOOT_FN_ATTR_CPU || kind == BOOT_FN_ATTR_NAKED) member->eligible = false;
+    }
+    child = n->next_sibling;
+  }
+  for (usize i = 0; i < sig->count; i++) {
+    BootSignatureParam* p = signatures->params + sig->first + i;
+    if (p->shape != BOOT_SIG_VALUE || !boot_overload_value_type(types, p->type_id)) member->eligible = false;
+  }
+  return true;
+}
+
+// One canonical entry per parameter signature. All occurrences retain a
+// mapping to that entry, even when a later definition replaces a prototype.
+internal bool boot_overload_insert(BootFiles* graph, BootDeclarations* declarations, BootTypes* types, BootSignatures* signatures, BootOverloads* table, usize occurrence, BootOverloadError* error) {
+  BootSignature* sig = boot_sig_get(signatures, occurrence);
+  if (sig == null || sig->callback_type != 0) return true;
+  usize symbol = declarations->entries[occurrence - 1].symbol;
+  if (symbol == 0 || symbol > table->symbol_count) return boot_overload_fail(error, BOOT_OVERLOAD_STATE, occurrence, 0);
+  BootOverloadEntry fresh = {occurrence,0,false,false};
+  if (!boot_overload_flags(graph, types, signatures, sig, &fresh)) return boot_overload_fail(error, BOOT_OVERLOAD_STATE, occurrence, 0);
+  usize head = table->heads[symbol - 1];
+  usize id = head;
+  while (id != 0) {
+    BootOverloadEntry* member = table->entries + (id - 1);
+    BootSignature* previous = boot_sig_get(signatures, member->occurrence);
+    if (boot_sig_same_params(signatures, sig, previous)) {
+      if (sig->external || previous->external || (sig->definition && previous->definition)) return boot_overload_fail(error, BOOT_OVERLOAD_DUPLICATE, occurrence, member->occurrence);
+      if (sig->result != previous->result || sig->nodiscard != previous->nodiscard || fresh.private_linkage != member->private_linkage) return boot_overload_fail(error, BOOT_OVERLOAD_CONFLICT, occurrence, member->occurrence);
+      if (sig->definition) {
+        member->occurrence = occurrence;
+        member->eligible = fresh.eligible;
+      }
+      table->canonical[occurrence - 1] = id;
+      return true;
+    }
+    if (!fresh.eligible || !member->eligible) return boot_overload_fail(error, BOOT_OVERLOAD_RESTRICTED, occurrence, member->occurrence);
+    id = member->next;
+  }
+  fresh.next = head;
+  table->entries[table->count] = fresh;
+  table->count++;
+  table->heads[symbol - 1] = table->count;
+  table->canonical[occurrence - 1] = table->count;
+  return true;
+}
+
+bool boot_overload_build(BootArena* arena, BootFiles* graph, BootDeclarations* declarations, BootTypes* types, BootSignatures* signatures, BootOverloads* out, BootOverloadError* error) {
+  if (error == null) return false;
+  BootOverloadError clean = {0,0,0};
+  *error = clean;
+  if (arena == null || graph == null || declarations == null || types == null || signatures == null || signatures->entries == null || out == null || out->entries != null || out->heads != null || out->canonical != null || signatures->count != declarations->count) return boot_overload_fail(error, BOOT_OVERLOAD_STATE, 0, 0);
+  usize slots = declarations->count;
+  usize symbols = declarations->table.symbol_count;
+  if (slots == 0) slots = 1;
+  if (symbols == 0) symbols = 1;
+  usize limit = ~((usize)0);
+  if (slots > limit / (usize)size(BootOverloadEntry) || slots > limit / (usize)size(usize) || symbols > limit / (usize)size(usize)) return boot_overload_fail(error, BOOT_OVERLOAD_SPACE, 0, 0);
+  usize mark = boot_arena_mark(arena);
+  BootOverloads table = {null,null,null,0,declarations->table.symbol_count,declarations->count};
+  table.entries = (BootOverloadEntry*)boot_arena_push(arena, slots * (usize)size(BootOverloadEntry), (usize)alignment(BootOverloadEntry));
+  table.heads = (usize*)boot_arena_push(arena, symbols * (usize)size(usize), (usize)alignment(usize));
+  table.canonical = (usize*)boot_arena_push(arena, slots * (usize)size(usize), (usize)alignment(usize));
+  bool ok = table.entries != null && table.heads != null && table.canonical != null;
+  if (!ok) boot_overload_fail(error, BOOT_OVERLOAD_SPACE, 0, 0);
+  if (ok) {
+    for (usize i = 0; i < symbols; i++) table.heads[i] = 0;
+    for (usize i = 0; i < slots; i++) table.canonical[i] = 0;
+    for (usize i = 0; ok && i < declarations->count; i++) ok = boot_overload_insert(graph, declarations, types, signatures, &table, i + 1, error);
+    for (usize i = 0; ok && i < table.symbol_count; i++) {
+      usize head = table.heads[i];
+      if (head == 0 || table.entries[head - 1].next == 0) continue;
+      usize id = head;
+      while (id != 0) {
+        BootOverloadEntry* member = table.entries + (id - 1);
+        if (!member->eligible || !boot_sig_get(signatures, member->occurrence)->definition) {
+          ok = boot_overload_fail(error, BOOT_OVERLOAD_RESTRICTED, member->occurrence, 0);
+          break;
+        }
+        id = member->next;
+      }
+    }
+  }
+  if (!ok) {
+    boot_arena_rewind(arena, mark);
+    return false;
+  }
+  *out = table;
+  return true;
+}
+
+usize boot_overload_canonical(BootOverloads* table, usize occurrence) {
+  if (table == null || table->canonical == null || occurrence == 0 || occurrence > table->occurrence_count) return 0;
+  usize id = table->canonical[occurrence - 1];
+  if (id == 0) return 0;
+  return table->entries[id - 1].occurrence;
+}
+
+// No allocation or mutation during candidate selection. A tie is an error,
+// regardless of declaration order. Return types never participate in ranking.
+usize boot_overload_select(BootOverloads* table, BootSignatures* signatures, BootTypes* types, usize symbol, BootCallType* args, usize count, BootOverloadError* error) {
+  if (error == null) return 0;
+  BootOverloadError clean = {0,0,0};
+  *error = clean;
+  if (table == null || table->heads == null || signatures == null || types == null || symbol == 0 || symbol > table->symbol_count || (count != 0 && args == null)) {
+    boot_overload_fail(error, BOOT_OVERLOAD_STATE, 0, 0);
+    return 0;
+  }
+  usize best = 0;
+  usize best_cost = ~((usize)0);
+  usize tie = 0;
+  usize id = table->heads[symbol - 1];
+  while (id != 0) {
+    BootOverloadEntry* member = table->entries + (id - 1);
+    BootSignature* sig = boot_sig_get(signatures, member->occurrence);
+    if (sig->count == count) {
+      bool viable = true;
+      usize cost = 0;
+      for (usize i = 0; viable && i < count; i++) {
+        BootSignatureParam* p = signatures->params + sig->first + i;
+        if (p->shape != args[i].shape) viable = false;
+        else if (p->type_id != args[i].type_id) {
+          if (p->shape != BOOT_SIG_VALUE || !boot_overload_widen(types, args[i].type_id, p->type_id)) viable = false;
+          else cost++;
+        }
+      }
+      if (viable) {
+        if (best == 0 || cost < best_cost) {
+          best = member->occurrence;
+          best_cost = cost;
+          tie = 0;
+        } else if (cost == best_cost) tie = member->occurrence;
+      }
+    }
+    id = member->next;
+  }
+  if (best == 0) boot_overload_fail(error, BOOT_OVERLOAD_NO_MATCH, 0, 0);
+  else if (tie != 0) {
+    boot_overload_fail(error, BOOT_OVERLOAD_AMBIGUOUS, best, tie);
+    return 0;
+  }
+  return best;
+}

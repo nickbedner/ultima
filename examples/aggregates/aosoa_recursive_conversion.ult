@@ -1,8 +1,8 @@
 include "../../lib/vector_aliases.hult";
 
-struct Motion alias Motion {vec3 pos; dvec2 uv; i32 code;}
-struct Transform alias Transform {Motion local; struct Motion previous; bool dirty;}
-struct Entity alias Entity {Transform transform; ivec4 ids; u32 flags;}
+struct Motion alias Motion {vec3 pos; dvec2 uv; i32 code;};
+struct Transform alias Transform {Motion local; struct Motion previous; bool dirty;};
+struct Entity alias Entity {Transform transform; ivec4 ids; u32 flags;};
 const Entity[5] SEEDS={
   {{{vec3(1,2,3),dvec2(4,5),6},{vec3(7,8,9),dvec2(10,11),12},true},ivec4(13,14,15,16),17},
   {{{vec3(2,3,4),dvec2(5,6),7},{vec3(8,9,10),dvec2(11,12),13},false},ivec4(14,15,16,17),18},

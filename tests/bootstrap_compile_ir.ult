@@ -1,0 +1,97 @@
+include "../bootstrap/compile_ir.ult";
+
+internal bool same_ir(u8* left, u8* right) {
+  if (left == null || right == null) return false;
+  usize i = 0;
+  while (left[i] != 0 && left[i] == right[i]) i++;
+  return left[i] == right[i];
+}
+
+internal i32 check_pipeline(BootArena* arena, u32 width) {
+  BootUnitLimits limits = {16,32,192,256,31,512,256,128,128,128,width,8};
+  BootCompileReport report = uninitialized;
+  u8[8] good = {103,111,111,100,46,117,108,116};
+  u8[8] body = {98,111,100,121,46,117,108,116};
+  u8[7] tls = {116,108,115,46,117,108,116};
+  u8[11] partial = {112,97,114,116,105,97,108,46,117,108,116};
+  u8[11] invalid = {105,110,118,97,108,105,100,46,117,108,116};
+  u8* first = null;
+  u8* second = null;
+  u8* diagnostic = null;
+  usize mark = arena->used;
+  if (!boot_compile_ir(arena,good,8,&limits,&report,&first,&diagnostic) || first == null || diagnostic != null || report.stage != BOOT_COMPILE_OK || arena->used != mark) { print(report.stage); print(report.detail); return 1; }
+  // Occupied output slots must not be overwritten or disposed by the driver.
+  if (boot_compile_ir(arena,good,8,&limits,&report,&first,&diagnostic) || report.stage != BOOT_COMPILE_CONFIG || first == null || arena->used != mark) return 2;
+  if (boot_compile_ir(arena,body,8,&limits,&report,&second,&diagnostic) || report.stage != BOOT_COMPILE_BODY || report.detail != BOOT_LLVM_BODY_UNSUPPORTED || report.semantic.path_length == 0 || report.semantic.line != 2 || second != null || diagnostic != null || arena->used != mark) { print(report.stage); print(report.detail); return 3; }
+  if (boot_compile_ir(arena,tls,7,&limits,&report,&second,&diagnostic) || report.stage != BOOT_COMPILE_GLOBALS || report.detail != BOOT_LLVM_FUNCTION_UNSUPPORTED || second != null || arena->used != mark) return 4;
+  if (boot_compile_ir(arena,partial,11,&limits,&report,&second,&diagnostic) || report.stage != BOOT_COMPILE_FRONTEND || report.detail != BOOT_UNIT_PARTIAL || second != null || arena->used != mark) return 5;
+  if (boot_compile_ir(arena,invalid,11,&limits,&report,&second,&diagnostic) || report.stage != BOOT_COMPILE_FRONTEND || report.detail != BOOT_UNIT_FAILED || second != null || arena->used != mark) return 6;
+  limits.occurrences = 0;
+  if (boot_compile_ir(arena,good,8,&limits,&report,&second,&diagnostic) || report.stage != BOOT_COMPILE_SPACE || second != null || arena->used != mark) return 7;
+  limits.occurrences = 256;
+  if (boot_compile_ir(arena,good,8,&limits,&report,&second,&second) || report.stage != BOOT_COMPILE_CONFIG || second != null || arena->used != mark) return 8;
+  if (!boot_compile_ir(arena,good,8,&limits,&report,&second,&diagnostic) || report.stage != BOOT_COMPILE_OK || diagnostic != null || arena->used != mark || !same_ir(first,second)) return 9;
+  boot_llvm_message_close(&first);
+  boot_llvm_message_close(&second);
+  u8[18] pointer_path = {112,111,105,110,116,101,114,95,112,108,97,99,101,115,46,117,108,116};
+  if (!boot_compile_ir(arena,pointer_path,18,&limits,&report,&first,&diagnostic) || first == null || report.stage != BOOT_COMPILE_OK || arena->used != mark || diagnostic != null) { print(report.stage); print(report.detail); return 10; }
+  boot_llvm_message_close(&first);
+  u8[20] temp_path = {116,101,109,112,111,114,97,114,121,95,114,101,99,111,114,100,46,117,108,116};
+  if (boot_compile_ir(arena,temp_path,20,&limits,&report,&first,&diagnostic) || report.stage != BOOT_COMPILE_FRONTEND || report.detail != BOOT_UNIT_FAILED || first != null || diagnostic != null || arena->used != mark) return 11;
+  u8[21] address_path = {97,100,100,114,101,115,115,95,116,101,109,112,111,114,97,114,121,46,117,108,116};
+  if (boot_compile_ir(arena,address_path,21,&limits,&report,&first,&diagnostic) || report.stage != BOOT_COMPILE_FRONTEND || report.detail != BOOT_UNIT_FAILED || first != null || diagnostic != null || arena->used != mark) return 12;
+  u8[21] nested = {100,105,97,103,110,111,115,116,105,99,95,110,101,115,116,101,100,46,117,108,116};
+  if (boot_compile_ir(arena,nested,21,&limits,&report,&first,&diagnostic) || report.stage != BOOT_COMPILE_BODY || report.detail != BOOT_LLVM_BODY_UNSUPPORTED || report.node != report.semantic.node || report.semantic.node_kind != BOOT_AST_CAST || report.semantic.line != 6 || report.semantic.token_kind != BOOT_TOK_LPAREN || report.semantic.preview_length != 1 || report.semantic.token_preview[0] != 40 || first != null || diagnostic != null || arena->used != mark) return 13;
+  if (!boot_compile_ir(arena,good,8,&limits,&report,&first,&diagnostic) || report.semantic.node_kind != 0 || report.semantic.preview_length != 0 || arena->used != mark) return 14;
+  boot_llvm_message_close(&first);
+  return 0;
+}
+
+internal i32 check_object(BootArena* arena) {
+  BootUnitLimits limits = {16,32,192,256,31,512,256,128,128,128,(u32)(size(usize) * 8),(usize)alignment(u64)};
+  BootCompileReport report = uninitialized;
+  u8[8] good = {103,111,111,100,46,117,108,116};
+  u8[8] body = {98,111,100,121,46,117,108,116};
+  BootLLVMMemoryBuffer first = null;
+  BootLLVMMemoryBuffer second = null;
+  u8* diagnostic = null;
+  usize mark = arena->used;
+  if (!boot_compile_object(arena,good,8,&limits,&report,&first,&diagnostic) || first == null || diagnostic != null || report.stage != BOOT_COMPILE_OK || arena->used != mark) { print(report.stage); print(report.detail); return 20; }
+  usize bytes = LLVMGetBufferSize(first);
+  u8* content = LLVMGetBufferStart(first);
+  if (bytes < 16 || content == null) return 21;
+  u8 first_byte = content[0];
+  if (boot_compile_object(arena,good,8,&limits,&report,&first,&diagnostic) || report.stage != BOOT_COMPILE_CONFIG || first == null || arena->used != mark) return 22;
+  if (boot_compile_object(arena,body,8,&limits,&report,&second,&diagnostic) || report.stage != BOOT_COMPILE_BODY || second != null || arena->used != mark) return 23;
+  boot_llvm_message_close(&diagnostic);
+  u32 width = limits.pointer_bits;
+  if (width == 64) limits.pointer_bits = 32;
+  else limits.pointer_bits = 64;
+  if (boot_compile_object(arena,good,8,&limits,&report,&second,&diagnostic) || report.stage != BOOT_COMPILE_TARGET || second != null || arena->used != mark) return 24;
+  boot_llvm_message_close(&diagnostic);
+  limits.pointer_bits = width;
+  if (!boot_compile_object(arena,good,8,&limits,&report,&second,&diagnostic) || second == null || diagnostic != null || report.stage != BOOT_COMPILE_OK || arena->used != mark) return 25;
+  if (LLVMGetBufferSize(first) != bytes || LLVMGetBufferStart(first)[0] != first_byte || LLVMGetBufferSize(second) < 16) return 26;
+  boot_llvm_object_close(&first);
+  boot_llvm_object_close(&first);
+  boot_llvm_object_close(&second);
+  if (first != null || second != null) return 27;
+  return 0;
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena,1024)) return 100;
+  // Existing caller storage must survive all compilation attempts.
+  u8* prefix = boot_arena_push(&arena,32,8);
+  if (prefix == null) return 101;
+  prefix[0] = 123;
+  i32 result = check_pipeline(&arena,64);
+  if (result == 0) result = check_pipeline(&arena,32);
+  if (result == 0) result = check_object(&arena);
+  if (prefix[0] != 123 || arena.used != 32) result = 102;
+  if (!boot_arena_dispose(&arena)) return 103;
+  if (result != 0) return (i64)result;
+  print("bootstrap compile ir ok");
+  return 0;
+}

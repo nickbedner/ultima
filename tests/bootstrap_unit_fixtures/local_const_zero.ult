@@ -1,0 +1,1 @@
+i32 work() { const A = 3 - 3; const B = 9 / A; return B; }

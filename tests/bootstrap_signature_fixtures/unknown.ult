@@ -1,0 +1,3 @@
+struct Node alias Node { u32 id; };
+void first(Node* n) {}
+void bad(Missing value) {}

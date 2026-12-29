@@ -1,4 +1,4 @@
-struct P alias P { i32 n; }
+struct P alias P { i32 n; };
 i64 main() {
   view soa P[] v;
   align(16) u8[128] bytes = 0;

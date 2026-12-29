@@ -29,8 +29,8 @@ def main():
     reports = []
     with tempfile.TemporaryDirectory(prefix='ultima-backend-bench-') as directory:
         work = Path(directory)
-        nested = ('struct Pair alias Pair { u32 x, y; }\n'
-                  'struct Outer alias Outer { Pair p; u32 z; }\n'
+        nested = ('struct Pair alias Pair { u32 x, y; };\n'
+                  'struct Outer alias Outer { Pair p; u32 z; };\n'
                   'global Outer[2048] data = {' + ','.join('{{%d,%d},%d}' % (i, i+1, i+2) for i in range(2048)) + '};\n'
                   'i64 main() { print(data[2047].p.y + data[0].z); return 0; }\n')
         cases = [('nested_constants', nested, ['-c', '-o', 'sample.obj']),

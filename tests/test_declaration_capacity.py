@@ -14,7 +14,7 @@ def functions(n, attrs=''):
 
 
 def structures(n):
-    return ''.join(f'struct T{i} alias A{i} {{ u32 value; }}\n' for i in range(n))
+    return ''.join(f'struct T{i} alias A{i} {{ u32 value; }};\n' for i in range(n))
 
 
 with tempfile.TemporaryDirectory(prefix='ultima-declarations-') as directory:
@@ -42,13 +42,13 @@ with tempfile.TemporaryDirectory(prefix='ultima-declarations-') as directory:
                      '-o', 'sample.exe', output='911')
     elif case == 'methods':
         text = 'struct Many alias Many { u32 v; ' + ''.join(
-            f'u32 method{i}() @expression {{ v + {i}; }}\n' for i in range(180)) + '}\n'
+            f'u32 method{i}() @expression {{ v + {i}; }}\n' for i in range(180)) + '};\n'
         compile_file(text + 'i64 main() { Many m = {3}; print(m.method179()); return 0; }',
                      '-o', 'sample.exe', output='182')
     elif case == 'types':
         # Forward value layout, independent tags/aliases, pointer cycles, and lazy LLVM target preparation.
-        text = 'struct Outer alias Outer { struct T399 tail; A0 head; }\n' + structures(400)
-        text += 'struct A399 { u64 wide; }\nstruct Node alias Node { Node* next; u32 value; }\n'
+        text = 'struct Outer alias Outer { struct T399 tail; A0 head; };\n' + structures(400)
+        text += 'struct A399 { u64 wide; };\nstruct Node alias Node { Node* next; u32 value; };\n'
         compile_file(text + 'const W = size(Outer);\ni64 main() { Outer o = {{20},{22}}; struct A399 a = {7}; print(o.tail.value + o.head.value); print(W); print(size(struct A399)); print(a.wide); return 0; }',
                      '-o', 'sample.exe', output='42\n8\n8\n7')
     elif case == 'optimization':
@@ -60,17 +60,17 @@ with tempfile.TemporaryDirectory(prefix='ultima-declarations-') as directory:
         text = '''include "many.hult";
         @comptime if (func179() == 179) { const A = size(A179); }
         @comptime if (size(A179) == A) { const B = (u32)42; }
-        struct Later alias Later { A179 value; u64 other; }
+        struct Later alias Later { A179 value; u64 other; };
         const L = size(Later);
         i64 main() { Later l = {{B},0}; print(l.value.value); print(L); return 0; }'''
         for _ in range(2):
             compile_file(text, '--header-cache', str(work / 'cache'), '-o', 'sample.exe', output='42\n16')
     elif case == 'duplicates':
         compile_file(functions(300) + 'u32 func299() { return 0; }\ni64 main() { return 0; }', '--check', error='duplicate function: func299')
-        compile_file(structures(300) + 'struct T299 { u64 v; }\ni64 main() { return 0; }', '--check', error='duplicate struct: T299')
-        compile_file(structures(300) + 'struct Extra alias A299 { u64 v; }\ni64 main() { return 0; }', '--check', error='duplicate struct alias: A299')
+        compile_file(structures(300) + 'struct T299 { u64 v; };\ni64 main() { return 0; }', '--check', error='duplicate struct: T299')
+        compile_file(structures(300) + 'struct Extra alias A299 { u64 v; };\ni64 main() { return 0; }', '--check', error='duplicate struct alias: A299')
     elif case == 'cycle':
-        compile_file(structures(300) + 'struct Left { struct Right x; }\nstruct Right { struct Left x; }\ni64 main() { return 0; }',
+        compile_file(structures(300) + 'struct Left { struct Right x; };\nstruct Right { struct Left x; };\ni64 main() { return 0; }',
                      '--check', error='recursive struct value layout')
     elif case == 'large_check':
         # Cross the old fixed table size by a wide margin without requiring a large linker run.

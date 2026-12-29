@@ -1,0 +1,294 @@
+include "function.ult";
+
+const i32 BOOT_RECORD_FIELD = 19;
+const i32 BOOT_RECORD_DUPLICATE = 20;
+const i32 BOOT_RECORD_EMPTY = 21;
+const i32 BOOT_ALIAS_FORM = 22;
+const i32 BOOT_RECORD_INDEX = 23;
+
+bool boot_record_start(BootTokenStream* stream) {
+  u32 kind = boot_stream_peek(stream, 0)->kind;
+  if (kind != BOOT_TOK_STRUCT && kind != BOOT_TOK_UNION) return false;
+  kind = boot_stream_peek(stream, 2)->kind;
+  return boot_stream_peek(stream, 1)->kind == BOOT_TOK_IDENT && (kind == BOOT_TOK_ALIAS || kind == BOOT_TOK_LBRACE);
+}
+
+bool boot_distinct_start(BootTokenStream* stream) {
+  u8[7] spelling = {116,121,112,101,100,101,102};
+  BootToken* token = boot_stream_peek(stream, 0);
+  return token->kind == BOOT_TOK_IDENT && boot_token_text_equal(stream->buffer, token, spelling, 7);
+}
+
+// Field groups share a type node; their name children are in source order.
+// Scan only fields, not the record tag or its optional alias.
+bool boot_field_duplicate(BootAst* ast, usize record, usize group, BootToken* name) {
+  usize field = boot_ast_get(ast, record)->first_child;
+  while (field != 0) {
+    BootAstNode* node = boot_ast_get(ast, field);
+    if (node->kind == BOOT_AST_FIELD_GROUP) {
+      usize child = node->first_child;
+      while (child != 0) {
+        BootAstNode* item = boot_ast_get(ast, child);
+        if (item->kind == BOOT_AST_IDENT) {
+          BootToken* prior = ast->buffer->tokens + item->anchor;
+          if (boot_token_text_equal(ast->buffer, prior, ast->buffer->source + name->start, name->length)) return true;
+        }
+        child = item->next_sibling;
+      }
+    }
+    field = node->next_sibling;
+  }
+  // Current group is still unattached.
+  usize child = boot_ast_get(ast, group)->first_child;
+  while (child != 0) {
+    BootAstNode* item = boot_ast_get(ast, child);
+    if (item->kind == BOOT_AST_IDENT) {
+      BootToken* prior = ast->buffer->tokens + item->anchor;
+      if (boot_token_text_equal(ast->buffer, prior, ast->buffer->source + name->start, name->length)) return true;
+    }
+    child = item->next_sibling;
+  }
+  return false;
+}
+
+// Reject explicit void fields and pointer-to-array fields, matching Stage 0.
+// Alias-expanded shapes remain a semantic responsibility.
+bool boot_field_type_valid(BootAst* ast, usize id) {
+  BootAstNode* node = boot_ast_get(ast, id);
+  if (node->kind == BOOT_AST_TYPE_POINTER) return boot_ast_get(ast, node->first_child)->kind != BOOT_AST_TYPE_ARRAY;
+  if (node->kind == BOOT_AST_TYPE_ARRAY) node = boot_ast_get(ast, node->first_child);
+  return node->kind == BOOT_AST_TYPE_POINTER || ast->buffer->tokens[node->anchor].kind != BOOT_TOK_VOID;
+}
+
+usize boot_field_inner(BootAst* ast, BootTokenStream* stream, BootExprError* error, usize record, bool* indexed) {
+  usize first = stream->cursor;
+  usize attr = 0;
+  if (boot_stream_peek(stream, 0)->kind == BOOT_TOK_AT) {
+    u8[5] spelling = {105,110,100,101,120};
+    boot_stream_advance(stream);
+    BootToken* token = boot_stream_peek(stream, 0);
+    if (*indexed || boot_ast_get(ast, record)->kind == BOOT_AST_UNION_DEF || token->kind != BOOT_TOK_IDENT || !boot_token_text_equal(stream->buffer, token, spelling, 5)) {
+      boot_expr_fail(stream, error, BOOT_RECORD_INDEX, 0);
+      return 0;
+    }
+    boot_stream_advance(stream);
+    attr = boot_expr_node(ast, stream, error, BOOT_AST_ATTRIBUTE, first, first);
+    if (attr == 0) return 0;
+  }
+  usize align_id = 0;
+  if (boot_align_start(stream)) {
+    if (boot_ast_get(ast, record)->kind == BOOT_AST_UNION_DEF) {
+      boot_expr_fail(stream, error, BOOT_ALIGN_TARGET, 0);
+      return 0;
+    }
+    align_id = boot_alignment_inner(ast, stream, error, true);
+    if (align_id == 0) return 0;
+  }
+  bool view_field = boot_view_start(stream);
+  usize type_id = 0;
+  if (view_field) {
+    if (boot_ast_get(ast, record)->kind == BOOT_AST_UNION_DEF) {
+      boot_expr_fail(stream, error, BOOT_RECORD_FIELD, 0);
+      return 0;
+    }
+    type_id = boot_view_type(ast, stream, error, false);
+  } else type_id = boot_type_inner(ast, stream, error, false);
+  if (type_id == 0) return 0;
+  if (!boot_field_type_valid(ast, type_id)) {
+    boot_expr_fail(stream, error, BOOT_RECORD_FIELD, 0);
+    return 0;
+  }
+  if (attr != 0) {
+    BootAstNode* type_node = boot_ast_get(ast, type_id);
+    if (type_node->kind != BOOT_AST_TYPE_ARRAY && !(type_node->kind == BOOT_AST_TYPE && ast->buffer->tokens[type_node->anchor].kind == BOOT_TOK_IDENT)) {
+      boot_expr_fail(stream, error, BOOT_RECORD_INDEX, 0);
+      return 0;
+    }
+  }
+  usize group = boot_expr_node(ast, stream, error, BOOT_AST_FIELD_GROUP, first, boot_ast_no_token());
+  if (group == 0) return 0;
+  if (attr != 0 && !boot_expr_attach(ast, stream, error, group, attr)) return 0;
+  if (align_id != 0 && !boot_expr_attach(ast, stream, error, group, align_id)) return 0;
+  if (!boot_expr_attach(ast, stream, error, group, type_id)) return 0;
+  while (true) {
+    usize anchor = stream->cursor;
+    BootToken* name = boot_stream_peek(stream, 0);
+    if (name->kind == BOOT_TOK_IDENT && boot_field_duplicate(ast, record, group, name)) {
+      boot_expr_fail(stream, error, BOOT_RECORD_DUPLICATE, 0);
+      return 0;
+    }
+    if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+    usize ident = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, anchor, anchor);
+    if (!boot_parse_child(ast, stream, error, group, ident)) return 0;
+    if (boot_ast_get(ast, group)->anchor == boot_ast_no_token()) boot_ast_get(ast, group)->anchor = anchor;
+    if (boot_stream_peek(stream, 0)->kind != BOOT_TOK_COMMA) break;
+    if (attr != 0) {
+      boot_expr_fail(stream, error, BOOT_RECORD_INDEX, 0);
+      return 0;
+    }
+    boot_stream_advance(stream);
+  }
+  if (!boot_expr_expect(stream, error, BOOT_TOK_SEMI) || !boot_ast_extend(ast, group, stream->cursor)) return 0;
+  if (attr != 0) *indexed = true;
+  return group;
+}
+
+const i32 BOOT_RECORD_MEMBER = 31;
+
+bool boot_record_method_start(BootAst* ast, BootTokenStream* stream) {
+  u32 kind = boot_stream_peek(stream, 0)->kind;
+  if (kind == BOOT_TOK_INTERNAL || kind == BOOT_TOK_EXTERN) return true;
+  if (kind == BOOT_TOK_AT) {
+    return boot_fn_attribute_kind(stream, boot_stream_peek(stream, 1)) != 0;
+  }
+  usize mark = stream->cursor;
+  usize count = ast->count;
+  BootExprError probe = {0,0,0,0,0,0};
+  usize type_id = 0;
+  if (boot_view_start(stream)) type_id = boot_view_type(ast, stream, &probe, false);
+  else type_id = boot_type_inner(ast, stream, &probe, false);
+  BootToken* name = boot_stream_peek(stream, 0);
+  u32 following = boot_stream_peek(stream, 1)->kind;
+  bool method = type_id != 0 && name->kind == BOOT_TOK_IDENT && (following == BOOT_TOK_LPAREN || (boot_operator_word(stream, name) && following != BOOT_TOK_SEMI && following != BOOT_TOK_COMMA));
+  stream->cursor = mark;
+  ast->count = count;
+  return method;
+}
+
+// Restrict member constants to the Stage 0 literal subset; type and
+// aggregate shape validation is deferred. Initializer recursion is bounded.
+bool boot_member_literal(BootAst* ast, usize id, usize depth) {
+  if (depth >= BOOT_INIT_MAX_DEPTH) return false;
+  BootAstNode* node = boot_ast_get(ast, id);
+  if (node->kind == BOOT_AST_LITERAL) return true;
+  if (node->kind == BOOT_AST_UNARY) {
+    u32 op = ast->buffer->tokens[node->anchor].kind;
+    if (op == BOOT_TOK_AT) return true;
+    BootAstNode* operand = boot_ast_get(ast, node->first_child);
+    if (operand->kind != BOOT_AST_LITERAL) return false;
+    u32 kind = ast->buffer->tokens[operand->anchor].kind;
+    return op == BOOT_TOK_MINUS && operand->kind == BOOT_AST_LITERAL && (kind == BOOT_TOK_INT || kind == BOOT_TOK_FLOAT);
+  }
+  if (node->kind == BOOT_AST_INIT_DESIGNATED) return boot_member_literal(ast, node->last_child, depth + 1);
+  if (node->kind != BOOT_AST_INIT_LIST) return false;
+  usize child = node->first_child;
+  while (child != 0) {
+    if (!boot_member_literal(ast, child, depth + 1)) return false;
+    child = boot_ast_get(ast, child)->next_sibling;
+  }
+  return true;
+}
+
+usize boot_member_constant(BootAst* ast, BootTokenStream* stream, BootExprError* error) {
+  usize first = stream->cursor;
+  boot_stream_advance(stream);
+  usize name = stream->cursor;
+  if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+  usize ident = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, name, name);
+  if (ident == 0 || !boot_expr_expect(stream, error, BOOT_TOK_EQUAL) || boot_stream_peek(stream, 0)->kind != BOOT_TOK_LBRACE) {
+    boot_expr_fail(stream, error, BOOT_RECORD_MEMBER, 0);
+    return 0;
+  }
+  usize value = boot_init_inner(ast, stream, error, 0);
+  if (value == 0) return 0;
+  if (!boot_member_literal(ast, value, 0)) {
+    boot_expr_fail(stream, error, BOOT_RECORD_MEMBER, 0);
+    return 0;
+  }
+  if (!boot_expr_expect(stream, error, BOOT_TOK_SEMI)) return 0;
+  usize member = boot_expr_node(ast, stream, error, BOOT_AST_MEMBER_CONST, first, name);
+  if (member == 0 || !boot_expr_attach(ast, stream, error, member, ident) || !boot_expr_attach(ast, stream, error, member, value)) return 0;
+  return member;
+}
+
+// Record children: tag, optional alias and ordered field/method/constant members.
+usize boot_record_inner(BootAst* ast, BootTokenStream* stream, BootExprError* error) {
+  usize first = stream->cursor;
+  u32 kind = BOOT_AST_STRUCT_DEF;
+  if (boot_stream_peek(stream, 0)->kind == BOOT_TOK_UNION) kind = BOOT_AST_UNION_DEF;
+  boot_stream_advance(stream);
+  usize name = stream->cursor;
+  if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+  usize ident = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, name, name);
+  usize record = boot_expr_node(ast, stream, error, kind, first, name);
+  if (record == 0 || ident == 0 || !boot_expr_attach(ast, stream, error, record, ident)) return 0;
+  if (boot_stream_peek(stream, 0)->kind == BOOT_TOK_ALIAS) {
+    usize anchor = stream->cursor;
+    boot_stream_advance(stream);
+    usize alias_name = stream->cursor;
+    if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+    usize alias_ident = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, alias_name, alias_name);
+    usize alias_id = boot_expr_node(ast, stream, error, BOOT_AST_RECORD_ALIAS, anchor, anchor);
+    if (alias_ident == 0 || alias_id == 0 || !boot_expr_attach(ast, stream, error, alias_id, alias_ident) || !boot_parse_child(ast, stream, error, record, alias_id)) return 0;
+  }
+  if (!boot_expr_expect(stream, error, BOOT_TOK_LBRACE)) return 0;
+  if (boot_stream_peek(stream, 0)->kind == BOOT_TOK_RBRACE) {
+    boot_expr_fail(stream, error, BOOT_RECORD_EMPTY, 0);
+    return 0;
+  }
+  bool indexed = false;
+  usize fields = 0;
+  while (boot_stream_peek(stream, 0)->kind != BOOT_TOK_RBRACE) {
+    usize member = 0;
+    bool constant = boot_stream_peek(stream, 0)->kind == BOOT_TOK_CONST;
+    bool method = !constant && boot_record_method_start(ast, stream);
+    if (constant || method) {
+      if (kind == BOOT_AST_UNION_DEF) {
+        boot_expr_fail(stream, error, BOOT_RECORD_MEMBER, 0);
+        return 0;
+      }
+      if (constant) member = boot_member_constant(ast, stream, error);
+      else member = boot_fn_inner(ast, stream, error, true);
+    } else {
+      member = boot_field_inner(ast, stream, error, record, &indexed);
+      fields++;
+    }
+    if (!boot_parse_child(ast, stream, error, record, member)) return 0;
+  }
+  if (fields == 0) {
+    boot_expr_fail(stream, error, BOOT_RECORD_EMPTY, 0);
+    return 0;
+  }
+  boot_stream_advance(stream);
+  if (!boot_expr_expect(stream, error, BOOT_TOK_SEMI)) return 0;
+  if (!boot_ast_extend(ast, record, stream->cursor)) return 0;
+  return record;
+}
+
+// Preserve unresolved named bases: a later semantic pass will check whether
+// they denote a valid integer representation for typedef.
+bool boot_distinct_type_valid(BootAst* ast, usize id) {
+  BootAstNode* node = boot_ast_get(ast, id);
+  if (node->kind != BOOT_AST_TYPE) return false;
+  u32 kind = ast->buffer->tokens[node->anchor].kind;
+  return (kind >= BOOT_TOK_I32 && kind <= BOOT_TOK_U64) || kind == BOOT_TOK_USIZE || kind == BOOT_TOK_ISIZE || kind == BOOT_TOK_IDENT;
+}
+
+usize boot_alias_inner(BootAst* ast, BootTokenStream* stream, BootExprError* error) {
+  usize first = stream->cursor;
+  bool distinct = boot_distinct_start(stream);
+  boot_stream_advance(stream);
+  usize type_id = boot_type_inner(ast, stream, error, false);
+  if (type_id == 0) return 0;
+  BootAstNode* node = boot_ast_get(ast, type_id);
+  if (distinct && !boot_distinct_type_valid(ast, type_id)) {
+    boot_expr_fail(stream, error, BOOT_ALIAS_FORM, 0);
+    return 0;
+  }
+  if (node->kind == BOOT_AST_TYPE_ARRAY) {
+    BootAstNode* base = boot_ast_get(ast, node->first_child);
+    if (base->kind == BOOT_AST_TYPE && ast->buffer->tokens[base->anchor].kind == BOOT_TOK_VOID) {
+      boot_expr_fail(stream, error, BOOT_ALIAS_FORM, 0);
+      return 0;
+    }
+  }
+  usize name = stream->cursor;
+  if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+  usize ident = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, name, name);
+  if (ident == 0 || !boot_expr_expect(stream, error, BOOT_TOK_SEMI)) return 0;
+  u32 kind = BOOT_AST_ALIAS_DEF;
+  if (distinct) kind = BOOT_AST_DISTINCT_DEF;
+  usize alias_id = boot_expr_node(ast, stream, error, kind, first, name);
+  if (alias_id == 0 || !boot_expr_attach(ast, stream, error, alias_id, type_id) || !boot_expr_attach(ast, stream, error, alias_id, ident)) return 0;
+  return alias_id;
+}

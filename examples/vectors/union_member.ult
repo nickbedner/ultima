@@ -1,7 +1,7 @@
 union overlay alias overlay {
   u64 first;
   simd u32[4] lanes;
-}
+};
 i64 main() {
   overlay data = {0};
   simd u32[4] v = {1, 2, 3, 4};

@@ -1,6 +1,6 @@
 include "../lib/vector_aliases.hult";
 
-struct Particle alias Particle {vec3 position; i32 life;}
+struct Particle alias Particle {vec3 position; i32 life;};
 global i32 calls=0;
 usize extent(){calls+=1;return 7;}
 i64 main(){

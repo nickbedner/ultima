@@ -1,0 +1,1 @@
+struct N alias N { view N[] children; };

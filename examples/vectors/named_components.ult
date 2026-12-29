@@ -3,7 +3,7 @@ include "../../lib/vector_aliases.hult";
 struct Particle alias Particle {
   vec3 position;
   void step() { position.x += 1.0; }
-}
+};
 global i32 calls = 0;
 i32 index_once() @noinline { calls += 1; return 1; }
 f32 amount_once() @noinline { calls += 10; return 2.0; }

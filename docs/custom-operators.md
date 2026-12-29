@@ -13,7 +13,7 @@ struct Pair alias Pair {
     Pair result = {x * rhs, y * rhs};
     return result;
   }
-}
+};
 ```
 
 Operators `+`, `-`, `*` and `/` dispatch on the nominal type of the left
@@ -41,7 +41,7 @@ struct Key alias Key {
   u64 value;
   bool operator ==(Key rhs) @expression { value == rhs.value; }
   bool operator <(Key rhs) @expression { value < rhs.value; }
-}
+};
 ```
 
 All six comparison operators (`==`, `!=`, `<`, `<=`, `>` and `>=`) are
@@ -64,7 +64,7 @@ struct Matrix2 alias Matrix2 {
     Matrix2 result = {{columns[0]*rhs, columns[1]*rhs}};
     return result;
   }
-}
+};
 ```
 
 A set is resolved using ordinary function overload rules: exact parameter
@@ -84,7 +84,7 @@ struct Pair alias Pair {
   bool operator !() @expression { x == 0 && y == 0; }
   Pair operator ~() { Pair result = {~x, ~y}; return result; }
   Pair operator -(Pair rhs) { Pair result = {x-rhs.x, y-rhs.y}; return result; }
-}
+};
 ```
 
 Negation `-`, logical not `!` and bitwise complement `~` can be defined
@@ -103,7 +103,7 @@ alias simd f32[2] V2;
 struct Matrix2 alias Matrix2 {
   V2[2] columns;
   V2 operator [](usize index) { return columns[index]; }
-}
+};
 ```
 
 `matrix[i]` selects a value overload with one integer index parameter. The
@@ -124,7 +124,7 @@ layout indexing retain their existing meanings.
 struct WritableMatrix alias WritableMatrix {
   V2[2] columns;
   V2* operator [](usize index) { return &columns[index]; }
-}
+};
 ```
 
 A single-level non-void pointer return changes indexing into an addressable
@@ -161,7 +161,7 @@ struct Scale alias Scale {
   Scale operator *(f32 rhs) @symmetric {
     Scale result = {value * rhs}; return result;
   }
-}
+};
 ```
 
 `scale * 2.0` and `2.0 * scale` select the same implementation. Only
@@ -183,7 +183,7 @@ not provided.
 alias simd f32[4] Column;
 struct Matrix alias Matrix {
   @index Column[4] columns;
-}
+};
 ```
 
 `matrix[i]` is lowered to `matrix.columns[i]` before ordinary array checking.
@@ -205,7 +205,7 @@ struct Table alias Table {
   i32[4] items;
   i32 operator [](usize i) { return items[i]; }
   void operator []=(usize i, i32 value) { items[i] = value; }
-}
+};
 ```
 
 `table[i] = value` calls the setter with the address of the receiver, the

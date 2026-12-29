@@ -2,7 +2,7 @@ include "../lib/vector_math.hult";
 include "../lib/vector_geometry.hult";
 
 // Matrix declarations must not be imported by vector_math.hult
-struct Matrix4 alias Matrix4 { i32 value; }
+struct Matrix4 alias Matrix4 { i32 value; };
 
 bool verify() {
   Matrix4 unrelated = {7};

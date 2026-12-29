@@ -1,0 +1,3 @@
+struct P alias P { i32 x; };
+struct Q alias Q { P p; };
+struct H alias H { view soa Q[] value; };

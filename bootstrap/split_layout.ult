@@ -1,0 +1,199 @@
+include "physical_layout.ult";
+
+// Backing storage, not the non-owning descriptor. Each entry has an offset
+// relative to its parent group (zero parent means the root block).
+// Lane zero denotes an unsplit field; component lanes are numbered from one.
+struct BootSplitColumn alias BootSplitColumn {
+  usize parent;
+  usize field;
+  usize lane;
+  usize type_id;
+  usize offset_bytes;
+  usize bytes;
+  usize align_bytes;
+  usize element_stride;
+};
+
+struct BootSplitLayout alias BootSplitLayout {
+  BootSplitColumn* columns;
+  usize column_count;
+  usize record;
+  u32 kind;
+  usize extent;
+  usize width;
+  usize block_count;
+  usize block_stride;
+  usize align_bytes;
+  usize bytes;
+  usize tail_unused;
+};
+
+struct BootSplitWalk alias BootSplitWalk {
+  BootFiles* graph;
+  BootTypes* types;
+  BootPhysicalLayouts* physical;
+  BootSplitLayout* result;
+  usize capacity;
+  usize limit;
+  usize lanes;
+  i32 status;
+};
+
+usize boot_split_add(BootSplitWalk* walk, usize parent, usize field, usize lane, usize type_id) {
+  if (walk->result->column_count >= walk->capacity) {
+    walk->status = BOOT_PHYS_SPACE;
+    return 0;
+  }
+  BootSplitColumn column = {parent,field,lane,type_id,0,0,0,0};
+  usize slot = walk->result->column_count;
+  walk->result->columns[slot] = column;
+  walk->result->column_count++;
+  return slot + 1;
+}
+
+bool boot_split_place(BootSplitWalk* walk, BootSplitColumn* column, usize bytes, usize align_bytes, usize* cursor, usize* max_align) {
+  usize offset_bytes = 0;
+  if (!boot_phys_round(*cursor, align_bytes, walk->limit, &offset_bytes) || bytes > walk->limit - offset_bytes) {
+    walk->status = BOOT_PHYS_OVERFLOW;
+    return false;
+  }
+  column->offset_bytes = offset_bytes;
+  column->bytes = bytes;
+  column->align_bytes = align_bytes;
+  *cursor = offset_bytes + bytes;
+  if (align_bytes > *max_align) *max_align = align_bytes;
+  return true;
+}
+
+bool boot_split_leaf(BootSplitWalk* walk, BootSplitColumn* column, usize* cursor, usize* max_align) {
+  BootPhysicalType* layout = boot_phys_get(walk->physical, column->type_id);
+  if (layout == null || layout->bytes == 0 || layout->align_bytes == 0) {
+    walk->status = BOOT_PHYS_TYPE;
+    return false;
+  }
+  if (walk->lanes > walk->limit / layout->bytes) {
+    walk->status = BOOT_PHYS_OVERFLOW;
+    return false;
+  }
+  column->element_stride = layout->bytes;
+  return boot_split_place(walk, column, walk->lanes * layout->bytes, layout->align_bytes, cursor, max_align);
+}
+
+bool boot_split_record(BootSplitWalk* walk, usize record, usize parent, usize depth, usize* bytes, usize* align_bytes) {
+  if (depth >= 64) { walk->status = BOOT_PHYS_DEPTH; return false; }
+  BootSemanticType* entry = boot_sem_type_get(walk->types, record);
+  BootPhysicalType* physical = boot_phys_get(walk->physical, record);
+  if (entry == null || entry->key.kind != BOOT_SEM_STRUCT || physical == null || physical->field_count == 0) return false;
+  if (entry->key.file == 0 || entry->key.file > walk->graph->file_count) return false;
+  BootFile* file = walk->graph->files + (entry->key.file - 1);
+  BootAstNode* def = boot_ast_get(&file->ast, entry->key.node);
+  if (def == null) return false;
+  BootAstNode* prefix = boot_ast_get(&file->ast, def->parent);
+  if (prefix != null && prefix->kind == BOOT_AST_DECL_PREFIX) return false;
+  usize cursor = 0;
+  usize max_align = 1;
+  usize field_id = physical->first_field;
+  while (field_id != 0) {
+    BootPhysicalField* field = walk->physical->fields + (field_id - 1);
+    BootAstNode* name = boot_ast_get(&file->ast, field->node);
+    if (name == null) return false;
+    BootAstNode* group = boot_ast_get(&file->ast, name->parent);
+    if (group == null || group->kind != BOOT_AST_FIELD_GROUP) return false;
+    BootAstNode* item = boot_ast_get(&file->ast, group->first_child);
+    if (item->kind == BOOT_AST_ATTRIBUTE) item = boot_ast_get(&file->ast, item->next_sibling);
+    if (item->kind == BOOT_AST_ALIGNMENT) return false;
+    BootSemanticType* type = boot_sem_type_get(walk->types, field->type_id);
+    if (type == null) return false;
+    bool components = walk->result->kind == BOOT_SEM_VIEW_COMPONENTS;
+    bool nested = components && type->key.kind == BOOT_SEM_STRUCT;
+    if (!nested && !boot_sem_view_leaf(walk->types, field->type_id)) return false;
+    usize id = boot_split_add(walk, parent, field_id, 0, field->type_id);
+    if (id == 0) return false;
+    BootSplitColumn* column = walk->result->columns + (id - 1);
+    if (nested) {
+      usize group_bytes = 0;
+      usize group_align = 0;
+      if (!boot_split_record(walk, field->type_id, id, depth + 1, &group_bytes, &group_align)) return false;
+      if (!boot_split_place(walk, column, group_bytes, group_align, &cursor, &max_align)) return false;
+    } else if (components && type->key.kind == BOOT_SEM_SIMD) {
+      if (type->key.extent < 2 || type->key.extent > 4) return false;
+      usize group_bytes = 0;
+      usize group_align = 1;
+      for (usize lane = 1; lane <= type->key.extent; lane++) {
+        usize child = boot_split_add(walk, id, field_id, lane, type->key.element);
+        if (child == 0) return false;
+        if (!boot_split_leaf(walk, walk->result->columns + (child - 1), &group_bytes, &group_align)) return false;
+      }
+      if (!boot_phys_round(group_bytes, group_align, walk->limit, &group_bytes)) { walk->status = BOOT_PHYS_OVERFLOW; return false; }
+      if (!boot_split_place(walk, column, group_bytes, group_align, &cursor, &max_align)) return false;
+    } else if (!boot_split_leaf(walk, column, &cursor, &max_align)) return false;
+    field_id = field->next;
+  }
+  if (!boot_phys_round(cursor, max_align, walk->limit, bytes)) { walk->status = BOOT_PHYS_OVERFLOW; return false; }
+  *align_bytes = max_align;
+  return true;
+}
+
+// The same calculator serves fixed storage and runtime view extents. The
+// caller must supply a completed physical layout from the same type table.
+// Limit backing storage to target PTRDIFF_MAX, as Stage 0 does for views.
+// On failure the arena and output are unchanged; no type keys are interned.
+bool boot_split_build(BootArena* arena, BootFiles* graph, BootTypes* types, BootPhysicalLayouts* physical, usize record, u32 kind, usize extent, usize width, usize capacity, BootSplitLayout* out, i32* error) {
+  if (error == null) return false;
+  *error = BOOT_PHYS_STATE;
+  if (arena == null || graph == null || types == null || physical == null || out == null || out->columns != null || physical->entries == null || physical->fields == null || physical->type_count != types->count || (types->pointer_bits != 32 && types->pointer_bits != 64)) return false;
+  *error = BOOT_PHYS_TYPE;
+  if (kind == BOOT_SEM_VIEW || !boot_sem_valid_view(types, kind, record, width)) return false;
+  usize limit = (~((usize)0)) >> 1;
+  if (types->pointer_bits == 32 && limit > 2147483647) limit = 2147483647;
+  if (extent > limit) { *error = BOOT_PHYS_OVERFLOW; return false; }
+  *error = BOOT_PHYS_SPACE;
+  if (capacity == 0 || capacity > (~((usize)0)) / (usize)size(BootSplitColumn)) return false;
+  usize mark = boot_arena_mark(arena);
+  BootSplitColumn* columns = (BootSplitColumn*)boot_arena_push(arena, capacity * (usize)size(BootSplitColumn), (usize)alignment(BootSplitColumn));
+  if (columns == null) return false;
+  usize lanes = extent;
+  usize blocks = 1;
+  usize unused = 0;
+  if (width != 0) {
+    lanes = width;
+    blocks = extent / width;
+    if (extent % width != 0) { blocks++; unused = width - extent % width; }
+  }
+  BootSplitLayout result = {columns,0,record,kind,extent,width,blocks,0,0,0,unused};
+  BootSplitWalk walk = {graph,types,physical,&result,capacity,limit,lanes,BOOT_PHYS_TYPE};
+  if (!boot_split_record(&walk, record, 0, 0, &result.block_stride, &result.align_bytes)) {
+    *error = walk.status;
+    boot_arena_rewind(arena, mark);
+    return false;
+  }
+  if (result.block_stride != 0 && blocks > limit / result.block_stride) {
+    *error = BOOT_PHYS_OVERFLOW;
+    boot_arena_rewind(arena, mark);
+    return false;
+  }
+  result.bytes = blocks * result.block_stride;
+  *out = result;
+  *error = BOOT_PHYS_OK;
+  return true;
+}
+
+// Return a byte offset for a leaf and logical element index. Group nodes
+// have no element stride; padded lanes are deliberately not addressable.
+bool boot_split_offset(BootSplitLayout* layout, usize column_id, usize index, usize* out) {
+  if (layout == null || layout->columns == null || out == null || column_id == 0 || column_id > layout->column_count || index >= layout->extent) return false;
+  BootSplitColumn* leaf = layout->columns + (column_id - 1);
+  if (leaf->element_stride == 0) return false;
+  usize block = 0;
+  usize lane = index;
+  if (layout->width != 0) { block = index / layout->width; lane = index % layout->width; }
+  usize offset_bytes = block * layout->block_stride + lane * leaf->element_stride;
+  while (column_id != 0) {
+    BootSplitColumn* column = layout->columns + (column_id - 1);
+    offset_bytes += column->offset_bytes;
+    column_id = column->parent;
+  }
+  if (offset_bytes >= layout->bytes || leaf->element_stride > layout->bytes - offset_bytes) return false;
+  *out = offset_bytes;
+  return true;
+}

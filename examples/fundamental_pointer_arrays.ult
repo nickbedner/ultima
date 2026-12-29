@@ -1,5 +1,5 @@
-struct Node alias Node { i32 value; Node*[2] links; }
-struct Table alias Table { i32*[3] slots; }
+struct Node alias Node { i32 value; Node*[2] links; };
+struct Table alias Table { i32*[3] slots; };
 global i32 persistent = 9;
 global i32*[2] global_slots = {&persistent, null};
 global Table global_table = {{&persistent, null, null}};

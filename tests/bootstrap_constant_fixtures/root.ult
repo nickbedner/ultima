@@ -1,0 +1,94 @@
+alias u32 Word;
+alias u16[3] Triple;
+typedef u32 EntityID;
+enum Mode : u8 { A, B, }
+struct Pair alias Pair { u8 tag; u32 value; };
+union Storage alias Storage { u32 word; u64 wide; };
+alias simd f32[3] Vector;
+alias mask[4] Mask;
+i64 case_0() { return 2 + 3 * 4; }
+i64 case_1() { return (2 + 3) * 4; }
+i64 case_2() { return 10 - 13; }
+i64 case_3() { return -7 / 3; }
+i64 case_4() { return -7 % 3; }
+i64 case_5() { return 7 / -3; }
+i64 case_6() { return 7 % -3; }
+i64 case_7() { return 2147483647 + 1; }
+i64 case_8() { return 18446744073709551615 + (u64)1; }
+i64 case_9() { return (u8)255 + (u8)1; }
+i64 case_10() { return (i8)127 + (i8)1; }
+i64 case_11() { return (i8)-128 / (i8)-1; }
+i64 case_12() { return -(i32)-2147483648; }
+i64 case_13() { return -9223372036854775808; }
+i64 case_14() { return 9223372036854775807 * 2; }
+i64 case_15() { return ~(u8)0; }
+i64 case_16() { return ~0; }
+i64 case_17() { return 5 & 3; }
+i64 case_18() { return 5 | 2; }
+i64 case_19() { return 5 ^ 3; }
+i64 case_20() { return 1 << 31; }
+i64 case_21() { return (-8) >> 2; }
+i64 case_22() { return (u8)128 >> 7; }
+i64 case_23() { return 1 << (16 + 16); }
+i64 case_24() { return 1 << -1; }
+i64 case_25() { return 1 / (2 - 2); }
+i64 case_26() { return 1 % 0; }
+i64 case_27() { return -2 < 1; }
+i64 case_28() { return -2 >= 1; }
+i64 case_29() { return 1 > -1; }
+i64 case_30() { return 1 <= 1; }
+i64 case_31() { return 1 != 1; }
+i64 case_32() { return true == false; }
+i64 case_33() { return !false; }
+i64 case_34() { return false || true && true; }
+i64 case_35() { return false && (1 / (2 - 2) == 0); }
+i64 case_36() { return true || (1 / (2 - 2) == 0); }
+i64 case_37() { return false && 1; }
+i64 case_38() { return true && (1 / (2 - 2) == 0); }
+i64 case_39() { return (u8)300; }
+i64 case_40() { return (i64)(i8)-1; }
+i64 case_41() { return bitcast(u32, (i32)-1); }
+i64 case_42() { return bitcast(u8, (i32)1); }
+i64 case_43() { return size(i32); }
+i64 case_44() { return size(Word); }
+i64 case_45() { return size(Triple); }
+i64 case_46() { return size(Pair); }
+i64 case_47() { return alignment(Pair); }
+i64 case_48() { return offset(Pair, value); }
+i64 case_49() { return offset(Storage, wide); }
+i64 case_50() { return size(Vector); }
+i64 case_51() { return alignment(Vector); }
+i64 case_52() { return same_type(Word, u32); }
+i64 case_53() { return same_type(EntityID, u32); }
+i64 case_54() { return same_type(i32*, u32*); }
+i64 case_55() { return is_integer(u32); }
+i64 case_56() { return is_integer(EntityID); }
+i64 case_57() { return is_float(f64); }
+i64 case_58() { return is_bool(bool); }
+i64 case_59() { return is_simd(Vector); }
+i64 case_60() { return is_mask(Mask); }
+i64 case_61() { return is_pointer(i32*); }
+i64 case_62() { return is_array(Triple); }
+i64 case_63() { return is_struct(Pair); }
+i64 case_64() { return is_union(Storage); }
+i64 case_65() { return is_enum(Mode); }
+i64 case_66() { return is_distinct(EntityID); }
+i64 case_67() { return lane_count(Vector); }
+i64 case_68() { return lane_count(Mask); }
+i64 case_69() { return field_count(Pair); }
+i64 case_70() { return field_count(Storage); }
+i64 case_71() { return lane_count(u32); }
+i64 case_72() { return field_count(u32); }
+i64 case_73() { return offset(Pair, missing); }
+i64 case_74() { return size(void); }
+i64 case_75() { return size(i32*); }
+i64 case_76() { return is_pointer(i32**) && false; }
+i64 case_77() { return same_type(i32***, Missing); }
+i64 case_78() { return 1.5 + 2.0; }
+i64 case_79() { return some_function(); }
+i64 case_80() { return 18446744073709551616; }
+i64 case_81() { return size(u16[7]); }
+i64 case_82() { return size(simd f32[8]); }
+i64 case_83() { return alignment(mask[3]); }
+i64 case_84() { return size(Pair) + alignment(Pair); }
+i64 case_85() { return size(usize); }

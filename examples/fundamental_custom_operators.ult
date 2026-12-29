@@ -4,14 +4,14 @@ struct Pair alias Pair {
   Pair operator -(Pair rhs) { Pair r={x-rhs.x,y-rhs.y}; return r; }
   Pair operator *(i32 rhs) { Pair r={x*rhs,y*rhs}; x=99; return r; }
   i32 operator /(i32 rhs) { return (x+y)/rhs; }
-}
+};
 alias simd f32[2] V2;
 struct Matrix alias Matrix {
   V2[2] columns;
   V2 operator *(V2 rhs) @expression { columns[0]*rhs.x + columns[1]*rhs.y; }
-}
+};
 alias Pair PairAlias;
-struct Wrapper alias Wrapper { Pair value; }
+struct Wrapper alias Wrapper { Pair value; };
 i32 measure(Pair p) { return p.x+p.y; }
 i32 measure(i32 p) { return p; }
 Pair make(i32 n) { Pair p={n,n+1}; return p; }

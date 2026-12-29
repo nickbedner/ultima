@@ -1,0 +1,73 @@
+include "../bootstrap/semantic_types.ult";
+
+i64 boot_test_sem_types(BootArena* arena) {
+  usize mark = boot_arena_mark(arena);
+  BootTypes types = {null,null,0,0,0,0};
+  if (!boot_sem_types_init(&types, arena, 24, 1, 64)) return 1;
+  if (types.count != 14 || types.pointer_bits != 64) return 2;
+  usize allocated = arena->used;
+  for (u32 token = BOOT_TOK_I32; token <= BOOT_TOK_STR; token++) {
+    usize id = boot_sem_primitive(&types, token);
+    BootSemanticType* entry = boot_sem_type_get(&types, id);
+    if (id != (usize)(token - BOOT_TOK_I32 + 1) || entry == null || entry->key.kind != BOOT_SEM_SCALAR || entry->key.scalar != token) return 3;
+  }
+  usize integer = boot_sem_primitive(&types, BOOT_TOK_I32);
+  usize unsigned_id = boot_sem_primitive(&types, BOOT_TOK_U32);
+  usize nothing = boot_sem_primitive(&types, BOOT_TOK_VOID);
+  if (boot_sem_primitive(&types, BOOT_TOK_USIZE) != boot_sem_primitive(&types, BOOT_TOK_U64) || boot_sem_primitive(&types, BOOT_TOK_ISIZE) != boot_sem_primitive(&types, BOOT_TOK_I64)) return 4;
+  if (!boot_sem_signed(&types, integer) || boot_sem_signed(&types, unsigned_id) || boot_sem_integer_bits(&types, integer) != 32 || boot_sem_integer_bits(&types, unsigned_id) != 32) return 5;
+  if (boot_sem_integer_bits(&types, boot_sem_primitive(&types, BOOT_TOK_I8)) != 8 || boot_sem_integer_bits(&types, boot_sem_primitive(&types, BOOT_TOK_U16)) != 16 || boot_sem_integer_bits(&types, boot_sem_primitive(&types, BOOT_TOK_U64)) != 64) return 6;
+  if (boot_sem_integer_bits(&types, boot_sem_primitive(&types, BOOT_TOK_CHAR)) != 0 || boot_sem_integer_bits(&types, boot_sem_primitive(&types, BOOT_TOK_BOOL)) != 0 || boot_sem_signed(&types, nothing)) return 7;
+  if (boot_sem_primitive(&types, BOOT_TOK_IDENT) != 0 || boot_sem_primitive(&types, BOOT_TOK_TRUE) != 0 || boot_sem_type_get(&types, 0) != null || boot_sem_type_get(&types, 15) != null) return 8;
+  // All keys collide in a single bucket. Repeated keys must remain identical.
+  usize ptr = boot_sem_pointer(&types, integer);
+  usize array = boot_sem_array(&types, integer, 8);
+  usize ptr_array = boot_sem_pointer(&types, array);
+  usize array_ptr = boot_sem_array(&types, ptr, 8);
+  usize nested = boot_sem_array(&types, array, 2);
+  if (ptr != 15 || array != 16 || ptr_array != 17 || array_ptr != 18 || nested != 19) return 9;
+  if (boot_sem_pointer(&types, integer) != ptr || boot_sem_array(&types, integer, 8) != array || boot_sem_pointer(&types, array) != ptr_array || boot_sem_array(&types, ptr, 8) != array_ptr || boot_sem_array(&types, array, 2) != nested) return 10;
+  if (boot_sem_type_get(&types, ptr_array)->key.element != array || boot_sem_type_get(&types, array_ptr)->key.element != ptr || boot_sem_type_get(&types, nested)->key.extent != 2) return 11;
+  if (boot_sem_pointer(&types, 0) != 0 || boot_sem_pointer(&types, 99) != 0 || boot_sem_array(&types, nothing, 1) != 0 || boot_sem_array(&types, integer, 0) != 0 || types.count != 19) return 12;
+  usize opaque = boot_sem_pointer(&types, nothing);
+  usize record = boot_sem_nominal(&types, BOOT_SEM_STRUCT, 1, 2);
+  usize other = boot_sem_nominal(&types, BOOT_SEM_STRUCT, 2, 2);
+  usize distinct = boot_sem_nominal(&types, BOOT_SEM_DISTINCT, 1, 3);
+  usize ref = boot_sem_pointer(&types, record);
+  if (opaque != 20 || record != 21 || other != 22 || distinct != 23 || ref != 24) return 13;
+  if (boot_sem_nominal(&types, BOOT_SEM_STRUCT, 1, 2) != record || boot_sem_pointer(&types, record) != ref || boot_sem_type_get(&types, record)->key.file != 1 || boot_sem_type_get(&types, other)->key.file != 2) return 14;
+  if (boot_sem_nominal(&types, BOOT_SEM_ENUM, 0, 1) != 0 || boot_sem_nominal(&types, BOOT_SEM_POINTER, 1, 2) != 0 || boot_sem_nominal(&types, BOOT_SEM_STRUCT, 1, 0) != 0) return 15;
+  if (boot_sem_array(&types, integer, 9) != 0 || boot_sem_pointer(&types, other) != 0 || types.count != 24 || arena->used != allocated) return 16;
+  if (boot_sem_types_init(&types, arena, 30, 8, 64) || arena->used != allocated) return 17;
+  if (!boot_arena_rewind(arena, mark)) return 18;
+  return 0;
+}
+
+i64 boot_test_sem_target(BootArena* arena) {
+  usize mark = boot_arena_mark(arena);
+  BootTypes types = {null,null,0,0,0,0};
+  if (boot_sem_types_init(&types, arena, 13, 4, 32) || boot_sem_types_init(&types, arena, 14, 0, 32) || boot_sem_types_init(&types, arena, 14, 4, 16) || boot_sem_types_init(&types, arena, ~((usize)0), 4, 64) || arena->used != mark) return 20;
+  if (!boot_sem_types_init(&types, arena, 14, 17, 32)) return 21;
+  if (boot_sem_primitive(&types, BOOT_TOK_USIZE) != boot_sem_primitive(&types, BOOT_TOK_U32) || boot_sem_primitive(&types, BOOT_TOK_ISIZE) != boot_sem_primitive(&types, BOOT_TOK_I32)) return 22;
+  if (boot_sem_pointer(&types, boot_sem_primitive(&types, BOOT_TOK_VOID)) != 0 || types.count != 14) return 23;
+  if (!boot_arena_rewind(arena, mark)) return 24;
+  BootTypes failed = {null,null,0,0,0,0};
+  usize remaining = arena->capacity - arena->used;
+  usize entry_bytes = 14 * (usize)size(BootSemanticType);
+  if (remaining <= entry_bytes || boot_arena_push(arena, remaining - entry_bytes, 1) == null) return 25;
+  usize near_end = arena->used;
+  if (boot_sem_types_init(&failed, arena, 14, 1, 64) || arena->used != near_end || failed.entries != null || failed.buckets != null || failed.count != 0) return 26;
+  if (!boot_arena_rewind(arena, mark)) return 27;
+  return 0;
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena, 16)) return 100;
+  i64 result = boot_test_sem_types(&arena);
+  if (result == 0) result = boot_test_sem_target(&arena);
+  if (!boot_arena_dispose(&arena)) return 101;
+  if (result != 0) return result;
+  print("bootstrap semantic types ok");
+  return 0;
+}

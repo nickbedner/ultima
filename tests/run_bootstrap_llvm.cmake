@@ -1,0 +1,17 @@
+# The bootstrap is a separate executable. Give it the same LLVM shared library
+# as Stage 0; on Windows link the import library, not the DLL itself.
+foreach(required_var IN ITEMS LLVM_RUNTIME WORK_DIR)
+  if(NOT DEFINED ${required_var})
+    message(FATAL_ERROR "Missing ${required_var}")
+  endif()
+endforeach()
+file(MAKE_DIRECTORY "${WORK_DIR}")
+get_filename_component(llvm_runtime_dir "${LLVM_RUNTIME}" DIRECTORY)
+if(CMAKE_HOST_WIN32)
+  file(COPY "${LLVM_RUNTIME}" DESTINATION "${WORK_DIR}")
+elseif(CMAKE_HOST_APPLE)
+  set(ENV{DYLD_LIBRARY_PATH} "${llvm_runtime_dir}:$ENV{DYLD_LIBRARY_PATH}")
+else()
+  set(ENV{LD_LIBRARY_PATH} "${llvm_runtime_dir}:$ENV{LD_LIBRARY_PATH}")
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/run_ultima_test.cmake")

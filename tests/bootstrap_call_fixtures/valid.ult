@@ -1,0 +1,45 @@
+include "types.hult";
+i32 choose(i32 value) { return value; }
+i64 choose(i64 value) { return value; }
+i64 only(i64 value) { return value; }
+u8 narrow(u8 value) { return value; }
+i16 small(i16 value) { return value; }
+i8 small(i8 value) { return value; }
+f32 decimal(f32 value) { return value; }
+f64 decimal(f64 value) { return value; }
+i32 one(i32 value) @nodiscard { return value; }
+i32 ordinary(i32 value) { return value; }
+i32 invoke(Op fn, i32 value) { return fn(value); }
+i32 check_invoke(Checked fn, i32 value) { return fn(value); }
+i32 raw(i32* value) { return 0; }
+i32 bounded(i32[4] data) { return data[0]; }
+i32 unsized(i32[] data) { return data[0]; }
+void empty() {}
+i32 work(i32 n, i64 wide, u64 big, i8 tiny, Op cb, Checked checked, Wide other, Holder holder, i32* pointer, i32[8] arr, i32[2] short_arr, i32[] unknown) {
+  i32 v0 = choose(n);
+  i64 v1 = choose(wide);
+  i32 v2 = choose(42);
+  i64 v3 = only(n);
+  u8 v4 = narrow(255);
+  i8 v6 = small(tiny);
+  i16 v7 = small(200);
+  f64 v12 = decimal(1.0);
+  i32 v13 = cb(n);
+  i32 v14 = checked(n);
+  i32 v16 = invoke(cb, n);
+  i32 v17 = invoke(ordinary, n);
+  i32 v18 = invoke(&ordinary, n);
+  i32 v20 = check_invoke(one, n);
+  i32 v22 = invoke(null, n);
+  i32 v24 = raw(pointer);
+  i32 v25 = raw(null);
+  i32 v26 = bounded(arr);
+  i32 v29 = unsized(unknown);
+  i32 v30 = unsized(arr);
+  i32 v31 = unsized(pointer);
+  i32 v33 = holder.fn(n);
+  i32 v36 = choose(choose(n));
+  i32 v37 = one(n);
+  empty();
+  return n;
+}

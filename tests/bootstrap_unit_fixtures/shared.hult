@@ -1,0 +1,3 @@
+const BASE = 4;
+struct Item alias Item { i32 value; };
+i32 twice(i32 value);

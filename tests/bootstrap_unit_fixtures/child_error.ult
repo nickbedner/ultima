@@ -1,0 +1,2 @@
+include "flow.ult";
+i32 g() { return 1; }

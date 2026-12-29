@@ -1,0 +1,367 @@
+include "operator.ult";
+
+bool boot_parse_child(BootAst* ast, BootTokenStream* stream, BootExprError* error, usize parent, usize child) {
+  if (child == 0) return false;
+  if (!boot_ast_extend(ast, parent, stream->cursor)) {
+    boot_expr_fail(stream, error, BOOT_EXPR_BAD_STATE, 0);
+    return false;
+  }
+  return boot_expr_attach(ast, stream, error, parent, child);
+}
+
+const i32 BOOT_FN_SIGNATURE = 14;
+const i32 BOOT_FN_DUPLICATE = 15;
+const i32 BOOT_FN_ATTRIBUTE = 16;
+const i32 BOOT_FN_LINKAGE = 17;
+const i32 BOOT_TOP_FORM = 18;
+
+// Attribute IDs are parser-local, not token or AST kinds.
+const u32 BOOT_FN_ATTR_NODISCARD = 1;
+const u32 BOOT_FN_ATTR_EXPRESSION = 2;
+const u32 BOOT_FN_ATTR_SYMMETRIC = 3;
+const u32 BOOT_FN_ATTR_INLINE = 4;
+const u32 BOOT_FN_ATTR_NOINLINE = 5;
+const u32 BOOT_FN_ATTR_OPTIMIZE = 6;
+const u32 BOOT_FN_ATTR_CPU = 7;
+const u32 BOOT_FN_ATTR_NAKED = 8;
+
+u32 boot_fn_attribute_kind(BootTokenStream* stream, BootToken* token) {
+  if (token->kind != BOOT_TOK_IDENT) return 0;
+  u8[5] word_naked = {110,97,107,101,100};
+  if (boot_token_text_equal(stream->buffer, token, word_naked, 5)) return BOOT_FN_ATTR_NAKED;
+  u8[9] word_nodiscard = {110,111,100,105,115,99,97,114,100};
+  if (boot_token_text_equal(stream->buffer, token, word_nodiscard, 9)) return BOOT_FN_ATTR_NODISCARD;
+  u8[10] word_expression = {101,120,112,114,101,115,115,105,111,110};
+  if (boot_token_text_equal(stream->buffer, token, word_expression, 10)) return BOOT_FN_ATTR_EXPRESSION;
+  u8[9] word_symmetric = {115,121,109,109,101,116,114,105,99};
+  if (boot_token_text_equal(stream->buffer, token, word_symmetric, 9)) return BOOT_FN_ATTR_SYMMETRIC;
+  u8[6] word_inline = {105,110,108,105,110,101};
+  if (boot_token_text_equal(stream->buffer, token, word_inline, 6)) return BOOT_FN_ATTR_INLINE;
+  u8[8] word_noinline = {110,111,105,110,108,105,110,101};
+  if (boot_token_text_equal(stream->buffer, token, word_noinline, 8)) return BOOT_FN_ATTR_NOINLINE;
+  u8[8] word_optimize = {111,112,116,105,109,105,122,101};
+  if (boot_token_text_equal(stream->buffer, token, word_optimize, 8)) return BOOT_FN_ATTR_OPTIMIZE;
+  u8[3] word_cpu = {99,112,117};
+  if (boot_token_text_equal(stream->buffer, token, word_cpu, 3)) return BOOT_FN_ATTR_CPU;
+  return 0;
+}
+
+bool boot_fn_feature_char(u8 c) {
+  return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95 || c == 45 || c == 46;
+}
+
+// Stage 0's feature-list grammar, independent of the eventual target.
+// None of Stage 0's quoted escape sequences decode to a permitted character.
+// Preserve the original literal for later target-specific whitelist checks.
+bool boot_fn_feature_list(BootTokenStream* stream, BootToken* token) {
+  if (token->kind != BOOT_TOK_STRING_LITERAL || token->length < 4) return false;
+  u8* text = stream->buffer->source + token->start;
+  usize end = token->length - 1;
+  usize i = 1;
+  while (i < end) {
+    if (text[i] != 43 && text[i] != 45) return false;
+    i++;
+    if (i == end || text[i] == 45 || !boot_fn_feature_char(text[i])) return false;
+    while (i < end && boot_fn_feature_char(text[i])) i++;
+    if (i == end) return true;
+    if (text[i] != 44) return false;
+    i++;
+  }
+  return false;
+}
+
+// Preserve written order, including literal payload children. A single mask
+// tracks prefix, post-linkage and suffix attributes for each declaration.
+bool boot_fn_attributes(BootAst* ast, BootTokenStream* stream, BootExprError* error, usize fn, u32* flags) {
+  while (boot_stream_peek(stream, 0)->kind == BOOT_TOK_AT) {
+    usize first = stream->cursor;
+    boot_stream_advance(stream);
+    u32 kind = boot_fn_attribute_kind(stream, boot_stream_peek(stream, 0));
+    if (kind == 0) {
+      boot_expr_fail(stream, error, BOOT_FN_ATTRIBUTE, 0);
+      return false;
+    }
+    u32 bit = (u32)1 << kind;
+    u32 inline_bits = ((u32)1 << BOOT_FN_ATTR_INLINE) | ((u32)1 << BOOT_FN_ATTR_NOINLINE);
+    if ((*flags & bit) != 0 || ((bit & inline_bits) != 0 && (*flags & inline_bits) != 0)) {
+      boot_expr_fail(stream, error, BOOT_FN_ATTRIBUTE, 0);
+      return false;
+    }
+    *flags |= bit;
+    boot_stream_advance(stream);
+    usize payload = 0;
+    if (kind == BOOT_FN_ATTR_OPTIMIZE || kind == BOOT_FN_ATTR_CPU) {
+      if (!boot_expr_expect(stream, error, BOOT_TOK_LPAREN)) return false;
+      usize anchor = stream->cursor;
+      BootToken* token = boot_stream_peek(stream, 0);
+      bool valid = false;
+      if (kind == BOOT_FN_ATTR_OPTIMIZE) {
+        if (token->kind == BOOT_TOK_INT && token->length == 1) {
+          u8 value = stream->buffer->source[token->start];
+          valid = value >= 48 && value <= 51;
+        }
+      } else valid = boot_fn_feature_list(stream, token);
+      if (!valid) {
+        boot_expr_fail(stream, error, BOOT_FN_ATTRIBUTE, 0);
+        return false;
+      }
+      boot_stream_advance(stream);
+      payload = boot_expr_node(ast, stream, error, BOOT_AST_LITERAL, anchor, anchor);
+      if (payload == 0 || !boot_expr_expect(stream, error, BOOT_TOK_RPAREN)) return false;
+    }
+    usize attr = boot_expr_node(ast, stream, error, BOOT_AST_ATTRIBUTE, first, first);
+    if (attr == 0 || (payload != 0 && !boot_expr_attach(ast, stream, error, attr, payload))) return false;
+    if (!boot_parse_child(ast, stream, error, fn, attr)) return false;
+  }
+  return true;
+}
+
+bool boot_fn_has_attribute(u32 flags, u32 kind) {
+  return (flags & ((u32)1 << kind)) != 0;
+}
+
+// Stage 0 disallows multidimensional arrays and arrays of pointers in
+// signatures. An array pointer is represented by an outer pointer node.
+// Alias-expanded constraints are deferred until type resolution.
+bool boot_fn_type_valid(BootAst* ast, usize id, bool parameter) {
+  BootAstNode* node = boot_ast_get(ast, id);
+  if (node->kind == BOOT_AST_TYPE_POINTER) return true;
+  if (node->kind == BOOT_AST_TYPE_ARRAY) {
+    BootAstNode* base = boot_ast_get(ast, node->first_child);
+    if (base->kind == BOOT_AST_TYPE_POINTER) return false;
+    BootAstNode* dim = boot_ast_get(ast, base->next_sibling);
+    if (dim->next_sibling != 0) return false;
+    node = base;
+    if (ast->buffer->tokens[node->anchor].kind == BOOT_TOK_VOID) return false;
+  }
+  return !parameter || ast->buffer->tokens[node->anchor].kind != BOOT_TOK_VOID;
+}
+
+// Compare names directly from token storage without allocating a string.
+bool boot_fn_duplicate(BootAst* ast, usize params, BootToken* name) {
+  usize child = boot_ast_get(ast, params)->first_child;
+  while (child != 0) {
+    BootAstNode* param = boot_ast_get(ast, child);
+    BootToken* prior = ast->buffer->tokens + param->anchor;
+    if (boot_token_text_equal(ast->buffer, prior, ast->buffer->source + name->start, name->length)) return true;
+    child = param->next_sibling;
+  }
+  return false;
+}
+
+usize boot_fn_parameters(BootAst* ast, BootTokenStream* stream, BootExprError* error, bool external) {
+  usize first = stream->cursor;
+  if (!boot_expr_expect(stream, error, BOOT_TOK_LPAREN)) return 0;
+  usize params = boot_expr_node(ast, stream, error, BOOT_AST_PARAMETERS, first, first);
+  if (params == 0) return 0;
+  if (boot_stream_peek(stream, 0)->kind != BOOT_TOK_RPAREN) {
+    while (true) {
+      usize start = stream->cursor;
+      usize type_id = 0;
+      if (boot_view_start(stream)) {
+        if (external) {
+          boot_expr_fail(stream, error, BOOT_FN_SIGNATURE, 0);
+          return 0;
+        }
+        type_id = boot_view_type(ast, stream, error, true);
+      } else type_id = boot_type_inner(ast, stream, error, true);
+      if (type_id == 0) return 0;
+      if (!boot_fn_type_valid(ast, type_id, true)) {
+        boot_expr_fail(stream, error, BOOT_FN_SIGNATURE, 0);
+        return 0;
+      }
+      usize name = stream->cursor;
+      BootToken* token = boot_stream_peek(stream, 0);
+      if (token->kind == BOOT_TOK_IDENT && boot_fn_duplicate(ast, params, token)) {
+        boot_expr_fail(stream, error, BOOT_FN_DUPLICATE, 0);
+        return 0;
+      }
+      if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+      usize ident = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, name, name);
+      usize param = boot_expr_node(ast, stream, error, BOOT_AST_PARAMETER, start, name);
+      if (ident == 0 || param == 0 || !boot_expr_attach(ast, stream, error, param, type_id) || !boot_expr_attach(ast, stream, error, param, ident)) return 0;
+      if (!boot_parse_child(ast, stream, error, params, param)) return 0;
+      if (!boot_stream_match(stream, BOOT_TOK_COMMA)) break;
+    }
+  }
+  if (!boot_expr_expect(stream, error, BOOT_TOK_RPAREN) || !boot_ast_extend(ast, params, stream->cursor)) return 0;
+  return params;
+}
+
+const i32 BOOT_FN_TAIL = 30;
+
+bool boot_fn_tail_start(BootTokenStream* stream) {
+  u32 kind = boot_stream_peek(stream, 0)->kind;
+  if (kind == BOOT_TOK_LBRACE) {
+    usize depth = 1;
+    usize i = 1;
+    while (depth != 0) {
+      kind = boot_stream_peek(stream, i)->kind;
+      if (kind == BOOT_TOK_EOF) return false;
+      if (kind == BOOT_TOK_LBRACE) depth++;
+      if (kind == BOOT_TOK_RBRACE) depth--;
+      i++;
+    }
+    return boot_stream_peek(stream, i)->kind == BOOT_TOK_SEMI && boot_stream_peek(stream, i + 1)->kind == BOOT_TOK_RBRACE;
+  }
+  if (kind != BOOT_TOK_IDENT && !boot_expr_literal(kind) && !boot_expr_prefix(kind) && kind != BOOT_TOK_LPAREN) return false;
+  for (usize i = 1; true; i++) {
+    kind = boot_stream_peek(stream, i)->kind;
+    if (kind == BOOT_TOK_RBRACE) return true;
+    if (kind == BOOT_TOK_SEMI) return boot_stream_peek(stream, i + 1)->kind == BOOT_TOK_RBRACE;
+    if (kind == BOOT_TOK_EOF || kind == BOOT_TOK_LBRACE) return false;
+  }
+  return false;
+}
+
+// Tail results are distinct from explicit return statements in the syntax AST.
+// They are only legal in the outer body and may omit their semicolon.
+usize boot_expression_body(BootAst* ast, BootTokenStream* stream, BootExprError* error) {
+  usize first = stream->cursor;
+  if (!boot_expr_expect(stream, error, BOOT_TOK_LBRACE)) return 0;
+  usize block = boot_expr_node(ast, stream, error, BOOT_AST_BLOCK, first, first);
+  if (block == 0) return 0;
+  while (boot_stream_peek(stream, 0)->kind != BOOT_TOK_RBRACE) {
+    if (boot_fn_tail_start(stream)) {
+      usize anchor = stream->cursor;
+      usize value = boot_init_inner(ast, stream, error, 0);
+      if (value == 0) return 0;
+      boot_stream_match(stream, BOOT_TOK_SEMI);
+      usize tail = boot_expr_node(ast, stream, error, BOOT_AST_TAIL_RESULT, anchor, anchor);
+      if (tail == 0 || !boot_expr_attach(ast, stream, error, tail, value) || !boot_parse_child(ast, stream, error, block, tail)) return 0;
+      if (!boot_expr_expect(stream, error, BOOT_TOK_RBRACE) || !boot_ast_extend(ast, block, stream->cursor)) return 0;
+      return block;
+    }
+    usize stmt = boot_stmt_inner(ast, stream, error, 1, 0, 0);
+    if (!boot_parse_child(ast, stream, error, block, stmt)) return 0;
+  }
+  boot_expr_fail(stream, error, BOOT_FN_TAIL, 0);
+  return 0;
+}
+
+// Function children are written-order modifiers/attributes, return type,
+// name, parameter list, suffix attributes and an optional body. The anchor
+// is the name. No body means a prototype or a foreign declaration.
+usize boot_fn_inner(BootAst* ast, BootTokenStream* stream, BootExprError* error, bool method) {
+  usize first = stream->cursor;
+  u32 fn_kind = BOOT_AST_FUNCTION;
+  if (method) fn_kind = BOOT_AST_METHOD;
+  usize fn = boot_expr_node(ast, stream, error, fn_kind, first, boot_ast_no_token());
+  if (fn == 0) return 0;
+  u32 flags = 0;
+  if (!boot_fn_attributes(ast, stream, error, fn, &flags)) return 0;
+  u32 linkage = boot_stream_peek(stream, 0)->kind;
+  if (linkage == BOOT_TOK_INTERNAL || linkage == BOOT_TOK_EXTERN) {
+    if (method) {
+      boot_expr_fail(stream, error, BOOT_FN_LINKAGE, 0);
+      return 0;
+    }
+    usize anchor = stream->cursor;
+    boot_stream_advance(stream);
+    usize modifier = boot_expr_node(ast, stream, error, BOOT_AST_MODIFIER, anchor, anchor);
+    if (!boot_parse_child(ast, stream, error, fn, modifier)) return 0;
+    if (linkage == BOOT_TOK_INTERNAL && !boot_fn_attributes(ast, stream, error, fn, &flags)) return 0;
+    if (boot_stream_peek(stream, 0)->kind == BOOT_TOK_EXTERN || boot_stream_peek(stream, 0)->kind == BOOT_TOK_INTERNAL) {
+      boot_expr_fail(stream, error, BOOT_FN_LINKAGE, 0);
+      return 0;
+    }
+  }
+  usize type_id = 0;
+  if (boot_view_start(stream)) {
+    if (method || linkage == BOOT_TOK_EXTERN) {
+      boot_expr_fail(stream, error, BOOT_FN_SIGNATURE, 0);
+      return 0;
+    }
+    type_id = boot_view_type(ast, stream, error, false);
+  } else type_id = boot_type_inner(ast, stream, error, false);
+  if (type_id == 0) return 0;
+  if (!boot_fn_type_valid(ast, type_id, false)) {
+    boot_expr_fail(stream, error, BOOT_FN_SIGNATURE, 0);
+    return 0;
+  }
+  if (!boot_parse_child(ast, stream, error, fn, type_id)) return 0;
+  usize name = stream->cursor;
+  if (!boot_expr_expect(stream, error, BOOT_TOK_IDENT)) return 0;
+  usize ident = 0;
+  u32 op = BOOT_TOK_EOF;
+  if (method && boot_operator_word(stream, ast->buffer->tokens + name) && boot_stream_peek(stream, 0)->kind != BOOT_TOK_LPAREN) {
+    ident = boot_operator_name(ast, stream, error, name);
+    if (ident == 0) return 0;
+    boot_ast_get(ast, fn)->kind = BOOT_AST_OPERATOR;
+    name = boot_ast_get(ast, ident)->anchor;
+    op = ast->buffer->tokens[name].kind;
+  } else {
+    ident = boot_expr_node(ast, stream, error, BOOT_AST_IDENT, name, name);
+  }
+  if (!boot_parse_child(ast, stream, error, fn, ident)) return 0;
+  boot_ast_get(ast, fn)->anchor = name;
+  usize params = boot_fn_parameters(ast, stream, error, linkage == BOOT_TOK_EXTERN);
+  if (!boot_parse_child(ast, stream, error, fn, params) || !boot_fn_attributes(ast, stream, error, fn, &flags)) return 0;
+  bool expression = boot_fn_has_attribute(flags, BOOT_FN_ATTR_EXPRESSION);
+  bool symmetric = boot_fn_has_attribute(flags, BOOT_FN_ATTR_SYMMETRIC);
+  bool inlining = boot_fn_has_attribute(flags, BOOT_FN_ATTR_INLINE);
+  bool noinline = boot_fn_has_attribute(flags, BOOT_FN_ATTR_NOINLINE);
+  bool optimize = boot_fn_has_attribute(flags, BOOT_FN_ATTR_OPTIMIZE);
+  bool cpu = boot_fn_has_attribute(flags, BOOT_FN_ATTR_CPU);
+  bool naked = boot_fn_has_attribute(flags, BOOT_FN_ATTR_NAKED);
+  bool declaration = boot_stream_peek(stream, 0)->kind == BOOT_TOK_SEMI;
+  u8[4] main_name = {109,97,105,110};
+  if (((inlining || noinline || optimize || cpu) && (linkage == BOOT_TOK_EXTERN || declaration)) ||
+      (inlining && (cpu || optimize)) ||
+      (cpu && !method && boot_token_text_equal(stream->buffer, ast->buffer->tokens + name, main_name, 4))) {
+    boot_expr_fail(stream, error, BOOT_FN_ATTRIBUTE, 0);
+    return 0;
+  }
+  if (naked && (linkage == BOOT_TOK_EXTERN || declaration || method || expression || inlining || noinline || optimize || boot_token_text_equal(stream->buffer, ast->buffer->tokens + name, main_name, 4))) {
+    boot_expr_fail(stream, error, BOOT_FN_ATTRIBUTE, 0);
+    return 0;
+  }
+  if (op != BOOT_TOK_EOF && !boot_operator_signature(ast, type_id, params, op)) {
+    boot_expr_fail(stream, error, BOOT_OPERATOR_SIGNATURE, 0);
+    return 0;
+  }
+  if (symmetric && !boot_operator_symmetric(ast, params, op)) {
+    boot_expr_fail(stream, error, BOOT_FN_ATTRIBUTE, 0);
+    return 0;
+  }
+  if (expression && (linkage == BOOT_TOK_EXTERN || boot_stream_peek(stream, 0)->kind == BOOT_TOK_SEMI || (boot_ast_get(ast, type_id)->kind == BOOT_AST_TYPE && ast->buffer->tokens[boot_ast_get(ast, type_id)->anchor].kind == BOOT_TOK_VOID))) {
+    boot_expr_fail(stream, error, BOOT_FN_ATTRIBUTE, 0);
+    return 0;
+  }
+  if (boot_stream_peek(stream, 0)->kind == BOOT_TOK_SEMI) {
+    if (method || linkage == BOOT_TOK_INTERNAL) {
+      boot_expr_fail(stream, error, BOOT_FN_LINKAGE, 0);
+      return 0;
+    }
+    boot_stream_advance(stream);
+  } else {
+    if (linkage == BOOT_TOK_EXTERN || boot_stream_peek(stream, 0)->kind != BOOT_TOK_LBRACE) {
+      u32 expected = BOOT_TOK_LBRACE;
+      if (linkage == BOOT_TOK_EXTERN) expected = BOOT_TOK_SEMI;
+      boot_expr_fail(stream, error, BOOT_EXPR_EXPECTED, expected);
+      return 0;
+    }
+    usize body = 0;
+    if (naked) {
+      usize begin = stream->cursor;
+      boot_stream_advance(stream);
+      if (!boot_asm_word(stream, 0, 1) || boot_stream_peek(stream, 1)->kind != BOOT_TOK_LBRACE) {
+        boot_expr_fail(stream, error, BOOT_ASM_NAKED, 0);
+        return 0;
+      }
+      usize assembly = boot_asm_inner(ast, stream, error, true);
+      if (assembly == 0) return 0;
+      if (!boot_stream_match(stream, BOOT_TOK_RBRACE)) {
+        boot_expr_fail(stream, error, BOOT_ASM_NAKED, 0);
+        return 0;
+      }
+      body = boot_expr_node(ast, stream, error, BOOT_AST_BLOCK, begin, begin);
+      if (body == 0 || !boot_expr_attach(ast, stream, error, body, assembly)) return 0;
+    } else if (expression) body = boot_expression_body(ast, stream, error);
+    else body = boot_stmt_inner(ast, stream, error, 0, 0, 0);
+    if (!boot_parse_child(ast, stream, error, fn, body)) return 0;
+  }
+  if (!boot_ast_extend(ast, fn, stream->cursor)) return 0;
+  return fn;
+}
+

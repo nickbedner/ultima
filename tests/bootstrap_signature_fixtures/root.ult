@@ -1,0 +1,13 @@
+include "types.hult";
+callback Word Operation(Word, Node*);
+callback Word Checked(Word, Node*) @nodiscard;
+callback Word Wrong(Word, u32*);
+callback i64 Entry();
+Word run(Word value, Node* node) { return value; }
+Word checked(Word value, Node* node) @nodiscard { return value; }
+Word run(Word value, Node* node);
+extern void send(u8[] bytes, usize length);
+void bounded(Word[4] data) {}
+void unbounded(Word[] data) {}
+Word[4] make() { Word[4] values = {0,0,0,0}; return values; }
+i64 main() { return 0; }

@@ -1,0 +1,1 @@
+void work() { align(-8) i32 value = 0; }

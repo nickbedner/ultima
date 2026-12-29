@@ -1,4 +1,4 @@
-struct S alias S { u8 tag; i32 value; }
+struct S alias S { u8 tag; i32 value; };
 global u64 bytes = size(S);
 global u64 align_value = alignment(S);
 global u64 field_offset = offset(S, value);

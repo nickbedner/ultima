@@ -1,0 +1,232 @@
+include "parser_cursor.ult";
+
+// Syntax-only node kinds. These IDs are private to the bootstrap AST.
+const u32 BOOT_AST_PROGRAM = 1;
+const u32 BOOT_AST_IDENT = 2;
+const u32 BOOT_AST_LITERAL = 3;
+const u32 BOOT_AST_UNARY = 4;
+const u32 BOOT_AST_BINARY = 5;
+const u32 BOOT_AST_GROUP = 6;
+const u32 BOOT_AST_CALL = 7;
+const u32 BOOT_AST_INDEX = 8;
+const u32 BOOT_AST_MEMBER = 9;
+const u32 BOOT_AST_BLOCK = 10;
+const u32 BOOT_AST_RETURN = 11;
+const u32 BOOT_AST_EXPR_STMT = 12;
+const u32 BOOT_AST_ASSIGN = 13;
+const u32 BOOT_AST_UPDATE = 14;
+const u32 BOOT_AST_IF = 15;
+const u32 BOOT_AST_WHILE = 16;
+const u32 BOOT_AST_BREAK = 17;
+const u32 BOOT_AST_CONTINUE = 18;
+const u32 BOOT_AST_TYPE = 19;
+const u32 BOOT_AST_TYPE_POINTER = 20;
+const u32 BOOT_AST_TYPE_ARRAY = 21;
+const u32 BOOT_AST_TYPE_DIMENSION = 22;
+const u32 BOOT_AST_VAR_DECL = 23;
+const u32 BOOT_AST_CONST_DECL = 24;
+const u32 BOOT_AST_INIT_LIST = 25;
+const u32 BOOT_AST_INIT_DESIGNATED = 26;
+const u32 BOOT_AST_INIT_FIELD = 27;
+const u32 BOOT_AST_INIT_INDEX = 28;
+const u32 BOOT_AST_UNINITIALIZED = 29;
+const u32 BOOT_AST_FUNCTION = 30;
+const u32 BOOT_AST_PARAMETERS = 31;
+const u32 BOOT_AST_PARAMETER = 32;
+const u32 BOOT_AST_MODIFIER = 33;
+const u32 BOOT_AST_ATTRIBUTE = 34;
+const u32 BOOT_AST_STORAGE = 35;
+const u32 BOOT_AST_INCLUDE = 36;
+const u32 BOOT_AST_STRUCT_DEF = 37;
+const u32 BOOT_AST_UNION_DEF = 38;
+const u32 BOOT_AST_RECORD_ALIAS = 39;
+const u32 BOOT_AST_FIELD_GROUP = 40;
+const u32 BOOT_AST_ALIAS_DEF = 41;
+const u32 BOOT_AST_DISTINCT_DEF = 42;
+const u32 BOOT_AST_ENUM_DEF = 43;
+const u32 BOOT_AST_ENUM_MEMBER = 44;
+const u32 BOOT_AST_CALLBACK_DEF = 45;
+const u32 BOOT_AST_METHOD = 46;
+const u32 BOOT_AST_MEMBER_CONST = 47;
+const u32 BOOT_AST_TAIL_RESULT = 48;
+const u32 BOOT_AST_OPERATOR = 49;
+const u32 BOOT_AST_OPERATOR_NAME = 50;
+const u32 BOOT_AST_FOR = 51;
+const u32 BOOT_AST_FOR_INIT = 52;
+const u32 BOOT_AST_FOR_CONDITION = 53;
+const u32 BOOT_AST_FOR_UPDATE = 54;
+const u32 BOOT_AST_DO_WHILE = 55;
+const u32 BOOT_AST_ARRAY_FOR = 56;
+const u32 BOOT_AST_ITER_VALUE = 57;
+const u32 BOOT_AST_ITER_INDEX = 58;
+const u32 BOOT_AST_HINTED_LOOP = 59;
+const u32 BOOT_AST_LOOP_HINT = 60;
+const u32 BOOT_AST_SWITCH = 61;
+const u32 BOOT_AST_SWITCH_ARM = 62;
+const u32 BOOT_AST_SWITCH_LABEL = 63;
+const u32 BOOT_AST_SWITCH_RANGE = 64;
+const u32 BOOT_AST_SWITCH_BODY = 65;
+const u32 BOOT_AST_FALLTHROUGH = 66;
+const u32 BOOT_AST_SWITCH_EXPR = 67;
+const u32 BOOT_AST_SWITCH_VALUE = 68;
+const u32 BOOT_AST_DEFER = 69;
+const u32 BOOT_AST_LOOP_LABEL = 70;
+const u32 BOOT_AST_ESCAPE = 71;
+const u32 BOOT_AST_CAST = 72;
+const u32 BOOT_AST_BITCAST = 73;
+const u32 BOOT_AST_LAYOUT_QUERY = 74;
+const u32 BOOT_AST_TYPE_QUERY = 75;
+const u32 BOOT_AST_OFFSET = 76;
+const u32 BOOT_AST_LAYOUT_VALUE_QUERY = 77;
+const u32 BOOT_AST_TYPE_SIMD = 78;
+const u32 BOOT_AST_TYPE_MASK = 79;
+const u32 BOOT_AST_SOA_DECL = 80;
+const u32 BOOT_AST_AOSOA_DECL = 81;
+const u32 BOOT_AST_AOSOA_COMPONENTS_DECL = 82;
+const u32 BOOT_AST_VIEW = 83;
+const u32 BOOT_AST_VIEW_SOA = 84;
+const u32 BOOT_AST_VIEW_AOSOA = 85;
+const u32 BOOT_AST_VIEW_COMPONENTS = 86;
+const u32 BOOT_AST_VIEW_DECL = 87;
+const u32 BOOT_AST_ALIGNMENT = 88;
+const u32 BOOT_AST_DECL_PREFIX = 89;
+
+const u32 BOOT_AST_ASM = 90;
+const u32 BOOT_AST_ASM_TEXT = 91;
+const u32 BOOT_AST_ASM_OUTPUTS = 92;
+const u32 BOOT_AST_ASM_INPUTS = 93;
+const u32 BOOT_AST_ASM_CLOBBERS = 94;
+const u32 BOOT_AST_ASM_BINDING = 95;
+const u32 BOOT_AST_COMPTIME_IF = 96;
+const u32 BOOT_AST_COMPTIME_TOP = 97;
+const u32 BOOT_AST_DECL_BLOCK = 98;
+const u32 BOOT_AST_RAW_BRANCH = 99;
+
+// One-based node IDs, zero for no node. Token indices are zero-based.
+// [first, end) excludes EOF; anchor identifies a spelling/operator or is absent.
+struct BootAstNode alias BootAstNode {
+  u32 kind;
+  usize first;
+  usize end;
+  usize anchor;
+  usize parent;
+  usize first_child;
+  usize last_child;
+  usize next_sibling;
+};
+
+struct BootAst alias BootAst {
+  BootAstNode* nodes;
+  usize capacity;
+  usize count;
+  BootTokenBuffer* buffer;
+};
+
+struct BootAstSpan alias BootAstSpan {
+  usize start;
+  usize end;
+};
+
+usize boot_ast_no_token() { return ~((usize)0); }
+
+// A pool borrows its immutable token buffer. Initialize the descriptor to zero.
+// Allocate storage once; never grow or move nodes. Failure changes nothing.
+bool boot_ast_init(BootAst* ast, BootArena* arena, BootTokenBuffer* buffer, usize capacity) {
+  if (ast->nodes != null || buffer == null || buffer->tokens == null || buffer->count == 0) return false;
+  if (buffer->tokens[buffer->count - 1].kind != BOOT_TOK_EOF) return false;
+  usize bytes = (usize)size(BootAstNode);
+  if (capacity == 0 || capacity > (~((usize)0)) / bytes) return false;
+  BootAstNode* nodes = (BootAstNode*)boot_arena_push(arena, capacity * bytes, (usize)alignment(BootAstNode));
+  if (nodes == null) return false;
+  ast->nodes = nodes;
+  ast->capacity = capacity;
+  ast->count = 0;
+  ast->buffer = buffer;
+  return true;
+}
+
+// Finalize a successfully parsed, nonempty pool before allocating anything
+// else. Release only the unused tail; nodes and one-based IDs never move.
+// A failed trim changes neither the arena nor the AST descriptor.
+bool boot_ast_trim(BootAst* ast, BootArena* arena) {
+  if (ast == null || arena == null || ast->nodes == null || ast->count == 0 || ast->count > ast->capacity || arena->base == null || arena->capacity == 0 || arena->capacity > arena->reserved || arena->used > arena->capacity) return false;
+  usize bytes = (usize)size(BootAstNode);
+  if (ast->capacity > ~((usize)0) / bytes) return false;
+  usize base = (usize)arena->base;
+  usize address = (usize)ast->nodes;
+  if (address < base || address % (usize)alignment(BootAstNode) != 0) return false;
+  usize start = address - base;
+  if (start > arena->used || ast->capacity * bytes != arena->used - start) return false;
+  if (!boot_arena_rewind(arena,start + ast->count * bytes)) return false;
+  ast->capacity = ast->count;
+  return true;
+}
+
+BootAstNode* boot_ast_get(BootAst* ast, usize id) {
+  if (id == 0 || id > ast->count) return null;
+  return ast->nodes + (id - 1);
+}
+
+// Node creation initializes every field, including reused arena storage.
+// Zero indicates invalid input or exhausted storage; count is unchanged.
+usize boot_ast_new(BootAst* ast, u32 kind, usize first, usize end, usize anchor) {
+  if (ast->nodes == null || ast->count == ast->capacity) return 0;
+  if (kind < BOOT_AST_PROGRAM || kind > BOOT_AST_RAW_BRANCH) return 0;
+  if (first > end || end >= ast->buffer->count) return 0;
+  if (anchor != boot_ast_no_token() && (anchor < first || anchor >= end)) return 0;
+  BootAstNode* node = ast->nodes + ast->count;
+  node->kind = kind;
+  node->first = first;
+  node->end = end;
+  node->anchor = anchor;
+  node->parent = 0;
+  node->first_child = 0;
+  node->last_child = 0;
+  node->next_sibling = 0;
+  ast->count++;
+  return ast->count;
+}
+
+// Open a container with an empty span, then extend it as tokens are consumed.
+// Only unattached roots may extend; an existing parent span cannot be invalidated.
+bool boot_ast_extend(BootAst* ast, usize id, usize end) {
+  BootAstNode* node = boot_ast_get(ast, id);
+  if (node == null || node->parent != 0 || end < node->end || end >= ast->buffer->count) return false;
+  node->end = end;
+  return true;
+}
+
+// Ordered, single-parent tree. Reject cycles even when spans are identical.
+// Appending is O(depth) for the ancestor check and O(1) for sibling linking.
+bool boot_ast_append(BootAst* ast, usize parent_id, usize child_id) {
+  BootAstNode* parent = boot_ast_get(ast, parent_id);
+  BootAstNode* child = boot_ast_get(ast, child_id);
+  if (parent == null || child == null || child->parent != 0 || child->next_sibling != 0) return false;
+  if (child->first < parent->first || child->end > parent->end) return false;
+  usize ancestor = parent_id;
+  while (ancestor != 0) {
+    if (ancestor == child_id) return false;
+    ancestor = boot_ast_get(ast, ancestor)->parent;
+  }
+  if (parent->last_child == 0) parent->first_child = child_id;
+  else boot_ast_get(ast, parent->last_child)->next_sibling = child_id;
+  parent->last_child = child_id;
+  child->parent = parent_id;
+  return true;
+}
+
+// Convert token bounds to a byte span, including intervening trivia but not
+// trailing trivia. An empty span is located at its first token (possibly EOF).
+bool boot_ast_span(BootAst* ast, usize id, BootAstSpan* out) {
+  BootAstNode* node = boot_ast_get(ast, id);
+  if (node == null) return false;
+  BootToken* first = ast->buffer->tokens + node->first;
+  usize end = first->start;
+  if (node->first != node->end) {
+    BootToken* last = ast->buffer->tokens + (node->end - 1);
+    end = last->start + last->length;
+  }
+  out->start = first->start;
+  out->end = end;
+  return true;
+}

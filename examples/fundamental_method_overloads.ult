@@ -2,7 +2,7 @@ include "../lib/vector_aliases.hult";
 
 struct Offset alias Offset {
   vec3 delta;
-}
+};
 
 struct Player alias Player {
   vec3 position;
@@ -33,13 +33,13 @@ struct Player alias Player {
   i32 heal() @expression {
     health;
   }
-}
+};
 
 struct Enemy alias Enemy {
   i32 health;
   i32 heal(i32 amount) { health += amount * 2; return health; }
   i32 heal(bool enabled) { if (enabled) health++; return health; }
-}
+};
 
 global i32 trace = 0;
 

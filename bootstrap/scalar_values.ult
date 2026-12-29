@@ -1,0 +1,242 @@
+include "semantic_types.ult";
+include "ast.ult";
+
+const i32 BOOT_EXPR_TYPE_OK = 0;
+const i32 BOOT_EXPR_TYPE_DEFERRED = 1;
+const i32 BOOT_EXPR_TYPE_INVALID = 2;
+const i32 BOOT_EXPR_TYPE_RANGE = 3;
+const i32 BOOT_EXPR_TYPE_STATE = 4;
+const i32 BOOT_EXPR_TYPE_DEPTH = 5;
+const i32 BOOT_EXPR_TYPE_SPACE = 6;
+const i32 BOOT_EXPR_TYPE_ARITY = 7;
+const i32 BOOT_EXPR_TYPE_NO_MATCH = 8;
+const i32 BOOT_EXPR_TYPE_AMBIGUOUS = 9;
+const u32 BOOT_VALUE_TYPED = 0;
+const u32 BOOT_VALUE_INTEGER = 1;
+const u32 BOOT_VALUE_FLOAT = 2;
+const u32 BOOT_VALUE_NULL = 3;
+
+// Literal information survives grouping. The inferred type is not necessarily
+// the type selected by a destination. Null has no type_id until a destination
+// is supplied. For decimal literals magnitude stores
+// a range category (1=f32 fit, 2=f32 overflow, 3=boundary).
+struct BootExprValue alias BootExprValue {
+  usize type_id;
+  u32 literal;
+  u64 magnitude;
+  bool negative;
+};
+struct BootExprTypeError alias BootExprTypeError {
+  i32 status;
+  usize node;
+};
+
+bool boot_expr_type_fail(BootExprTypeError* error, i32 status, usize node) {
+  error->status = status;
+  error->node = node;
+  return false;
+}
+
+// Typed value conversions match Stage 0's safe scalar widening rule.
+// Literal-dependent conversions need expression typing and are not inferred here.
+bool boot_overload_widen(BootTypes* types, usize from, usize to) {
+  if (from == to) return boot_sem_type_get(types, from) != null;
+  BootSemanticType* dest = boot_sem_type_get(types, to);
+  BootSemanticType* src = boot_sem_type_get(types, from);
+  if (src == null || dest == null || src->key.kind != BOOT_SEM_SCALAR || dest->key.kind != BOOT_SEM_SCALAR) return false;
+  u32 a = boot_sem_integer_bits(types, from);
+  u32 b = boot_sem_integer_bits(types, to);
+  if (dest->key.scalar == BOOT_TOK_R32 || dest->key.scalar == BOOT_TOK_R64) {
+    if (src->key.scalar == BOOT_TOK_R32) return dest->key.scalar == BOOT_TOK_R64;
+    if (a == 0) return false;
+    if (dest->key.scalar == BOOT_TOK_R32) return a <= 24;
+    return a <= 53;
+  }
+  if (a == 0 || b == 0) return false;
+  bool signed_from = boot_sem_signed(types, from);
+  bool signed_to = boot_sem_signed(types, to);
+  if (signed_from && !signed_to) return false;
+  if (!signed_from && signed_to) return b > a;
+  return b >= a;
+}
+
+usize boot_expr_integer_default(BootTypes* types, u64 magnitude, bool negative) {
+  if (negative) {
+    if (magnitude > (u64)9223372036854775808) return 0;
+    if (magnitude <= (u64)2147483648) return boot_sem_primitive(types, BOOT_TOK_I32);
+    return boot_sem_primitive(types, BOOT_TOK_I64);
+  }
+  if (magnitude <= (u64)2147483647) return boot_sem_primitive(types, BOOT_TOK_I32);
+  if (magnitude <= (u64)9223372036854775807) return boot_sem_primitive(types, BOOT_TOK_I64);
+  return boot_sem_primitive(types, BOOT_TOK_U64);
+}
+
+bool boot_expr_integer_read(BootTokenBuffer* buffer, usize anchor, u64* magnitude) {
+  if (buffer == null || buffer->tokens == null || buffer->source == null || anchor >= buffer->count || magnitude == null) return false;
+  BootToken* token = buffer->tokens + anchor;
+  if (token->kind != BOOT_TOK_INT || token->length == 0 || token->start > buffer->source_length || token->length > buffer->source_length - token->start) return false;
+  u64 value = 0;
+  u64 limit = ~((u64)0);
+  for (usize i = 0; i < token->length; i++) {
+    u8 c = buffer->source[token->start + i];
+    if (c < 48 || c > 57) return false;
+    u64 digit = (u64)(c - 48);
+    if (value > (limit - digit) / 10) return false;
+    value = value * 10 + digit;
+  }
+  *magnitude = value;
+  return true;
+}
+
+// Decimal order of magnitude is enough to prove range away from the IEEE
+// maximum boundary. Defer boundary cases rather than approximate rounding.
+i32 boot_expr_decimal_range(BootTokenBuffer* buffer, usize anchor, u64* category) {
+  BootToken* token = buffer->tokens + anchor;
+  if (token->length > 1000000 || token->start > buffer->source_length || token->length > buffer->source_length - token->start) return BOOT_EXPR_TYPE_DEFERRED;
+  i64 before = 0;
+  i64 digits = 0;
+  i64 first = -1;
+  bool dot = false;
+  usize i = 0;
+  while (i < token->length) {
+    u8 c = buffer->source[token->start + i];
+    if (c == 101 || c == 69) break;
+    if (c == 46) dot = true;
+    else {
+      if (c < 48 || c > 57) return BOOT_EXPR_TYPE_INVALID;
+      if (!dot) before++;
+      if (c != 48 && first == -1) first = digits;
+      digits++;
+    }
+    i++;
+  }
+  i64 exponent = 0;
+  bool negative = false;
+  if (i < token->length) {
+    i++;
+    if (i < token->length && (buffer->source[token->start + i] == 43 || buffer->source[token->start + i] == 45)) {
+      negative = buffer->source[token->start + i] == 45;
+      i++;
+    }
+    while (i < token->length) {
+      u8 c = buffer->source[token->start + i];
+      if (c < 48 || c > 57) return BOOT_EXPR_TYPE_INVALID;
+      if (exponent < 2000000) exponent = exponent * 10 + (i64)(c - 48);
+      i++;
+    }
+  }
+  if (first == -1) { *category = 1; return BOOT_EXPR_TYPE_OK; }
+  if (negative) exponent = -exponent;
+  i64 order = before - first - 1 + exponent;
+  if (order > 308) return BOOT_EXPR_TYPE_RANGE;
+  if (order == 308) return BOOT_EXPR_TYPE_DEFERRED;
+  *category = 1;
+  if (order > 38) *category = 2;
+  if (order == 38) *category = 3;
+  return BOOT_EXPR_TYPE_OK;
+}
+
+bool boot_expr_float_type(BootTypes* types, usize id) {
+  return id == boot_sem_primitive(types, BOOT_TOK_R32) || id == boot_sem_primitive(types, BOOT_TOK_R64);
+}
+
+bool boot_expr_integer_fits(BootTypes* types, usize id, u64 magnitude, bool negative) {
+  if (boot_expr_float_type(types, id)) {
+    if (id == boot_sem_primitive(types, BOOT_TOK_R32)) return magnitude <= (u64)16777216;
+    return magnitude <= (u64)9007199254740992;
+  }
+  u32 bits = boot_sem_integer_bits(types, id);
+  if (bits == 0) return false;
+  if (boot_sem_signed(types, id)) {
+    u64 bound = (u64)1 << (bits - 1);
+    if (negative) return magnitude <= bound;
+    return magnitude < bound;
+  }
+  if (negative && magnitude != 0) return false;
+  if (bits == 64) return true;
+  return magnitude < ((u64)1 << bits);
+}
+
+// Conversion queries do not allocate, mutate the AST, or silently accept a
+// float literal whose range is not yet checked.
+i32 boot_expr_conversion(BootTypes* types, BootExprValue value, usize dest) {
+  BootSemanticType* target = boot_sem_type_get(types, dest);
+  if (target == null) return BOOT_EXPR_TYPE_STATE;
+  if (value.literal == BOOT_VALUE_NULL) {
+    if (target->key.kind == BOOT_SEM_POINTER) return BOOT_EXPR_TYPE_OK;
+    return BOOT_EXPR_TYPE_INVALID;
+  }
+  if (boot_sem_type_get(types, value.type_id) == null) return BOOT_EXPR_TYPE_STATE;
+  if (value.literal == BOOT_VALUE_INTEGER) {
+    if (boot_expr_integer_fits(types, dest, value.magnitude, value.negative)) return BOOT_EXPR_TYPE_OK;
+    if (boot_sem_integer_bits(types, dest) != 0 || boot_expr_float_type(types, dest)) return BOOT_EXPR_TYPE_RANGE;
+    return BOOT_EXPR_TYPE_INVALID;
+  }
+  if (value.literal == BOOT_VALUE_FLOAT) {
+    if (dest == boot_sem_primitive(types, BOOT_TOK_R64)) return BOOT_EXPR_TYPE_OK;
+    if (dest == boot_sem_primitive(types, BOOT_TOK_R32)) {
+      if (value.magnitude == 1) return BOOT_EXPR_TYPE_OK;
+      if (value.magnitude == 2) return BOOT_EXPR_TYPE_RANGE;
+      return BOOT_EXPR_TYPE_DEFERRED;
+    }
+    return BOOT_EXPR_TYPE_INVALID;
+  }
+  if (boot_overload_widen(types, value.type_id, dest)) return BOOT_EXPR_TYPE_OK;
+  return BOOT_EXPR_TYPE_INVALID;
+}
+
+usize boot_expr_numeric_common(BootTypes* types, BootExprValue a, BootExprValue b) {
+  u32 ab = boot_sem_integer_bits(types, a.type_id);
+  u32 bb = boot_sem_integer_bits(types, b.type_id);
+  if ((ab == 0 && !boot_expr_float_type(types, a.type_id)) || (bb == 0 && !boot_expr_float_type(types, b.type_id))) return 0;
+  if (a.literal == BOOT_VALUE_FLOAT && b.literal != BOOT_VALUE_FLOAT && boot_expr_float_type(types, b.type_id) && boot_expr_conversion(types, a, b.type_id) == BOOT_EXPR_TYPE_OK) return b.type_id;
+  if (b.literal == BOOT_VALUE_FLOAT && a.literal != BOOT_VALUE_FLOAT && boot_expr_float_type(types, a.type_id) && boot_expr_conversion(types, b, a.type_id) == BOOT_EXPR_TYPE_OK) return a.type_id;
+  if (a.literal == BOOT_VALUE_INTEGER && b.literal != BOOT_VALUE_INTEGER && boot_expr_integer_fits(types, b.type_id, a.magnitude, a.negative)) return b.type_id;
+  if (b.literal == BOOT_VALUE_INTEGER && a.literal != BOOT_VALUE_INTEGER && boot_expr_integer_fits(types, a.type_id, b.magnitude, b.negative)) return a.type_id;
+  if (boot_overload_widen(types, b.type_id, a.type_id)) return a.type_id;
+  if (boot_overload_widen(types, a.type_id, b.type_id)) return b.type_id;
+  if (ab == 0 || bb == 0) return 0;
+  u32[8] order = {BOOT_TOK_I8,BOOT_TOK_I16,BOOT_TOK_I32,BOOT_TOK_I64,BOOT_TOK_U8,BOOT_TOK_U16,BOOT_TOK_U32,BOOT_TOK_U64};
+  for (usize i = 0; i < 8; i++) {
+    usize candidate = boot_sem_primitive(types, order[i]);
+    if (boot_overload_widen(types, a.type_id, candidate) && boot_overload_widen(types, b.type_id, candidate)) return candidate;
+  }
+  return 0;
+}
+
+
+// Validate and optionally decode a quoted token, matching Stage 0. A null
+// output counts bytes only; otherwise the caller supplies the counted size.
+bool boot_quoted_decode(BootTokenBuffer* buffer, usize anchor, u8* output, usize* length) {
+  if (buffer == null || buffer->source == null || buffer->tokens == null || length == null || anchor >= buffer->count) return false;
+  BootToken* token = buffer->tokens + anchor;
+  bool character = token->kind == BOOT_TOK_CHAR_LITERAL;
+  if (!character && token->kind != BOOT_TOK_STRING_LITERAL) return false;
+  if (token->length < 2 || token->start > buffer->source_length || token->length > buffer->source_length - token->start) return false;
+  u8 quote = 34;
+  if (character) quote = 39;
+  u8* text = buffer->source + token->start;
+  usize end = token->length - 1;
+  if (text[0] != quote || text[end] != quote) return false;
+  usize count = 0;
+  for (usize i = 1; i < end; i++) {
+    u8 value = text[i];
+    if (value == 92) {
+      i++;
+      if (i >= end) return false;
+      value = text[i];
+      if (value == 110) value = 10;
+      else if (value == 114) value = 13;
+      else if (value == 116) value = 9;
+      else if (value == 48) value = 0;
+      else if (value != 92 && value != 39 && value != 34) return false;
+    }
+    if (character && (count != 0 || value > 127)) return false;
+    if (!character && value == 0) return false;
+    if (output != null) output[count] = value;
+    count++;
+  }
+  if (character && count != 1) return false;
+  *length = count;
+  return true;
+}

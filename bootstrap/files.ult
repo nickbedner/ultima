@@ -1,0 +1,286 @@
+include "program.ult";
+
+extern i32 boot_host_windows();
+extern void* boot_host_open(u8* path, u64* identity, usize* length);
+extern i32 boot_host_read(void* handle, u8* bytes, usize length);
+extern i32 boot_host_close(void* handle);
+
+const i32 BOOT_FILE_OK = 0;
+const i32 BOOT_FILE_PATH = 1;
+const i32 BOOT_FILE_OPEN = 2;
+const i32 BOOT_FILE_READ = 3;
+const i32 BOOT_FILE_NUL = 4;
+const i32 BOOT_FILE_SPACE = 5;
+const i32 BOOT_FILE_LEX = 6;
+const i32 BOOT_FILE_PARSE = 7;
+const i32 BOOT_FILE_DEPTH = 8;
+const i32 BOOT_FILE_STATE = 9;
+const usize BOOT_FILE_PATH_MAX = 4096;
+const usize BOOT_FILE_DEPTH_MAX = 64;
+const usize BOOT_FILE_BYTES_MAX = 2147483647;
+
+struct BootFile alias BootFile {
+  u8* path;
+  usize path_length;
+  u64[3] identity;
+  BootSource source;
+  BootTokenBuffer tokens;
+  BootAst ast;
+  usize root;
+};
+
+struct BootDependency alias BootDependency {
+  usize from_file;
+  usize to_file;
+  usize include_node;
+  u8* path;
+  usize path_length;
+};
+
+// IDs are one-based. File and dependency tables never move.
+struct BootFiles alias BootFiles {
+  BootFile* files;
+  BootDependency* edges;
+  usize file_count;
+  usize edge_count;
+  usize file_capacity;
+  usize edge_capacity;
+  usize deferred;
+};
+
+struct BootFileError alias BootFileError {
+  i32 status;
+  i32 detail;
+  usize line;
+  usize column;
+  usize offset;
+  usize path_length;
+  u8[4096] path;
+};
+
+void boot_file_error(BootFileError* error, i32 status, i32 detail, u8* path, usize length, usize line, usize column, usize offset) {
+  error->status = status;
+  error->detail = detail;
+  error->line = line;
+  error->column = column;
+  error->offset = offset;
+  if (length >= BOOT_FILE_PATH_MAX) length = BOOT_FILE_PATH_MAX - 1;
+  if (path == null) length = 0;
+  for (usize i = 0; i < length; i++) error->path[i] = path[i];
+  error->path[length] = 0;
+  error->path_length = length;
+}
+
+bool boot_file_separator(u8 c, bool windows) {
+  return c == 47 || (windows && c == 92);
+}
+
+// Match Stage 0's relative-to-including-file behavior. Do not collapse '..':
+// doing so before opening can change symlink traversal semantics.
+u8* boot_file_join(BootArena* arena, u8* parent, usize parent_length, u8* name, usize length, bool windows, usize* result_length) {
+  if (name == null || length == 0 || length >= BOOT_FILE_PATH_MAX) return null;
+  for (usize i = 0; i < length; i++) if (name[i] == 0) return null;
+  usize prefix = 0;
+  bool absolute = boot_file_separator(name[0], windows) || (windows && length >= 2 && name[1] == 58);
+  if (!absolute) {
+    for (usize i = 0; i < parent_length; i++) if (boot_file_separator(parent[i], windows)) prefix = i + 1;
+  }
+  if (prefix >= BOOT_FILE_PATH_MAX || length >= BOOT_FILE_PATH_MAX - prefix) return null;
+  u8* path = boot_arena_push(arena, prefix + length + 1, 1);
+  if (path == null) return null;
+  for (usize i = 0; i < prefix; i++) path[i] = parent[i];
+  for (usize i = 0; i < length; i++) path[prefix + i] = name[i];
+  path[prefix + length] = 0;
+  *result_length = prefix + length;
+  return path;
+}
+
+// Decode the same escape set as Stage 0, rejecting NUL and unknown escapes.
+bool boot_file_decode(BootFile* file, BootAstNode* node, u8* out, usize* length) {
+  BootAstNode* literal = boot_ast_get(&file->ast, node->first_child);
+  BootToken* token = file->tokens.tokens + literal->anchor;
+  if (token->length < 2 || token->length > BOOT_FILE_PATH_MAX + 1) return false;
+  u8* bytes = file->source.bytes + token->start;
+  usize count = 0;
+  for (usize i = 1; i < token->length - 1; i++) {
+    u8 value = bytes[i];
+    if (value == 92) {
+      i++;
+      if (i >= token->length - 1) return false;
+      value = bytes[i];
+      if (value == 110) value = 10;
+      else if (value == 114) value = 13;
+      else if (value == 116) value = 9;
+      else if (value != 92 && value != 39 && value != 34) return false;
+    }
+    if (value == 0 || count == BOOT_FILE_PATH_MAX - 1) return false;
+    out[count] = value;
+    count++;
+  }
+  *length = count;
+  return count != 0;
+}
+
+usize boot_file_visit(BootArena* arena, BootFiles* graph, u8* path, usize length, usize depth, u8* name, BootFileError* error);
+
+// Walk only declaration containers. Raw branches are not opened. Record each
+// include occurrence before descent to retain depth-first encounter order.
+bool boot_file_walk(BootArena* arena, BootFiles* graph, usize id, usize root, usize depth, u8* name, BootFileError* error) {
+  BootFile* file = graph->files + (id - 1);
+  BootAstNode* parent = boot_ast_get(&file->ast, root);
+  usize child = parent->first_child;
+  while (child != 0) {
+    BootAstNode* node = boot_ast_get(&file->ast, child);
+    if (node->kind == BOOT_AST_INCLUDE) {
+      BootToken* token = file->tokens.tokens + node->anchor;
+      usize name_length = 0;
+      if (!boot_file_decode(file, node, name, &name_length)) {
+        boot_file_error(error, BOOT_FILE_PATH, 0, file->path, file->path_length, token->line, token->column, token->start);
+        return false;
+      }
+      usize path_length = 0;
+      u8* path = boot_file_join(arena, file->path, file->path_length, name, name_length, boot_host_windows() != 0, &path_length);
+      if (path == null || graph->edge_count == graph->edge_capacity) {
+        boot_file_error(error, BOOT_FILE_SPACE, 0, file->path, file->path_length, token->line, token->column, token->start);
+        return false;
+      }
+      BootDependency* edge = graph->edges + graph->edge_count;
+      graph->edge_count++;
+      edge->from_file = id;
+      edge->include_node = child;
+      edge->path = path;
+      edge->path_length = path_length;
+      edge->to_file = boot_file_visit(arena, graph, path, path_length, depth + 1, name, error);
+      if (edge->to_file == 0) return false;
+    } else if (node->kind == BOOT_AST_COMPTIME_TOP) {
+      usize condition = node->first_child;
+      if (boot_comptime_literal(&file->ast, condition) == BOOT_TOK_EOF) graph->deferred++;
+      else if (!boot_file_walk(arena, graph, id, child, depth, name, error)) return false;
+    } else if (node->kind == BOOT_AST_DECL_BLOCK) {
+      if (!boot_file_walk(arena, graph, id, child, depth, name, error)) return false;
+    }
+    child = node->next_sibling;
+  }
+  return true;
+}
+
+usize boot_file_visit(BootArena* arena, BootFiles* graph, u8* path, usize length, usize depth, u8* name, BootFileError* error) {
+  u64[3] identity = {0,0,0};
+  usize bytes = 0;
+  void* handle = boot_host_open(path, identity, &bytes);
+  if (handle == null) {
+    boot_file_error(error, BOOT_FILE_OPEN, 0, path, length, 0, 0, 0);
+    return 0;
+  }
+  for (usize i = 0; i < graph->file_count; i++) {
+    BootFile* file = graph->files + i;
+    if (file->identity[0] == identity[0] && file->identity[1] == identity[1] && file->identity[2] == identity[2]) {
+      if (boot_host_close(handle) != 0) return i + 1;
+      boot_file_error(error, BOOT_FILE_READ, 0, path, length, 0, 0, 0);
+      return 0;
+    }
+  }
+  i32 status = BOOT_FILE_OK;
+  if (depth >= BOOT_FILE_DEPTH_MAX) status = BOOT_FILE_DEPTH;
+  else if (graph->file_count == graph->file_capacity || bytes > BOOT_FILE_BYTES_MAX) status = BOOT_FILE_SPACE;
+  u8* data = null;
+  if (status == BOOT_FILE_OK) {
+    data = boot_arena_push(arena, bytes + 1, 1);
+    if (data == null) status = BOOT_FILE_SPACE;
+    else if (boot_host_read(handle, data, bytes) == 0) status = BOOT_FILE_READ;
+  }
+  if (boot_host_close(handle) == 0 && status == BOOT_FILE_OK) status = BOOT_FILE_READ;
+  if (status != BOOT_FILE_OK) {
+    boot_file_error(error, status, 0, path, length, 0, 0, 0);
+    return 0;
+  }
+  for (usize i = 0; i < bytes; i++) {
+    if (data[i] == 0) {
+      boot_file_error(error, BOOT_FILE_NUL, 0, path, length, 0, 0, i);
+      return 0;
+    }
+  }
+  data[bytes] = 0;
+  BootFile* file = graph->files + graph->file_count;
+  graph->file_count++;
+  usize id = graph->file_count;
+  file->path = path;
+  file->path_length = length;
+  for (usize i = 0; i < 3; i++) file->identity[i] = identity[i];
+  file->source.bytes = data;
+  file->source.length = bytes;
+  BootTokenBuffer tokens = {null,0,null,0};
+  BootTokenError lex = {0,0,0,0};
+  if (boot_tokens_build(arena, &file->source, &tokens, &lex) != BOOT_OK) {
+    i32 code = BOOT_FILE_LEX;
+    if (lex.status == BOOT_TOKEN_NO_SPACE) code = BOOT_FILE_SPACE;
+    boot_file_error(error, code, lex.status, path, length, lex.line, lex.column, lex.offset);
+    return 0;
+  }
+  file->tokens = tokens;
+  BootAst ast = {null,0,0,null};
+  if (tokens.count > ((~((usize)0)) - 1) / 2 || !boot_ast_init(&ast, arena, &file->tokens, tokens.count * 2 + 1)) {
+    boot_file_error(error, BOOT_FILE_SPACE, 0, path, length, 0, 0, 0);
+    return 0;
+  }
+  file->ast = ast;
+  BootTokenStream stream = {null,0};
+  BootExprError parse = {0,0,0,0,0,0};
+  if (!boot_stream_init(&stream, &file->tokens)) {
+    boot_file_error(error, BOOT_FILE_STATE, 0, path, length, 0, 0, 0);
+    return 0;
+  }
+  file->root = boot_program_parse(&file->ast, &stream, &parse);
+  if (file->root == 0) {
+    i32 code = BOOT_FILE_PARSE;
+    if (parse.status == BOOT_EXPR_NO_SPACE) code = BOOT_FILE_SPACE;
+    boot_file_error(error, code, parse.status, path, length, parse.line, parse.column, parse.offset);
+    return 0;
+  }
+  // The parser only used the reserved AST pool. Trim it before descending
+  // into includes, while the pool is still the top arena allocation.
+  if (!boot_ast_trim(&file->ast,arena)) {
+    boot_file_error(error, BOOT_FILE_STATE, 0, path, length, 0, 0, 0);
+    return 0;
+  }
+  if (!boot_file_walk(arena, graph, id, file->root, depth, name, error)) return 0;
+  return id;
+}
+
+// Transactional single graph construction. A failed build leaves output and
+// arena mark unchanged; diagnostics copy their path outside arena ownership.
+bool boot_files_build(BootArena* arena, u8* path, usize length, usize file_capacity, usize edge_capacity, BootFiles* out, BootFileError* error) {
+  boot_file_error(error, BOOT_FILE_OK, 0, null, 0, 0, 0, 0);
+  if (out->files != null || file_capacity == 0 || edge_capacity == 0 || file_capacity > (~((usize)0)) / (usize)size(BootFile) || edge_capacity > (~((usize)0)) / (usize)size(BootDependency)) {
+    boot_file_error(error, BOOT_FILE_STATE, 0, null, 0, 0, 0, 0);
+    return false;
+  }
+  if (path == null || length == 0 || length >= BOOT_FILE_PATH_MAX) {
+    boot_file_error(error, BOOT_FILE_PATH, 0, null, 0, 0, 0, 0);
+    return false;
+  }
+  for (usize i = 0; i < length; i++) {
+    if (path[i] == 0) {
+      boot_file_error(error, BOOT_FILE_PATH, 0, null, 0, 0, 0, i);
+      return false;
+    }
+  }
+  usize mark = boot_arena_mark(arena);
+  BootFiles graph = {null,null,0,0,file_capacity,edge_capacity,0};
+  graph.files = (BootFile*)boot_arena_push(arena, file_capacity * (usize)size(BootFile), (usize)alignment(BootFile));
+  graph.edges = (BootDependency*)boot_arena_push(arena, edge_capacity * (usize)size(BootDependency), (usize)alignment(BootDependency));
+  usize saved_length = 0;
+  u8* saved_path = boot_file_join(arena, null, 0, path, length, boot_host_windows() != 0, &saved_length);
+  if (graph.files == null || graph.edges == null || saved_path == null) {
+    boot_file_error(error, BOOT_FILE_SPACE, 0, path, length, 0, 0, 0);
+    boot_arena_rewind(arena, mark);
+    return false;
+  }
+  u8[4096] name = uninitialized;
+  if (boot_file_visit(arena, &graph, saved_path, saved_length, 0, name, error) != 1) {
+    boot_arena_rewind(arena, mark);
+    return false;
+  }
+  *out = graph;
+  return true;
+}

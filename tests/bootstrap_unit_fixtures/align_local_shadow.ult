@@ -1,0 +1,2 @@
+const A = 3;
+i32 work() { const A = 16; align(A) persist i32 v = 1; return v; }

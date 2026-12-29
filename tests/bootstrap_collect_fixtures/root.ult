@@ -1,0 +1,8 @@
+const FIRST = 1;
+include "types.hult";
+i32 calculate(i32 x) { return x; }
+include "types.hult";
+@comptime if (true) { const SELECTED = 2; } else { ignored garbage }
+@comptime if (FEATURE) { const LATER = 3; }
+global align(64) u32 counter = 0;
+i64 main() { return 0; }

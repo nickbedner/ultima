@@ -1,0 +1,8 @@
+i32 work(i8 small, u16 medium, f32 weight, bool active) {
+  i8 a = small + 1;
+  i32 b = small + medium;
+  f32 c = weight + 1.5;
+  bool yes = active && (small < 10);
+  return b;
+}
+i64 main() { return 0; }

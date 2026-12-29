@@ -1,0 +1,2 @@
+typedef u32 ID;
+alias simd ID[4] Bad;

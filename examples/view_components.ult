@@ -1,6 +1,6 @@
 include "../lib/vector_aliases.hult";
 
-struct P alias P{vec3 pos;f64 mass;u8 tag;}
+struct P alias P{vec3 pos;f64 mass;u8 tag;};
 global i32 calls=0;
 i32 next(){calls+=1;return 1;}
 void step(f32[4] x,f32[4] y){simd f32[4] a=vector_load_unaligned(x,4);vector_store_unaligned(y,a+1.0);}

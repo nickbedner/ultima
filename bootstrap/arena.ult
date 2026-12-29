@@ -1,0 +1,76 @@
+// Fixed-capacity compiler arena. The OS boundary is the existing memory library.
+extern usize memory_page_size();
+extern void* memory_reserve(usize size);
+extern i32 memory_commit(void* address, usize size);
+extern i32 memory_release(void* address, usize size);
+
+struct BootArena alias BootArena {
+  u8* base;
+  usize reserved;
+  usize capacity;
+  usize used;
+  usize page_size;
+};
+
+// Initialize the record to {null, 0, 0, 0, 0} before first use.
+// A failed commit followed by a failed release retains ownership for dispose.
+bool boot_arena_dispose(BootArena* arena) {
+  if (arena == null) return false;
+  if (arena->base != null) {
+    if (memory_release((void*)arena->base, arena->reserved) == 0) return false;
+  }
+  arena->base = null;
+  arena->reserved = 0;
+  arena->capacity = 0;
+  arena->used = 0;
+  arena->page_size = 0;
+  return true;
+}
+
+bool boot_arena_init(BootArena* arena, usize pages) {
+  if (arena == null || arena->base != null || pages == 0) return false;
+  usize page = memory_page_size();
+  usize max_size = ~((usize)0);
+  if (page == 0 || pages > max_size / page) return false;
+  usize bytes = pages * page;
+  u8* base = (u8*)memory_reserve(bytes);
+  if (base == null) return false;
+  arena->base = base;
+  arena->reserved = bytes;
+  arena->capacity = 0;
+  arena->used = 0;
+  arena->page_size = page;
+  if (memory_commit((void*)base, bytes) == 0) {
+    boot_arena_dispose(arena);
+    return false;
+  }
+  // Fault in each committed page before handing storage to the compiler.
+  for (usize offset = 0; offset < bytes; offset += page) {
+    base[offset] = 0;
+  }
+  arena->capacity = bytes;
+  return true;
+}
+
+// Alignment must be a nonzero power of two dividing the OS page size.
+// Zero-sized or failed pushes leave the arena unchanged. Storage is not cleared.
+u8* boot_arena_push(BootArena* arena, usize bytes, usize align) {
+  if (arena == null || arena->base == null || arena->page_size == 0 || arena->capacity > arena->reserved || arena->used > arena->capacity || arena->capacity == 0 || bytes == 0 || align == 0) return null;
+  if ((align & (align - 1)) != 0 || arena->page_size % align != 0) return null;
+  usize padding = (align - arena->used % align) % align;
+  usize remaining = arena->capacity - arena->used;
+  if (padding > remaining || bytes > remaining - padding) return null;
+  usize start = arena->used + padding;
+  arena->used = start + bytes;
+  return arena->base + start;
+}
+
+usize boot_arena_mark(BootArena* arena) { return arena->used; }
+
+// Only rewind to marks from this arena's current lifetime and allocation stack.
+// All discarded pointers become invalid. Pages remain committed.
+bool boot_arena_rewind(BootArena* arena, usize mark) {
+  if (arena == null || arena->base == null || arena->capacity == 0 || arena->capacity > arena->reserved || arena->used > arena->capacity || mark > arena->used) return false;
+  arena->used = mark;
+  return true;
+}

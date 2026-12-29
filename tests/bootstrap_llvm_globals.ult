@@ -1,0 +1,123 @@
+include "../bootstrap/llvm_scalar.ult";
+
+internal bool boot_test_contains(u8* ir, u8* needle, usize length) {
+  for (usize i = 0; ir[i] != 0; i++) {
+    usize j = 0;
+    while (j < length && ir[i+j] != 0 && ir[i+j] == needle[j]) j++;
+    if (j == length) return true;
+  }
+  return false;
+}
+i32 boot_test_globals(BootArena* arena, BootLLVMBackend* backend, u32 width, u8* path, usize length, bool supported) {
+  BootUnitLimits limits = {16,32,192,256,31,512,256,128,128,128,width,8};
+  BootUnitState unit = uninitialized;
+  boot_unit_state_init(&unit);
+  BootUnitReport report = uninitialized;
+  if (boot_unit_open(arena,path,length,&limits,&unit,&report) != BOOT_UNIT_OK) { print(report.stage); print(report.detail); return 1; }
+  usize mark = arena->used;
+  usize types_mark = unit.resolution.types.count;
+  void*[512] cache = uninitialized;
+  void*[32] record_scratch = uninitialized;
+  void*[16] params = uninitialized;
+  void*[256] globals = uninitialized;
+  u8[128] name = uninitialized;
+  BootLLVMRecordState records = uninitialized;
+  if (!boot_llvm_records_init(&records,backend,&unit.resolution,&unit.layouts,&cache[0],512,&record_scratch[0],32)) return 2;
+  BootLLVMFunctions registry = uninitialized;
+  boot_llvm_functions_init(&registry);
+  BootLLVMFunction[256] slots = uninitialized;
+  BootLLVMFunctionError error = uninitialized;
+  if (!boot_llvm_functions_build(&registry,&unit,&records,&slots[0],256,&params[0],16,name,128,&error)) return 3;
+  if (boot_llvm_globals_build(&registry,&globals[0],0,name,128,&error) || error.status != BOOT_LLVM_FUNCTION_SPACE) return 4;
+  if (supported) {
+    // The last global collides with a preexisting LLVM symbol. Earlier
+    // globals must be deleted, not silently renamed or left behind.
+    u8[9] collision_name = {115,101,108,101,99,116,101,100,0};
+    u8[8] counter_name = {99,111,117,110,116,101,114,0};
+    BootLLVMType word = LLVMIntTypeInContext(backend->context,32);
+    BootLLVMValue collision = LLVMAddGlobal(backend->module,word,collision_name);
+    LLVMSetInitializer(collision,LLVMConstInt(word,1,0));
+    if (boot_llvm_globals_build(&registry,&globals[0],256,name,128,&error) || error.status != BOOT_LLVM_FUNCTION_COLLISION || registry.global_slots != null) return 5;
+    if (LLVMGetNamedGlobal(backend->module,counter_name) != null || LLVMGetNamedGlobal(backend->module,collision_name) != collision) return 6;
+    for (usize i = 0; i < unit.globals.count; i++) if (globals[i] != null) return 7;
+    LLVMDeleteGlobal(collision);
+  }
+  bool ok = boot_llvm_globals_build(&registry,&globals[0],256,name,128,&error);
+  if (ok != supported || arena->used != mark || unit.resolution.types.count != types_mark || !boot_llvm_verify(backend,null)) { print(error.status); print(error.occurrence); return 8; }
+  if (!supported) {
+    if (error.status != BOOT_LLVM_FUNCTION_UNSUPPORTED || registry.global_slots != null || boot_llvm_functions_complete(&registry)) return 9;
+    for (usize i = 0; i < unit.globals.count; i++) if (globals[i] != null) return 10;
+  } else {
+    if (boot_llvm_globals_build(&registry,&globals[0],256,name,128,&error)) return 11;
+    usize actual = 0;
+    for (usize i = 0; i < unit.globals.count; i++) {
+      BootSymbol* symbol = boot_symbol_get(&unit.declarations.table,i + 1);
+      BootLLVMValue global_value = boot_llvm_global_get(&registry,i + 1);
+      if (symbol->kind == BOOT_AST_VAR_DECL && symbol->space == BOOT_NAME_VALUE) {
+        if (global_value == null || LLVMGetInitializer(global_value) == null || LLVMGetLinkage(global_value) != BOOT_LLVM_INTERNAL_LINKAGE) return 12;
+        actual++;
+      } else if (global_value != null) return 13;
+    }
+    if (actual != 6 || boot_llvm_functions_complete(&registry)) return 14;
+    u8[7] buffer_name = {98,117,102,102,101,114,0};
+    BootLLVMValue buffer_value = LLVMGetNamedGlobal(backend->module,buffer_name);
+    if (buffer_value == null || LLVMGetAlignment(buffer_value) != 32 || LLVMIsNull(LLVMGetInitializer(buffer_value)) == 0) return 15;
+    BootLLVMBodyError body_error = uninitialized;
+    for (usize i = 1; i <= registry.count; i++) {
+      BootLLVMFunction* item = boot_llvm_function_get(&registry,i);
+      if (item == null || !item->definition) continue;
+      if (!boot_llvm_scalar_body(&registry,&limits,i,&body_error,&report) || arena->used != mark) { print(body_error.status); print(body_error.node); return 16; }
+    }
+    if (!boot_llvm_functions_complete(&registry) || !boot_llvm_verify(backend,null)) return 17;
+    u8* ir = boot_llvm_verified_ir(backend,null);
+    if (ir == null) return 18;
+    u8[32] ir0 = {64,99,111,117,110,116,101,114,32,61,32,105,110,116,101,114,110,97,108,32,103,108,111,98,97,108,32,105,51,50,32,51};
+    if (!boot_test_contains(ir,ir0,32)) { boot_llvm_message_close(&ir); return 20; }
+    u8[33] ir1 = {64,97,99,116,105,118,101,32,61,32,105,110,116,101,114,110,97,108,32,103,108,111,98,97,108,32,105,49,32,116,114,117,101};
+    if (!boot_test_contains(ir,ir1,33)) { boot_llvm_message_close(&ir); return 21; }
+    u8[61] ir2 = {64,98,117,102,102,101,114,32,61,32,105,110,116,101,114,110,97,108,32,103,108,111,98,97,108,32,91,52,32,120,32,105,51,50,93,32,122,101,114,111,105,110,105,116,105,97,108,105,122,101,114,44,32,97,108,105,103,110,32,51,50};
+    if (!boot_test_contains(ir,ir2,61)) { boot_llvm_message_close(&ir); return 22; }
+    u8[35] ir3 = {64,102,105,108,108,101,100,32,61,32,105,110,116,101,114,110,97,108,32,103,108,111,98,97,108,32,91,51,32,120,32,105,51,50,93};
+    if (!boot_test_contains(ir,ir3,35)) { boot_llvm_message_close(&ir); return 23; }
+    u8[36] ir4 = {64,115,101,108,101,99,116,101,100,32,61,32,105,110,116,101,114,110,97,108,32,103,108,111,98,97,108,32,112,116,114,32,110,117,108,108};
+    if (!boot_test_contains(ir,ir4,36)) { boot_llvm_message_close(&ir); return 24; }
+    u8[10] ir5 = {114,101,116,32,105,51,50,32,45,55};
+    if (!boot_test_contains(ir,ir5,10)) { boot_llvm_message_close(&ir); return 25; }
+    u8[22] ir6 = {108,111,97,100,32,105,51,50,44,32,112,116,114,32,64,99,111,117,110,116,101,114};
+    if (!boot_test_contains(ir,ir6,22)) { boot_llvm_message_close(&ir); return 26; }
+    u8[33] ir7 = {115,116,111,114,101,32,112,116,114,32,64,99,111,117,110,116,101,114,44,32,112,116,114,32,64,115,101,108,101,99,116,101,100};
+    if (!boot_test_contains(ir,ir7,33)) { boot_llvm_message_close(&ir); return 27; }
+    u8[38] ir8 = {64,112,97,99,107,101,116,32,61,32,105,110,116,101,114,110,97,108,32,103,108,111,98,97,108,32,37,98,111,111,116,46,114,101,99,111,114,100};
+    if (!boot_test_contains(ir,ir8,38)) { boot_llvm_message_close(&ir); return 28; }
+    boot_llvm_message_close(&ir);
+  }
+  boot_llvm_functions_init(&registry);
+  if (!boot_unit_close(&unit)) return 40;
+  return 0;
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena,512)) return 100;
+  BootLLVMBackend backend = uninitialized;
+  boot_llvm_init(&backend);
+  u8[7] name = {115,99,97,108,97,114,0};
+  u8[29] layout64 = {101,45,112,58,54,52,58,54,52,45,105,54,52,58,54,52,45,118,49,50,56,58,49,50,56,0,0,0,0};
+  u8[29] layout32 = {101,45,112,58,51,50,58,51,50,45,105,54,52,58,54,52,45,118,49,50,56,58,49,50,56,0,0,0,0};
+  u8[11] good = {103,108,111,98,97,108,115,46,117,108,116};
+  u8[7] bad = {116,108,115,46,117,108,116};
+  i32 result = 0;
+  for (u32 i = 0; i < 4 && result == 0; i++) {
+    u32 width = 64;
+    u8* layout = &layout64[0];
+    if (i >= 2) { width = 32; layout = &layout32[0]; }
+    if (!boot_llvm_open(&backend,name) || !boot_llvm_set_layout(&backend,layout)) result = 101;
+    else if (i % 2 == 0) result = boot_test_globals(&arena,&backend,width,good,11,true);
+    else result = boot_test_globals(&arena,&backend,width,bad,7,false);
+    boot_llvm_close(&backend);
+  }
+  if (!boot_arena_dispose(&arena)) return 103;
+  if (result != 0) return (i64)result;
+  print("bootstrap llvm globals ok");
+  return 0;
+}

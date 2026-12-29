@@ -1,5 +1,5 @@
-struct Pair alias Pair { i32 x, y; const ONE = {1, 1}; i32 total() @expression { x + y; } }
-struct Outer alias Outer { Pair p; i32* ptr; }
+struct Pair alias Pair { i32 x, y; const ONE = {1, 1}; i32 total() @expression { x + y; } };
+struct Outer alias Outer { Pair p; i32* ptr; };
 global Pair p = Pair.ONE;
 global i32 n = 9;
 global Outer o = {{2, 3}, &n};

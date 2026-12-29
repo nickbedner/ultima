@@ -1,8 +1,8 @@
 include "../../lib/vector_aliases.hult";
 
-struct Motion alias Motion { vec3 position; dvec2 uv; i32 code; }
-struct Transform alias Transform { Motion local; struct Motion previous; bool dirty; }
-struct Entity alias Entity { Transform transform; u32 flags; ivec4 ids; }
+struct Motion alias Motion { vec3 position; dvec2 uv; i32 code; };
+struct Transform alias Transform { Motion local; struct Motion previous; bool dirty; };
+struct Entity alias Entity { Transform transform; u32 flags; ivec4 ids; };
 i32 next(i32[1] calls) { calls[0]+=1; return 4; }
 bool verify() {
   aosoa_components(4) Entity[5] entities;

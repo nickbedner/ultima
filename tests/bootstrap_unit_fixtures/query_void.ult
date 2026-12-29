@@ -1,0 +1,2 @@
+u64 layout_query() { return size(void); }
+i64 main() { return 0; }

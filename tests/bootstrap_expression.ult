@@ -1,0 +1,163 @@
+include "../bootstrap/expression.ult";
+
+// Preorder triples: syntax kind, anchor token kind, number of children.
+bool boot_test_shape(BootAst* ast, usize id, u32* expected, usize length, usize* cursor) {
+  if (*cursor > length || length - *cursor < 3) return false;
+  BootAstNode* node = boot_ast_get(ast, id);
+  if (node == null || node->anchor == boot_ast_no_token()) return false;
+  if (node->kind != expected[*cursor] || ast->buffer->tokens[node->anchor].kind != expected[*cursor + 1]) return false;
+  u32 children = expected[*cursor + 2];
+  *cursor += 3;
+  usize child = node->first_child;
+  usize last = 0;
+  for (u32 i = 0; i < children; i++) {
+    BootAstNode* item = boot_ast_get(ast, child);
+    if (item == null || item->parent != id || item->first < node->first || item->end > node->end) return false;
+    if (!boot_test_shape(ast, child, expected, length, cursor)) return false;
+    last = child;
+    child = item->next_sibling;
+  }
+  return child == 0 && last == node->last_child;
+}
+
+bool boot_test_expression(BootArena* arena, u8* input, usize length, u32* expected, usize expected_length, u32 delimiter) {
+  usize mark = boot_arena_mark(arena);
+  BootSource source = {null,0};
+  BootTokenBuffer buffer = {null,0,null,0};
+  BootTokenError token_error = {0,0,0,0};
+  BootTokenStream stream = {null,0};
+  BootAst ast = {null,0,0,null};
+  BootExprError error = {0,0,0,0,0,0};
+  if (!boot_source_copy(arena, input, length, &source)) return false;
+  if (boot_tokens_build(arena, &source, &buffer, &token_error) != BOOT_OK) return false;
+  if (!boot_stream_init(&stream, &buffer) || !boot_ast_init(&ast, arena, &buffer, buffer.count)) return false;
+  usize used = boot_arena_mark(arena);
+  usize root = boot_expr_parse(&ast, &stream, &error);
+  if (root == 0 || error.status != BOOT_EXPR_OK || boot_stream_peek(&stream, 0)->kind != delimiter || ast.count != expected_length / 3 || arena->used != used) return false;
+  BootAstNode* node = boot_ast_get(&ast, root);
+  if (node->first != 0 || node->end != stream.cursor || node->parent != 0 || node->next_sibling != 0) return false;
+  BootAstSpan span = {0,0};
+  if (!boot_ast_span(&ast, root, &span) || span.start != 0 || span.end != buffer.tokens[stream.cursor - 1].start + buffer.tokens[stream.cursor - 1].length) return false;
+  usize cursor = 0;
+  if (!boot_test_shape(&ast, root, expected, expected_length, &cursor) || cursor != expected_length) return false;
+  return boot_arena_rewind(arena, mark);
+}
+
+bool boot_test_error(BootArena* arena, u8* input, usize length, usize capacity, i32 status, u32 actual, u32 expected, usize offset) {
+  usize mark = boot_arena_mark(arena);
+  BootSource source = {null,0};
+  BootTokenBuffer buffer = {null,0,null,0};
+  BootTokenError token_error = {0,0,0,0};
+  BootTokenStream stream = {null,0};
+  BootAst ast = {null,0,0,null};
+  BootExprError error = {0,0,0,0,0,0};
+  if (!boot_source_copy(arena, input, length, &source)) return false;
+  if (boot_tokens_build(arena, &source, &buffer, &token_error) != BOOT_OK) return false;
+  if (!boot_stream_init(&stream, &buffer) || !boot_ast_init(&ast, arena, &buffer, capacity)) return false;
+  // Preserve an existing root and start from a nonzero cursor.
+  if (boot_ast_new(&ast, BOOT_AST_IDENT, 0, 1, 0) != 1 || !boot_stream_restore(&stream, 2)) return false;
+  usize used = boot_arena_mark(arena);
+  if (boot_expr_parse(&ast, &stream, &error) != 0 || error.status != status || error.actual != actual || error.expected != expected || error.offset != offset || error.line != 1 || error.column != offset + 1) return false;
+  if (stream.cursor != 2 || ast.count != 1 || arena->used != used || boot_ast_get(&ast, 2) != null) return false;
+  BootAstNode* old = boot_ast_get(&ast, 1);
+  if (old->kind != BOOT_AST_IDENT || old->first != 0 || old->end != 1 || old->parent != 0 || old->first_child != 0 || old->last_child != 0 || old->next_sibling != 0) return false;
+  // Reuse the rolled-back pool and clear the old error with a valid parse.
+  if (!boot_stream_restore(&stream, 0) || boot_expr_parse(&ast, &stream, &error) != 2 || error.status != BOOT_EXPR_OK || ast.count != 2 || stream.cursor != 1) return false;
+  return boot_arena_rewind(arena, mark);
+}
+
+i64 boot_test_expressions(BootArena* arena) {
+  // a+2*3;
+  u8[6] input1 = {97,43,50,42,51,59};
+  u32[15] shape1 = {BOOT_AST_BINARY,BOOT_TOK_PLUS,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_BINARY,BOOT_TOK_STAR,2,BOOT_AST_LITERAL,BOOT_TOK_INT,0,BOOT_AST_LITERAL,BOOT_TOK_INT,0};
+  if (!boot_test_expression(arena, input1, 6, shape1, 15, BOOT_TOK_SEMI)) return 1;
+  // a-b-c;
+  u8[6] input2 = {97,45,98,45,99,59};
+  u32[15] shape2 = {BOOT_AST_BINARY,BOOT_TOK_MINUS,2,BOOT_AST_BINARY,BOOT_TOK_MINUS,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0};
+  if (!boot_test_expression(arena, input2, 6, shape2, 15, BOOT_TOK_SEMI)) return 2;
+  // (a+2)*3
+  u8[7] input3 = {40,97,43,50,41,42,51};
+  u32[18] shape3 = {BOOT_AST_BINARY,BOOT_TOK_STAR,2,BOOT_AST_GROUP,BOOT_TOK_LPAREN,1,BOOT_AST_BINARY,BOOT_TOK_PLUS,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_LITERAL,BOOT_TOK_INT,0,BOOT_AST_LITERAL,BOOT_TOK_INT,0};
+  if (!boot_test_expression(arena, input3, 7, shape3, 18, BOOT_TOK_EOF)) return 3;
+  // a||b&&c|d^e&f==g<h<<i+j*k
+  u8[25] input4 = {97,124,124,98,38,38,99,124,100,94,101,38,102,61,61,103,60,104,60,60,105,43,106,42,107};
+  u32[63] shape4 = {BOOT_AST_BINARY,BOOT_TOK_OR_OR,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_BINARY,BOOT_TOK_AND_AND,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_BINARY,BOOT_TOK_PIPE,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_BINARY,BOOT_TOK_CARET,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_BINARY,BOOT_TOK_AMPERSAND,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_BINARY,BOOT_TOK_EQUAL_EQUAL,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_BINARY,BOOT_TOK_LESS,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_BINARY,BOOT_TOK_SHIFT_LEFT,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_BINARY,BOOT_TOK_PLUS,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_BINARY,BOOT_TOK_STAR,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0};
+  if (!boot_test_expression(arena, input4, 25, shape4, 63, BOOT_TOK_EOF)) return 4;
+  // -p->field[2]+f(a,b*3)
+  u8[21] input5 = {45,112,45,62,102,105,101,108,100,91,50,93,43,102,40,97,44,98,42,51,41};
+  u32[39] shape5 = {BOOT_AST_BINARY,BOOT_TOK_PLUS,2,BOOT_AST_UNARY,BOOT_TOK_MINUS,1,BOOT_AST_INDEX,BOOT_TOK_LBRACKET,2,BOOT_AST_MEMBER,BOOT_TOK_ARROW,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_LITERAL,BOOT_TOK_INT,0,BOOT_AST_CALL,BOOT_TOK_LPAREN,3,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_BINARY,BOOT_TOK_STAR,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_LITERAL,BOOT_TOK_INT,0};
+  if (!boot_test_expression(arena, input5, 21, shape5, 39, BOOT_TOK_EOF)) return 5;
+  // f().x[0](true,null,"x",'y',2.5,false)
+  u8[37] input6 = {102,40,41,46,120,91,48,93,40,116,114,117,101,44,110,117,108,108,44,34,120,34,44,39,121,39,44,50,46,53,44,102,97,108,115,101,41};
+  u32[39] shape6 = {BOOT_AST_CALL,BOOT_TOK_LPAREN,7,BOOT_AST_INDEX,BOOT_TOK_LBRACKET,2,BOOT_AST_MEMBER,BOOT_TOK_DOT,2,BOOT_AST_CALL,BOOT_TOK_LPAREN,1,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_LITERAL,BOOT_TOK_INT,0,BOOT_AST_LITERAL,BOOT_TOK_TRUE,0,BOOT_AST_LITERAL,BOOT_TOK_NULL,0,BOOT_AST_LITERAL,BOOT_TOK_STRING_LITERAL,0,BOOT_AST_LITERAL,BOOT_TOK_CHAR_LITERAL,0,BOOT_AST_LITERAL,BOOT_TOK_FLOAT,0,BOOT_AST_LITERAL,BOOT_TOK_FALSE,0};
+  if (!boot_test_expression(arena, input6, 37, shape6, 39, BOOT_TOK_EOF)) return 6;
+  // @comptime ~!&*p
+  u8[15] input7 = {64,99,111,109,112,116,105,109,101,32,126,33,38,42,112};
+  u32[18] shape7 = {BOOT_AST_UNARY,BOOT_TOK_AT,1,BOOT_AST_UNARY,BOOT_TOK_TILDE,1,BOOT_AST_UNARY,BOOT_TOK_BANG,1,BOOT_AST_UNARY,BOOT_TOK_AMPERSAND,1,BOOT_AST_UNARY,BOOT_TOK_STAR,1,BOOT_AST_IDENT,BOOT_TOK_IDENT,0};
+  if (!boot_test_expression(arena, input7, 15, shape7, 18, BOOT_TOK_EOF)) return 7;
+  // a=b
+  u8[3] input8 = {97,61,98};
+  u32[3] shape8 = {BOOT_AST_IDENT,BOOT_TOK_IDENT,0};
+  if (!boot_test_expression(arena, input8, 3, shape8, 3, BOOT_TOK_EQUAL)) return 8;
+  // a++
+  u8[3] input9 = {97,43,43};
+  u32[3] shape9 = {BOOT_AST_IDENT,BOOT_TOK_IDENT,0};
+  if (!boot_test_expression(arena, input9, 3, shape9, 3, BOOT_TOK_PLUS_PLUS)) return 9;
+  // a, b
+  u8[4] input10 = {97,44,32,98};
+  u32[3] shape10 = {BOOT_AST_IDENT,BOOT_TOK_IDENT,0};
+  if (!boot_test_expression(arena, input10, 4, shape10, 3, BOOT_TOK_COMMA)) return 10;
+  // a / b % c >= d <= e > f != g >> h
+  u8[33] input11 = {97,32,47,32,98,32,37,32,99,32,62,61,32,100,32,60,61,32,101,32,62,32,102,32,33,61,32,103,32,62,62,32,104};
+  u32[45] shape11 = {BOOT_AST_BINARY,BOOT_TOK_BANG_EQUAL,2,BOOT_AST_BINARY,BOOT_TOK_GREATER,2,BOOT_AST_BINARY,BOOT_TOK_LESS_EQUAL,2,BOOT_AST_BINARY,BOOT_TOK_GREATER_EQUAL,2,BOOT_AST_BINARY,BOOT_TOK_PERCENT,2,BOOT_AST_BINARY,BOOT_TOK_SLASH,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_BINARY,BOOT_TOK_SHIFT_RIGHT,2,BOOT_AST_IDENT,BOOT_TOK_IDENT,0,BOOT_AST_IDENT,BOOT_TOK_IDENT,0};
+  if (!boot_test_expression(arena, input11, 33, shape11, 45, BOOT_TOK_EOF)) return 11;
+  u8[4] bad21 = {120,59,97,43};
+  if (!boot_test_error(arena, bad21, 4, 16, BOOT_EXPR_OPERAND, BOOT_TOK_EOF, 0, 4)) return 21;
+  u8[7] bad22 = {120,59,102,40,97,44,41};
+  if (!boot_test_error(arena, bad22, 7, 16, BOOT_EXPR_OPERAND, BOOT_TOK_RPAREN, 0, 6)) return 22;
+  u8[5] bad23 = {120,59,97,91,49};
+  if (!boot_test_error(arena, bad23, 5, 16, BOOT_EXPR_EXPECTED, BOOT_TOK_EOF, BOOT_TOK_RBRACKET, 5)) return 23;
+  u8[4] bad24 = {120,59,40,97};
+  if (!boot_test_error(arena, bad24, 4, 16, BOOT_EXPR_EXPECTED, BOOT_TOK_EOF, BOOT_TOK_RPAREN, 4)) return 24;
+  u8[4] bad25 = {120,59,97,46};
+  if (!boot_test_error(arena, bad25, 4, 16, BOOT_EXPR_EXPECTED, BOOT_TOK_EOF, BOOT_TOK_IDENT, 4)) return 25;
+  u8[4] bad26 = {120,59,64,120};
+  if (!boot_test_error(arena, bad26, 4, 16, BOOT_EXPR_EXPECTED, BOOT_TOK_IDENT, BOOT_TOK_COMPTIME, 3)) return 26;
+  u8[5] bad27 = {120,59,97,43,98};
+  if (!boot_test_error(arena, bad27, 5, 2, BOOT_EXPR_NO_SPACE, BOOT_TOK_EOF, 0, 5)) return 27;
+  u8[131] bad28 = {120,59,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,33,97};
+  if (!boot_test_error(arena, bad28, 131, 256, BOOT_EXPR_DEPTH, BOOT_TOK_IDENT, 0, 130)) return 28;
+  u8[2] bad29 = {120,59};
+  if (!boot_test_error(arena, bad29, 2, 16, BOOT_EXPR_OPERAND, BOOT_TOK_EOF, 0, 2)) return 29;
+  u8[401] chain = {97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97,43,97};
+  BootSource source = {null,0};
+  BootTokenBuffer buffer = {null,0,null,0};
+  BootTokenError token_error = {0,0,0,0};
+  BootTokenStream stream = {null,0};
+  BootAst ast = {null,0,0,null};
+  BootExprError error = {0,0,0,0,0,0};
+  if (!boot_source_copy(arena, chain, 401, &source)) return 40;
+  if (boot_tokens_build(arena, &source, &buffer, &token_error) != BOOT_OK || !boot_stream_init(&stream, &buffer) || !boot_ast_init(&ast, arena, &buffer, 401)) return 41;
+  usize root = boot_expr_parse(&ast, &stream, &error);
+  if (root == 0 || ast.count != 401 || stream.cursor != 401 || error.status != BOOT_EXPR_OK) return 42;
+  for (usize i = 0; i < 200; i++) {
+    BootAstNode* node = boot_ast_get(&ast, root);
+    if (node->kind != BOOT_AST_BINARY || node->end != 401 - i * 2 || buffer.tokens[node->anchor].kind != BOOT_TOK_PLUS) return 43;
+    root = node->first_child;
+  }
+  if (boot_ast_get(&ast, root)->kind != BOOT_AST_IDENT) return 44;
+  return 0;
+}
+
+i64 main() {
+  BootArena arena = {null,0,0,0,0};
+  if (!boot_arena_init(&arena, 32)) {
+    boot_arena_dispose(&arena);
+    return 45;
+  }
+  i64 result = boot_test_expressions(&arena);
+  if (!boot_arena_dispose(&arena)) return 46;
+  if (result != 0) return result;
+  print("bootstrap expression passed");
+  return 0;
+}

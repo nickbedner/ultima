@@ -1,0 +1,21 @@
+struct ReadItem alias ReadItem { i32 value; };
+struct ReadWrapper alias ReadWrapper { ReadItem item; i32[2] values; };
+global i32 calls = 0;
+ReadWrapper make_value(i32 value) {
+  calls++;
+  ReadWrapper result = {{value},{value,value + 1}};
+  return result;
+}
+i32 nested(i32 value) { return make_value(value).item.value; }
+i32 indexed(i32 value, usize index) { return (make_value(value)).values[index]; }
+i32 copied(i32 value) {
+  ReadItem result = make_value(value).item;
+  return result.value;
+}
+i64 main() {
+  print(nested(7));
+  print(indexed(10,1));
+  print(copied(20));
+  print(calls);
+  return 0;
+}

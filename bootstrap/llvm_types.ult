@@ -1,0 +1,268 @@
+include "llvm_backend.ult";
+include "physical_layout.ult";
+include "signatures.ult";
+
+// Borrow one immutable unit's physical layouts and stable nominal IDs.
+// The caller owns cache and scratch storage until this context is closed.
+// Never reuse this state with another unit or a reopened LLVM context.
+struct BootLLVMRecordState alias BootLLVMRecordState {
+  BootLLVMBackend* backend;
+  BootTypeResolution* resolved;
+  BootPhysicalLayouts* layouts;
+  BootLLVMType* records;
+  usize capacity;
+  BootLLVMType* scratch;
+  usize scratch_capacity;
+  usize scratch_used;
+};
+
+bool boot_llvm_records_init(BootLLVMRecordState* state, BootLLVMBackend* backend, BootTypeResolution* resolved, BootPhysicalLayouts* layouts, BootLLVMType* cache, usize capacity, BootLLVMType* scratch, usize scratch_capacity) {
+  if (state == null || !boot_llvm_ready(backend) || backend->target_data == null || resolved == null || layouts == null || layouts->entries == null || cache == null || scratch == null || scratch_capacity == 0) return false;
+  if (layouts->type_count == 0 || layouts->type_count > resolved->types.count || layouts->type_count > capacity || layouts->field_count > layouts->field_capacity || (layouts->field_count != 0 && layouts->fields == null)) return false;
+  if ((resolved->types.pointer_bits != 32 && resolved->types.pointer_bits != 64) || LLVMPointerSize(backend->target_data) != resolved->types.pointer_bits / 8) return false;
+  for (usize i = 0; i < layouts->type_count; i++) cache[i] = null;
+  BootLLVMRecordState initial = {backend,resolved,layouts,cache,capacity,scratch,scratch_capacity,0};
+  *state = initial;
+  return true;
+}
+
+internal bool boot_llvm_matches(BootLLVMRecordState* state, BootLLVMType type, BootPhysicalType* physical) {
+  return type != null && physical != null && physical->state == 2 && physical->align_bytes != 0 && LLVMABISizeOfType(state->backend->target_data,type) == (u64)physical->bytes && (usize)LLVMABIAlignmentOfType(state->backend->target_data,type) == physical->align_bytes;
+}
+
+BootLLVMType boot_llvm_type_inner(BootLLVMBackend* backend, BootTypeResolution* resolved, usize id, usize depth, BootLLVMRecordState* state);
+
+// A zero-length vector array carries ABI alignment without storage bytes.
+// As in Stage 0, reject targets which cannot express the requested alignment.
+internal BootLLVMType boot_llvm_anchor(BootLLVMRecordState* state, usize requested) {
+  if (requested == 0 || requested > 4096 || (requested & (requested - 1)) != 0) return null;
+  BootLLVMType byte = LLVMIntTypeInContext(state->backend->context,8);
+  BootLLVMType carrier = LLVMVectorType(byte,(u32)requested);
+  if ((usize)LLVMABIAlignmentOfType(state->backend->target_data,carrier) != requested) return null;
+  return LLVMArrayType2(carrier,0);
+}
+
+// Field chains are linked in source order, not necessarily contiguous.
+internal BootPhysicalField* boot_llvm_physical_field(BootLLVMRecordState* state, usize owner, usize field_id) {
+  if (field_id == 0 || field_id > state->layouts->field_count) return null;
+  BootPhysicalField* field = state->layouts->fields + (field_id - 1);
+  if (field->owner != owner) return null;
+  return field;
+}
+
+// Called with a reserved scratch slice; recursive children use later slices.
+internal BootLLVMType boot_llvm_record_body(BootLLVMRecordState* state, usize id, BootPhysicalType* physical, BootLLVMType* body, usize depth) {
+  BootLLVMBackend* backend = state->backend;
+  usize n = 0;
+  usize max_align = 1;
+  usize field_id = physical->first_field;
+  for (usize i = 0; i < physical->field_count; i++) {
+    BootPhysicalField* field = boot_llvm_physical_field(state,id,field_id);
+    if (field == null) return null;
+    BootPhysicalType* field_layout = boot_phys_get(state->layouts,field->type_id);
+    BootLLVMType type = boot_llvm_type_inner(backend,state->resolved,field->type_id,depth + 1,state);
+    if (type == null || type == LLVMVoidTypeInContext(backend->context) || !boot_llvm_matches(state,type,field_layout)) return null;
+    if (field->align_bytes < field_layout->align_bytes || field->align_bytes > physical->align_bytes) return null;
+    if (field->align_bytes > field_layout->align_bytes) {
+      BootLLVMType anchor = boot_llvm_anchor(state,field->align_bytes);
+      if (anchor == null) return null;
+      body[n] = anchor;
+      n++;
+    }
+    body[n] = type;
+    n++;
+    if (field->align_bytes > max_align) max_align = field->align_bytes;
+    if (i + 1 == physical->field_count && field_id != physical->last_field) return null;
+    field_id = field->next;
+  }
+  if (field_id != 0 || physical->align_bytes < max_align) return null;
+  if (physical->align_bytes > max_align) {
+    BootLLVMType anchor = boot_llvm_anchor(state,physical->align_bytes);
+    if (anchor == null) return null;
+    body[n] = anchor;
+    n++;
+  }
+  // LLVM gives each identified type its own identity even for equal bodies.
+  // A rejected candidate remains context-owned but is never cached/exposed.
+  u8[12] name = {98,111,111,116,46,114,101,99,111,114,100,0};
+  BootLLVMType record = LLVMStructCreateNamed(backend->context,name);
+  if (record == null) return null;
+  LLVMStructSetBody(record,body,(u32)n,0);
+  if (!boot_llvm_matches(state,record,physical)) return null;
+  usize index = 0;
+  field_id = physical->first_field;
+  for (usize i = 0; i < physical->field_count; i++) {
+    BootPhysicalField* field = boot_llvm_physical_field(state,id,field_id);
+    BootPhysicalType* field_layout = boot_phys_get(state->layouts,field->type_id);
+    if (field->align_bytes > field_layout->align_bytes) index++;
+    if (LLVMOffsetOfElement(backend->target_data,record,(u32)index) != (u64)field->offset_bytes) return null;
+    index++;
+    field_id = field->next;
+  }
+  return record;
+}
+
+internal BootLLVMType boot_llvm_record(BootLLVMRecordState* state, usize id, usize depth) {
+  if (state == null || id == 0 || id > state->capacity) return null;
+  BootPhysicalType* physical = boot_phys_get(state->layouts,id);
+  if (physical == null || physical->state != 2 || physical->field_count == 0 || physical->field_count > (usize)2147483647) return null;
+  if (state->records[id - 1] != null) return state->records[id - 1];
+  usize needed = physical->field_count * 2 + 1;
+  usize mark = state->scratch_used;
+  if (mark > state->scratch_capacity || needed > state->scratch_capacity - mark) return null;
+  state->scratch_used = mark + needed;
+  BootLLVMType record = boot_llvm_record_body(state,id,physical,state->scratch + mark,depth);
+  state->scratch_used = mark;
+  if (record != null) state->records[id - 1] = record;
+  return record;
+}
+
+// Translate canonical semantic IDs, not source spelling. No persistent cache:
+// function sessions can rewind and reuse IDs for different types. LLVM uniques
+// these non-record types within its context. Returned handles are borrowed.
+// A null result means invalid or not yet supported; never substitute a type.
+internal BootLLVMType boot_llvm_type_raw(BootLLVMBackend* backend, BootTypeResolution* resolved, usize id, usize depth, BootLLVMRecordState* state) {
+  if (depth >= BOOT_RESOLVE_MAX_DEPTH) return null;
+  BootTypes* types = &resolved->types;
+  BootSemanticType* entry = boot_sem_type_get(types,id);
+  if (entry == null) return null;
+  BootTypeKey key = entry->key;
+  if (key.kind == BOOT_SEM_SCALAR) {
+    u32 bits = boot_sem_integer_bits(types,id);
+    if (bits != 0) return LLVMIntTypeInContext(backend->context,bits);
+    if (key.scalar == BOOT_TOK_BOOL) return LLVMIntTypeInContext(backend->context,1);
+    if (key.scalar == BOOT_TOK_CHAR) return LLVMIntTypeInContext(backend->context,8);
+    if (key.scalar == BOOT_TOK_R32) return LLVMFloatTypeInContext(backend->context);
+    if (key.scalar == BOOT_TOK_R64) return LLVMDoubleTypeInContext(backend->context);
+    if (key.scalar == BOOT_TOK_VOID) return LLVMVoidTypeInContext(backend->context);
+    if (key.scalar == BOOT_TOK_STR) return LLVMPointerTypeInContext(backend->context,0);
+    return null;
+  }
+  if (key.kind == BOOT_SEM_POINTER) {
+    if (boot_sem_type_get(types,key.element) == null) return null;
+    return LLVMPointerTypeInContext(backend->context,0);
+  }
+  if (key.kind == BOOT_SEM_CALLBACK) return LLVMPointerTypeInContext(backend->context,0);
+  if (key.kind == BOOT_SEM_DISTINCT || key.kind == BOOT_SEM_ENUM) {
+    if (resolved->bindings == null) return null;
+    usize base = boot_phys_underlying(resolved,id);
+    if (base == 0) return null;
+    BootLLVMType representation = boot_llvm_type_inner(backend,resolved,base,depth + 1,state);
+    if (representation == LLVMVoidTypeInContext(backend->context)) return null;
+    return representation;
+  }
+  if (key.kind == BOOT_SEM_ARRAY) {
+    if (key.extent == 0) return null;
+    BootLLVMType element = boot_llvm_type_inner(backend,resolved,key.element,depth + 1,state);
+    if (element == null || element == LLVMVoidTypeInContext(backend->context)) return null;
+    return LLVMArrayType2(element,(u64)key.extent);
+  }
+  if (key.kind == BOOT_SEM_SIMD) {
+    if (!boot_sem_valid_simd(types,key.element,key.extent)) return null;
+    BootLLVMType lane = boot_llvm_type_inner(backend,resolved,key.element,depth + 1,state);
+    if (lane == null) return null;
+    return LLVMVectorType(lane,(u32)key.extent);
+  }
+  if (key.kind == BOOT_SEM_MASK) {
+    if (!boot_sem_valid_lanes(key.extent) || key.element != boot_sem_primitive(types,BOOT_TOK_BOOL)) return null;
+    return LLVMVectorType(LLVMIntTypeInContext(backend->context,8),(u32)key.extent);
+  }
+  if (key.kind == BOOT_SEM_STRUCT) return boot_llvm_record(state,id,depth);
+  // Unions and descriptors require additional representation rules.
+  return null;
+}
+
+BootLLVMType boot_llvm_type_inner(BootLLVMBackend* backend, BootTypeResolution* resolved, usize id, usize depth, BootLLVMRecordState* state) {
+  BootLLVMType result = boot_llvm_type_raw(backend,resolved,id,depth,state);
+  if (result == null || state == null) return result;
+  BootPhysicalType* physical = boot_phys_get(state->layouts,id);
+  if (physical != null && result != LLVMVoidTypeInContext(backend->context) && !boot_llvm_matches(state,result,physical)) return null;
+  return result;
+}
+
+BootLLVMType boot_llvm_type(BootLLVMBackend* backend, BootTypeResolution* resolved, usize id) {
+  if (!boot_llvm_ready(backend) || resolved == null) return null;
+  if (resolved->types.pointer_bits != 32 && resolved->types.pointer_bits != 64) return null;
+  return boot_llvm_type_inner(backend,resolved,id,0,null);
+}
+
+// Layout-aware lowering, including arrays of records. Stable unit types
+// are checked against physical metadata; transient function types are not
+// cached. Their element representation is still checked when it is stable.
+BootLLVMType boot_llvm_layout_type(BootLLVMRecordState* state, usize id) {
+  if (state == null || !boot_llvm_ready(state->backend) || state->backend->target_data == null || state->resolved == null || state->layouts == null || state->scratch_used != 0) return null;
+  return boot_llvm_type_inner(state->backend,state->resolved,id,0,state);
+}
+
+// Translate source ordinal to LLVM struct index (skipping alignment anchors).
+// Only a successfully verified record has a usable field index.
+bool boot_llvm_field_index(BootLLVMRecordState* state, usize id, usize ordinal, u32* out) {
+  if (out == null || boot_llvm_layout_type(state,id) == null) return false;
+  BootSemanticType* entry = boot_sem_type_get(&state->resolved->types,id);
+  if (entry == null || entry->key.kind != BOOT_SEM_STRUCT) return false;
+  BootPhysicalType* physical = boot_phys_get(state->layouts,id);
+  if (physical == null || ordinal >= physical->field_count) return false;
+  usize field_id = physical->first_field;
+  u32 index = 0;
+  for (usize i = 0; i <= ordinal; i++) {
+    BootPhysicalField* field = boot_llvm_physical_field(state,id,field_id);
+    if (field == null) return false;
+    BootPhysicalType* field_layout = boot_phys_get(state->layouts,field->type_id);
+    if (field_layout == null) return false;
+    if (field->align_bytes > field_layout->align_bytes) index++;
+    if (i == ordinal) { *out = index; return true; }
+    index++;
+    field_id = field->next;
+  }
+  return false;
+}
+
+// Build the nonvariadic LLVM signature for an already checked occurrence.
+// Scratch is caller-owned, holds at least sig.count handles, and is not
+// retained by LLVM. Value parameters use their representation; borrowed
+// arrays use opaque pointers, as in Stage 0. Do not use scratch on failure.
+// The result describes an LLVM IR signature, not a verified platform ABI.
+internal BootLLVMType boot_llvm_signature_inner(BootLLVMBackend* backend, BootTypeResolution* resolved, BootSignatures* table, usize occurrence, BootLLVMType* scratch, usize capacity, BootLLVMRecordState* state) {
+  if (!boot_llvm_ready(backend) || resolved == null) return null;
+  BootSignature* sig = boot_sig_get(table,occurrence);
+  if (sig == null || table->param_count > table->param_capacity || sig->count > (usize)4294967295 || sig->first > table->param_count || sig->count > table->param_count - sig->first) return null;
+  if (sig->count > capacity || (sig->count != 0 && (scratch == null || table->params == null))) return null;
+  BootLLVMType result = null;
+  if (state == null) result = boot_llvm_type(backend,resolved,sig->result);
+  else result = boot_llvm_layout_type(state,sig->result);
+  if (result == null) return null;
+  BootLLVMType nothing = LLVMVoidTypeInContext(backend->context);
+  for (usize i = 0; i < sig->count; i++) {
+    BootSignatureParam* param = table->params + sig->first + i;
+    BootSemanticType* entry = boot_sem_type_get(&resolved->types,param->type_id);
+    if (entry == null) return null;
+    BootLLVMType lowered = null;
+    if (param->shape == BOOT_SIG_VALUE) {
+      if (entry->key.kind == BOOT_SEM_ARRAY) return null;
+      if (state == null) lowered = boot_llvm_type(backend,resolved,param->type_id);
+      else lowered = boot_llvm_layout_type(state,param->type_id);
+    } else if (param->shape == BOOT_SIG_BORROW || param->shape == BOOT_SIG_UNSIZED) {
+      usize element = param->type_id;
+      if (param->shape == BOOT_SIG_BORROW) {
+        if (entry->key.kind != BOOT_SEM_ARRAY || entry->key.extent == 0) return null;
+        element = entry->key.element;
+      }
+      BootSemanticType* borrowed = boot_sem_type_get(&resolved->types,element);
+      if (borrowed == null || borrowed->key.kind == BOOT_SEM_ARRAY || borrowed->key.kind == BOOT_SEM_POINTER || element == boot_sem_primitive(&resolved->types,BOOT_TOK_VOID)) return null;
+      lowered = LLVMPointerTypeInContext(backend->context,0);
+    } else return null;
+    if (lowered == null || lowered == nothing) return null;
+    scratch[i] = lowered;
+  }
+  if (sig->count == 0) return LLVMFunctionType(result,null,0,0);
+  return LLVMFunctionType(result,scratch,(u32)sig->count,0);
+}
+
+BootLLVMType boot_llvm_signature(BootLLVMBackend* backend, BootTypeResolution* resolved, BootSignatures* table, usize occurrence, BootLLVMType* scratch, usize capacity) {
+  return boot_llvm_signature_inner(backend,resolved,table,occurrence,scratch,capacity,null);
+}
+
+BootLLVMType boot_llvm_layout_signature(BootLLVMRecordState* state, BootSignatures* table, usize occurrence, BootLLVMType* scratch, usize capacity) {
+  if (state == null) return null;
+  return boot_llvm_signature_inner(state->backend,state->resolved,table,occurrence,scratch,capacity,state);
+}
