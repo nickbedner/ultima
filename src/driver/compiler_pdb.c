@@ -1,5 +1,9 @@
 #ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
+// Darwin's SDK exposes mkdtemp through its extended API namespace.
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE 1
+#endif
 #endif
 #include "compiler_pdb.h"
 #include "compiler_arena.h"

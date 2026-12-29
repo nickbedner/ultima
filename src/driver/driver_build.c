@@ -2,6 +2,10 @@
 // shared frontend or LLVM state. No shell commands or shared object filenames.
 #ifndef _WIN32
 #define _POSIX_C_SOURCE 200809L
+// Darwin's SDK exposes mkdtemp through its extended API namespace.
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE 1
+#endif
 #elif !defined(_WIN32_WINNT)
 #define _WIN32_WINNT 0x0600
 #endif

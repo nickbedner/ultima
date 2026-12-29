@@ -12,6 +12,26 @@ ROOT = Path(__file__).resolve().parents[1]
 CLANG = shutil.which('clang')
 
 
+@unittest.skipUnless(sys.platform.startswith('linux') or sys.platform == 'darwin',
+                     'requires a POSIX release host')
+class NativeDriverDeclarationTests(unittest.TestCase):
+    def test_posix_driver_declarations(self):
+        # Check the real source against the host SDK before downloading LLVM.
+        # Do not supply feature-test macros externally: the translation units
+        # must select the proper API namespace themselves.
+        self.assertIsNotNone(CLANG, 'Clang is required on native release hosts')
+        for source in ('src/driver/compiler_pdb.c',
+                       'src/driver/compiler_thinlto.c',
+                       'src/driver/driver_build.c'):
+            with self.subTest(source=source):
+                result = subprocess.run([
+                    CLANG, '-std=gnu2x', '-fsyntax-only',
+                    '-Werror=implicit-function-declaration', '-Werror=int-conversion',
+                    '-DULTIMA_PORTABLE_TOOLCHAIN=1', '-I' + str(ROOT / 'include'),
+                    str(ROOT / source)], capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
 @unittest.skipUnless(sys.platform.startswith('linux') and CLANG, 'requires Linux and Clang')
 class PortableToolchainTests(unittest.TestCase):
     def test_relocated_driver(self):
