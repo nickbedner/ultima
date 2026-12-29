@@ -3,6 +3,7 @@
 const vscode = require('vscode');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const {documentationText} = require('./documentation');
 const delay = ms => new Promise(resolve=>setTimeout(resolve,ms));
 const command = (name,...args) => vscode.commands.executeCommand(name,...args);
 const label = item => typeof item.label === 'string' ? item.label : item.label.label;
@@ -51,15 +52,15 @@ async function run() {
   const completion = await command('vscode.executeCompletionItemProvider',uri,position(main,'add(x',2));
   assert.ok(completion?.items.some(s=>label(s)==='add'));
   const addItem = completion.items.find(s=>label(s)==='add');
-  assert.match(String(addItem.documentation?.value??addItem.documentation),/Adds values/);
+  assert.match(documentationText(addItem.documentation),/Adds values/);
   const hints = await command('vscode.executeSignatureHelpProvider',uri,position(main,'add(x,',6));
   assert.equal(hints?.activeParameter,1);
   assert.ok(hints?.signatures.some(s=>s.label.includes('add')));
   const paramDoc = hints.signatures.find(s=>s.label.includes('add')).parameters[1].documentation;
-  assert.match(String(paramDoc?.value??paramDoc),/Second value/);
+  assert.match(documentationText(paramDoc),/Second value/);
   const hover = await command('vscode.executeHoverProvider',uri,add);
   assert.ok(hover?.some(h=>h.contents.some(c=>String(c.value??c).includes('add'))));
-  assert.ok(hover?.some(h=>h.contents.some(c=>String(c.value??c).includes('Adds values'))));
+  assert.ok(hover?.some(h=>h.contents.some(c=>documentationText(c).includes('Adds values'))));
   const defs = await command('vscode.executeDefinitionProvider',uri,add);
   assert.ok(defs?.some(d=>(d.uri??d.targetUri).toString()===header.uri.toString()));
   console.log('PASS Outline, includes, completion, signature help, hover and definition');

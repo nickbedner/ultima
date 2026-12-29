@@ -6,6 +6,7 @@ const path = require('node:path');
 const os = require('node:os');
 const {spawnSync} = require('node:child_process');
 const {fixture,launch,mainSource} = require('./e2e/run');
+const {documentationText} = require('./e2e/documentation');
 
 test('editor harness launches isolated fixture, passes exact extension identity and cleans up',async()=>{
   let workspace, profile;
@@ -52,4 +53,18 @@ test('diagnostic fixture uses original source path and exclusive byte ranges', {
     await fs.writeFile(input,'i32 main(){ return 0; }');
     const cleared=invoke();assert.equal(cleared.status,0);assert.deepEqual(JSON.parse(cleared.stdout).diagnostics,[]);
   } finally {await fs.rm(base,{recursive:true,force:true});}
+});
+
+
+test('documentation checks accept visible text in plain and MarkdownString forms',()=>{
+  for (const space of [' ', '\u00a0', '&nbsp;', '&#160;', '&#xA0;']) {
+    const summary = ['Adds','values.'].join(space);
+    const parameter = ['Second','value.'].join(space);
+    assert.equal(documentationText(summary),'Adds values.');
+    assert.match(documentationText({value:summary}),/Adds values/);
+    assert.match(documentationText({value:parameter}),/Second value/);
+  }
+  assert.equal(documentationText(undefined),'');
+  assert.equal(documentationText({value:'Adds&amp;nbsp;values.'}),'Adds&amp;nbsp;values.');
+  assert.doesNotMatch(documentationText({value:'Adds&nbsp;different.'}),/Adds values/);
 });
