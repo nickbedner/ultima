@@ -1,7 +1,7 @@
 # Ultima IDE protocol v1 (proposed compiler contract)
 
-This is an experimental interface for the core compiler agent, not a claim
-that the compiler in the current repository implements it. Do not add an
+This experimental interface defines the compiler/editor contract. Capability
+negotiation determines which methods a selected compiler implements. Do not add an
 independent semantic parser to satisfy it: reuse the frontend's binding and
 type analysis. Neither command should emit objects, link, execute target
 programs or run external build tools. Compile-time evaluation should be
@@ -274,7 +274,7 @@ symlink changes. If dependency completeness or consistency cannot be proven,
 recompute or return unavailable. Do not rely on editor file watchers as the
 sole validity check. Bound retained overlay and frontend caches and discard
 obsolete state when the worker exits. The extension does not implement this
-compiler frontend logic; it is a requirement for the core compiler agent.
+compiler frontend logic; the native compiler is responsible for it.
 
 ## Optional diagnostics method (0.27.0 editor)
 
@@ -446,13 +446,10 @@ malformed responses are rejected wholesale; omit the capability if unsupported.
 The editor requeries on click before opening Peek Locations. Existing clients
 ignore the new optional method; no protocol version bump is necessary.
 
-## Core compiler integration handoff (editor 0.61.0)
+## Native compiler integration
 
-This is the **editor-side v1 proposal**, not an implementation in
-`src/main.c` or a requirement to implement all optional methods in one change.
-The supplied compiler snapshot has `--check --diagnostic-format=json`,
-`--source-path`, native object emission and `--depfile`, but no `--ide-*`
-entry points. A newer compiler checkout must be checked independently.
+The editor negotiates optional methods individually. Check the selected
+compiler against the v1 contract before advertising native capabilities.
 The existing syntax-based LSP is the default until native integration is
 verified; keep `ultima.intellisense.compilerQueries` opt-in.
 

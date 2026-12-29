@@ -261,7 +261,7 @@ i32 boot_test_scalar(BootArena* arena, BootLLVMBackend* backend, u32 width, u8* 
       continue;
     }
     // The mixed rollback fixture also contains a supported scalar
-    // uninitialized declaration (occurrence 7, enabled in Part 89).
+    // uninitialized declaration (occurrence 7).
     bool expected = supported || i == 1 || i == 4 || i == 7;
     bool ok = boot_llvm_scalar_body(&registry,&limits,i,&body_error,&report);
     if (ok != expected || arena->used != mark || unit.active_function != null || LLVMGetInsertBlock(backend->builder) != null) {

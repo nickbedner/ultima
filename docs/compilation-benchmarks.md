@@ -80,7 +80,7 @@ native correctness suite separately.
 Clean/incremental *compiler build* timing, process RSS, and persistent worker
 throughput are not measured by this runner. They require separate measurements.
 
-### Parser nominal declaration probe (Part 176)
+### Parser nominal declaration probe
 
 `tools/benchmark_parser_nominal.c` isolates grammar work from semantic analysis,
 LLVM, file reading and process startup. It generates 1,000 functions and parses
@@ -102,10 +102,10 @@ Copy the identical benchmark source into the preceding checkout and build it
 with the same compiler and options. Alternate baseline and candidate run order
 and compare medians of at least nine samples. Report CPU time for the parser
 loop only; do not interpret it as end-to-end compiler wall time. Keep timing
-thresholds out of correctness tests. Part 176 does not alter token kinds,
+thresholds out of correctness tests. The parser probe does not change token kinds,
 lexer cache format, or lexer source fingerprints.
 
-### Semantic type-alias lookup (Part 177)
+### Semantic type-alias lookup
 
 `tools/benchmark_semantic_aliases.c` creates 1,001 functions with local bindings
 and ordinary calls. Each timed semantic analysis consumes a freshly parsed AST;
@@ -122,18 +122,11 @@ clang -std=gnu2x -O2 -Iinclude tools/benchmark_semantic_aliases.c src/frontend/*
 ```
 
 Build the identical benchmark in both checkouts using the same compiler and
-flags. Alternate before/after order and compare multiple samples. In one Linux
-Clang 17 -O2 run (seven samples per version, 20 analyses per sample), median
-semantic CPU times in milliseconds were 43.093 / 48.497 (zero aliases),
-46.542 / 45.208 (12 aliases), and 221.160 / 46.674 (257 aliases). The no-alias
-control was noisy (ranges overlapped) and had a slower measured median; do not
-claim an across-the-board improvement. The alias-heavy workload shows a clear
-reduction. The index adds semantic arena storage at eight or more aliases; it
-uses the existing index growth policy and is disposed with semantic storage.
-No persistent cache or lexer changes are required. These figures are not
-end-to-end compiler timings.
+flags. Alternate run order and compare multiple samples. The alias index uses
+semantic arena storage at eight or more aliases and is disposed with semantic
+storage. This probe measures semantic CPU time, not end-to-end compilation.
 
-### Compile-time repeated aggregate initialization (Part 178)
+### Compile-time repeated aggregate initialization
 
 `tools/benchmark_comptime_fill.c` measures CPU time between the existing
 compile-time profile observer's begin/end notifications. It parses a fresh
@@ -150,16 +143,11 @@ clang -std=gnu2x -O2 -Iinclude tools/benchmark_comptime_fill.c src/frontend/*.c 
 ```
 
 Compare identical sources and compiler flags in both checkouts, alternating
-run order. In a Linux Clang 17 -O2 run with nine samples per version and 500
-evaluations per sample, median evaluator CPU times (ms) were 2.706 / 2.754,
-50.278 / 16.565, and 29.779 / 18.337 respectively. The small control is noisy
-and essentially unchanged; the large arrays benefit from fewer copy calls.
-Charged step totals were identical (5,000; 16,010,000; 15,020,500). This is
-not a whole-compiler timing or a change to evaluator limits. The optimization
-replicates only initialized, disjoint prefixes, with a bounded final copy;
-initializer evaluation, slot charging and memory ownership are unchanged.
+run order. Verify that folded results and charged steps agree. Repeated fills
+replicate initialized, disjoint prefixes with a bounded final copy. Initializer
+evaluation, slot charging and memory ownership remain explicit.
 
-### Native type lowering (Part 179)
+### Native type lowering
 
 `tools/benchmark_native_types.c` measures repeated lowering of primitive,
 nominal integer and SIMD types using the actual LLVM C API. It verifies each
@@ -178,17 +166,10 @@ clang $(llvm-config --cflags) -std=gnu2x -O2 -Iinclude -Isrc/backend \
 /tmp/ultima-native-types 2 500000
 ```
 
-Use the same benchmark source in both checkouts. In one Linux Clang 17 -O2
-run using the LLVM 19 shared library, seven interleaved samples per version
-(6,000,000 top-level calls per sample) yielded median CPU times in milliseconds
-of 42.326 / 30.613 (scalar), 47.577 / 39.913 (nominal/mixed), and
-90.508 / 78.831 (SIMD/masks). The nominal and SIMD samples had overlapping
-ranges; these are local microbenchmarks, not whole-compiler speedups.
-The optimization reuses the existing context-owned i32 and i64 handles,
-uses specialized integer constructors for smaller types, and avoids nominal
-representation checks for primitive types. No additional cache, arena
-allocation or LLVM context lifetime is introduced. The existing native type
-regression covers context isolation and all supported SIMD widths.
+Use the same benchmark source in both checkouts. Compare the distributions
+rather than interpreting individual samples as whole-compiler speedups. LLVM
+integer handles belong to their context; the native type regression covers
+context isolation and supported SIMD widths.
 
 ## Incremental compiler builds
 
@@ -207,9 +188,9 @@ incremental work, build once, edit a comment in `token.c`, then rebuild the
 same target. Compare the number of compiled objects separately from CMake
 regeneration and linking time. Restore the comment afterward.
 
-## Cumulative comparison (Part 181)
+## Cumulative comparison
 
-The existing `--baseline` option now reports process and compiler totals,
+The `--baseline` option reports process and compiler totals,
 individual stages, nested details and common per-arena counters. Each metric
 contains both distributions, percentage change, speedup (null if either
 median is zero), and a descriptive observed-range overlap flag. These flags
@@ -238,31 +219,3 @@ from the candidate samples of each input report and labels the result as
 separate runs. Metadata equality cannot establish identical machine load or
 external toolchains. Prefer the interleaved executable comparison when
 possible. Input reports are never overwritten.
-
-### Local cumulative frontend experiment
-
-Part 175 versus Part 180, reconstructed compiler sources, Linux Clang 17
--O2, identical versioned lexer, identical inputs, nine interleaved samples
-per compiler per case (162 measured samples total). The driver, parser,
-semantic analyzer and profiler are real; an aborting native-backend test
-substitute excludes ABI queries and all native output. Median process times
-in milliseconds (not CPU times):
-
-| Workload | Scenario | 175 | 180 |
-|---|---|---:|---:|
-| tiny | check | 3.308 | 3.355 |
-| parser | check | 5.352 | 5.039 |
-| comptime | check | 6.669 | 5.430 |
-| vector | check | 5.210 | 5.408 |
-| vector | header-cold | 6.017 | 6.868 |
-| vector | header-warm | 4.735 | 5.000 |
-| math | check | 16.726 | 15.104 |
-| math | header-cold | 25.911 | 25.547 |
-| math | header-warm | 17.822 | 14.714 |
-
-All nine observed process-time ranges overlap. Results are mixed and do not
-establish a cumulative speedup. Earlier targeted microbenchmarks measure
-specific hot paths and must not be multiplied together. Native generation,
-linking, object-cache scenarios, Windows/macOS and whole-process memory
-remain unmeasured in this experiment. A final native regression run is still
-required before ending the refactoring phase.

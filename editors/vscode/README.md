@@ -17,7 +17,7 @@ Unknown or ambiguous receiver types are left unresolved. Overload resolution,
 argument type checking, general casts/expressions, legacy implicit vector names,
 wide SIMD member access, views and complex local declarations are not inferred.
 
-## Release status and maintainer handoff
+## Release status
 
 Version 0.62.0 concludes independent extension development. It is a preview,
 not a validated 1.0 release. The bundled syntax-based LSP remains the default;
@@ -866,9 +866,9 @@ local Ultima document snapshots to the selected local compiler process. No
 network is used. Older compilers, unsupported queries and failed requests
 fall back to the existing language server. Restart Language Server also
 clears capability negotiation. See [IDE-PROTOCOL.md](IDE-PROTOCOL.md) for the
-proposed compiler-agent contract. The compiler must implement it separately;
+compiler integration contract. The compiler must implement it separately;
 the standalone LSP server and unadvertised IDE features remain syntax-based.
-The core integration handoff and source-repository conformance commands are
+The native integration and conformance commands are
 collected at the end of [IDE-PROTOCOL.md](IDE-PROTOCOL.md). They share the
 editor capability and installer manifest validation; a real compiler and
 platform release assets are required for native acceptance.

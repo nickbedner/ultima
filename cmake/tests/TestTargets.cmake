@@ -102,7 +102,7 @@
                 USES_TERMINAL
                 VERBATIM)
 
-        # Recheck the reported Part 182 failures without replacing the full report.
+        # Recheck targeted regressions without replacing the full report.
         set(ultima_stabilization_report_dir "${ultima_check_report_dir}/stabilization")
         set(ultima_stabilization_args --output-on-failure -C $<CONFIG>
                 --output-log "${ultima_stabilization_report_dir}/ctest.log"

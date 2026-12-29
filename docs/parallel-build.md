@@ -366,7 +366,7 @@ workers observe parent death, but automatic deletion of arbitrary project
 staging directories is intentionally avoided. A stuck active build is not
 forcibly timed out. The cap applies to new automatic brokers, not legacy
 brokers or native processes draining after a broker crash. Stop existing
-Part 2B daemons before updating/rebuilding, especially on Windows.
+compiler build daemons before updating/rebuilding, especially on Windows.
 
 ### Direct compiler-worker IPC (Linux and Windows)
 

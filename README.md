@@ -241,6 +241,14 @@ On Windows, use `.exe` filenames where appropriate. Use `--check` to check sourc
 
 Header paths are relative to the source file that includes them. Run the examples using `lib/` from the repository root, with the source file there. `UltimaBuild` supports parallel compilation and object caching
 
+## Self-hosting compiler
+
+Ultima also has a compiler written in Ultima. Three successive compiler
+generations produced matching LLVM IR and passed the bootstrap verification
+on Windows with LLVM 23. The C implementation remains the production compiler
+and reference for full language coverage. See the [bootstrap guide](bootstrap/README.md)
+for build instructions, architecture, verification and current limitations.
+
 ## Documentation
 
 - [Types and storage](docs/storage.md), [arrays and pointers](docs/arrays.md), [control flow](docs/control-flow.md), [custom operators](docs/custom-operators.md)

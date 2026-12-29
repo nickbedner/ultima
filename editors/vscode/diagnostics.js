@@ -141,7 +141,7 @@ function find_compiler(workspace_folders, extension_path, configured_path, docum
   if (configured_path) {
     if (configured_path.includes('${workspaceFolder}') && !owner && (document_path || !roots.length)) return null;
     const expanded = configured_path.replace(/\$\{workspaceFolder\}/g, owner || roots[0] || '');
-    const candidate = path.isAbsolute(expanded) ? expanded : path.resolve(primary || extension_path, expanded);
+    const candidate = path.isAbsolute(expanded) ? path.normalize(expanded) : path.resolve(primary || extension_path, expanded);
     return is_file(candidate) ? candidate : null;
   }
 

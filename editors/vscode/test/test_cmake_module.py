@@ -20,7 +20,7 @@ class CMakeModuleTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='ultima module ')
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.src = self.root / 'src'
         self.src.mkdir()
         self.build = self.root / 'build'
@@ -109,7 +109,14 @@ set(ULTIMA_COMPILER "{self.compiler.as_posix()}")
         self.configure('Unix Makefiles','-DCMAKE_BUILD_TYPE=Release')
         self.compile(); self.run_game(6)
         self.compile(); self.assertEqual(len(self.calls()),2)
-        time.sleep(0.05); self.write('value.hult','#define VALUE 6\n')
+        # Some Make/filesystem combinations compare dependency mtimes in whole seconds.
+        # Ensure this is a genuine later edit, without future-dating the file.
+        previous = max(p.stat().st_mtime_ns for p in self.build.rglob('*.obj'))
+        deadline = time.monotonic() + 5
+        while time.time_ns() // 1_000_000_000 <= previous // 1_000_000_000:
+            self.assertLess(time.monotonic(), deadline, 'Clock did not advance')
+            time.sleep(0.05)
+        self.write('value.hult','#define VALUE 6\n')
         self.compile(); self.run_game(11)
         self.assertEqual(self.calls()[-1],'a/math.ult -O3')
         self.assertEqual(len(self.calls()),3)

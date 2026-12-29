@@ -55,7 +55,7 @@ test('unconditional cycles, self-includes and conditional expansion are distingu
 });
 test('partial scans exclude unreadable nodes and report incomplete coupling',async t=>{
   const {root,write}=fixture(t),a=write('a.ult','include "a.hult";'),h=write('a.hult','include "missing.hult";');
-  const g=await analyze(root,[a]),o=optimization(g);assert(g.partial);assert.equal(o.byCoupling.length,1);assert.equal(o.byCoupling[0].id,process.platform==='win32'?h.toLowerCase():h);assert.equal(o.byCoupling[0].includes,0);assert.match(optimization_report(g),/PARTIAL/);assert.match(optimization_report(g),/NOT measured compiler time/);
+  const g=await analyze(root,[a]),o=optimization(g);assert(g.partial);assert.equal(o.byCoupling.length,1);const canonical=await fs.promises.realpath(h);assert.equal(o.byCoupling[0].id,process.platform==='win32'?canonical.toLowerCase():canonical);assert.equal(o.byCoupling[0].includes,0);assert.match(optimization_report(g),/PARTIAL/);assert.match(optimization_report(g),/NOT measured compiler time/);
 });
 test('maximum-depth chain does not recurse or double count cyclic closure',()=>{
   const root=path.resolve('synthetic'),ids=Array.from({length:1024},(_,i)=>path.join(root,`${i}.hult`)),nodes=new Map(ids.map(id=>[id,{id,file:id,bytes:1}]));

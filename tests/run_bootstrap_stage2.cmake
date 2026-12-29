@@ -1,5 +1,5 @@
 # Strict single self-compilation step. The input compiler alone produces
-# the requested next stage; the default preserves the Part 86 Stage 2 target.
+# the requested next stage; the default preserves the standalone Stage 2 target.
 if(NOT DEFINED STAGE)
   set(STAGE 2)
 endif()

@@ -1,21 +1,16 @@
-# Ultima editor: integration and release handoff
+# Ultima editor: release checklist
 
-**State: 0.62.0 preview. Independent feature work is complete.** This is not
+**State: 0.62.0 preview.** This is not
 an assertion that the extension or native toolchain is production validated.
 Keep the extension and compiler version numbers independent. Do not advertise
 compiler-backed IntelliSense or managed native installation as validated until
 the matching compiler implements and passes its integration contract.
 
-## 1. Consolidate the actual checkout
+## 1. Language compatibility
 
-- Apply the guarded extension patches in order and resolve conflicts against
-  the current repository, never by replacing unrelated compiler files.
-- Part 60 had a previously reported `extension.js` baseline discrepancy in
-  the reconstruction. Compare the actual checkout with the reviewed Part 60
-  activation/shutdown implementation; do not blindly overwrite the file.
 - Review current language syntax, core SIMD, standard-library types, includes,
-  attributes, and removed/changed features against grammar, snippets, fallback
-  indexing and project templates. Treat the compiler as authoritative.
+  attributes, grammar, snippets, fallback indexing and project templates.
+  Treat the compiler as authoritative.
 - Keep native IntelliSense experimental (`ultima.intellisense.compilerQueries`
   off by default) until native semantic acceptance is complete.
 
@@ -40,7 +35,7 @@ The exact universal VSIX must pass the artifact checksum and staging checks
 on Windows, macOS and Linux. Cross-platform staging normalizes text CRLF only;
 it rechecks runtime bytes, package identity and trust/capability fields.
 
-## 3. Core compiler agent deliverables
+## 3. Native compiler integration
 
 - Implement the versioned `IDE-PROTOCOL.md` contract in the compiler, starting
   with legacy CLI compatibility, one-shot hover/definition and overlay support.
@@ -105,13 +100,9 @@ and manually verify:
 - Preserve the compiler's release channel (`vscode-v*` is extension-only).
   Do not reuse published version numbers or manually publish a preview as stable.
 
-## Remaining blockers and ownership
+## Release responsibility
 
-The extension agent's final local checks cover the source unit suites, release
-validation, and fixture-based archive/editor harness paths. Real vsce output,
-GitHub execution, live VS Code behavior, native semantic integration, compiler
-asset relocation and Marketplace deployment still require verification. The core
-language agent owns compiler implementation and distribution; the repository
-maintainer owns native platform testing, publisher registration and release
-approval. Resume independent feature work only after integration or if a concrete
-integration defect warrants a focused fix.
+Record actual platform results before claiming native compatibility. The
+maintainer owns publisher registration and release approval. Passing mock or
+fixture tests does not establish native semantic integration, compiler asset
+relocation, live VS Code behavior or Marketplace deployment.

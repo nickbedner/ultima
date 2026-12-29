@@ -212,7 +212,7 @@ bool boot_global_resolve(BootExprAccess* access, usize symbol, usize depth, Boot
     access->globals->deferred++;
     return true;
   }
-  // Destination-context arithmetic is not implemented by Part 47. Avoid
+  // Destination-context arithmetic is not implemented in this evaluator. Avoid
   // interpreting a differently typed expression in the inferred width.
   // Direct type layout queries have a fixed result type, independent of
   // the destination, just like a named constant.

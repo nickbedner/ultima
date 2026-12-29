@@ -34,7 +34,3 @@ conditionals manually. Use Format Document or Format Selection in VS Code with
 clang-format configured to use the repository file. Do not format the entire
 repository as part of a functional patch. Keep formatting changes separate
 from refactoring and behavior changes.
-
-Part 173 applies this style to the entry point, linking, process execution,
-dependency generation, profiling and shared driver helpers. The larger
-compiler modules are deliberately left for a later targeted pass if needed.

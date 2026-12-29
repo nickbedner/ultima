@@ -17,9 +17,9 @@ function checked_report(x){
   if(!x||x.version!==1||x.kind!=='gnu-time-rss'||x.platform!=='linux'||!Number.isSafeInteger(x.peakRSSBytes)||x.peakRSSBytes<0||x.peakRSSBytes%1024||typeof x.program!=='string'||!path.posix.isAbsolute(x.program)||typeof x.cwd!=='string'||!path.posix.isAbsolute(x.cwd)||!Array.isArray(x.args)||x.args.length>128||x.args.some(a=>typeof a!=='string'||a.length>4096||a.includes('\0')))throw Error('Invalid Ultima RSS report.');
   return {kind:x.kind,peakRSSBytes:x.peakRSSBytes,program:x.program,cwd:x.cwd,args:x.args};
 }
-async function capture(info,cfg,dir,token,{current=()=>true,execute=(exe,args,cwd,timeout,t)=>run_process(exe,args,cwd,timeout,t,spawn,{outputLimit:1024*1024})}={}){
+async function capture(info,cfg,dir,token,{current=()=>true,isExecutable=executable,execute=(exe,args,cwd,timeout,t)=>run_process(exe,args,cwd,timeout,t,spawn,{outputLimit:1024*1024})}={}){
   const live=()=>{if(token?.isCancellationRequested||!current())throw Error('Canceled or workspace trust unavailable.');};
-  live();if(info.platform!=='linux'||!executable(info.program)||!executable(info.tool))throw Error('Linux executable and GNU time required.');
+  live();if(info.platform!=='linux'||!isExecutable(info.program)||!isExecutable(info.tool))throw Error('Linux executable and GNU time required.');
   const raw=path.join(dir,'time.txt');
   const result=await execute(info.tool,['-f',FORMAT,'-o',raw,'--',info.program,...cfg.args],info.cwd,cfg.seconds*1000,token);
   live();if(result.kind!=='exit'||result.code!==0)throw Error(status_message(result,'Memory profiling'));

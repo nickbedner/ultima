@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the Part 100 bootstrap checkpoint in a fresh directory.
+"""Run the bootstrap checkpoint in a fresh directory.
 
 Requires CMake 3.21+ and an LLVM development toolchain. No stage is skipped.
 The CMake verifier, not this wrapper, performs the compiler equivalence tests.

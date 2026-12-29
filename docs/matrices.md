@@ -110,8 +110,7 @@ Double-precision orthographic helpers have `_f64` suffixes. See
 
 ## Migration from native matrices
 
-Part 141 removes implicit matrix declarations and native matrix call
-resolution. Old constructor syntax such as `mat4(1)`, named columns such as
+Implicit matrix declarations and native matrix call resolution have been removed. Old constructor syntax such as `mat4(1)`, named columns such as
 `m.c0`, and vector-left `v * m` are replaced by explicit factories, indexed
 columns and `row_multiply`. The old `math_legacy.hult` header now includes
 `math.hult`; it does not preserve the old matrix ABI. Rebuild all object
